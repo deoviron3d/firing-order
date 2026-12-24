@@ -1,6 +1,6 @@
 # Firing Order
 
-Sixty engines you can drive from your terminal. Every sound is simulated live in C++, with no audio samples and no third-party libraries.
+Sixty-six engines you can drive from your terminal. Every sound is simulated live in C++, with no audio samples and no third-party libraries.
 
 ![The dashboard with the Exotic V10 at 8,400 rpm](media/screenshot.png)
 
@@ -33,8 +33,8 @@ So the V8 burble comes from its firing order, and the boxer rumble from headers 
 
 | Type | Engines |
 |---|---|
-| **V engines** | Muscle V8, Supercharged V8, Flat-plane V8, Exotic V10, Grand Tourer V12, Grand Prix V10, Ferrari 360 V8, LS7 Corvette V8, Coyote 5.0 V8, Hellcat HEMI SC, AMG 6.2 V8, BMW S65 V8, Chevy 350 V8, Lexus 1UZ V8, Nissan VQ35 V6, Honda NSX V6, Alfa Busso V6 |
-| **Sixes and fours** | Air-cooled Flat-six, Turbo Straight-six, Rally Five-cylinder, Hot Hatch Four, Boxer Four Turbo, 1.9 TDI, Honda F20C, 2JZ-GTE Turbo, RB26DETT, BMW S54 Six, BMW N54 Turbo, VW VR6, VW 2.0 TSI, Ford Barra Turbo, Porsche GT3 Flat-6, Porsche 911 Turbo, Jaguar XK Six, BMW B58 Turbo, AMG 2.0 Turbo Four, GR Yaris Turbo |
+| **V engines** | Muscle V8, Supercharged V8, Flat-plane V8, Exotic V10, Grand Tourer V12, Grand Prix V10, Ferrari 360 V8, LS7 Corvette V8, Coyote 5.0 V8, Hellcat HEMI SC, AMG 6.2 V8, BMW S65 V8, Chevy 350 V8, Lexus 1UZ V8, Nissan VQ35 V6, Honda NSX V6, Alfa Busso V6, GT500 Predator SC, GT500 Trinity SC, Terminator Cobra SC, Corvette Z06 LT4, Corvette C8 Z06 |
+| **Sixes and fours** | Air-cooled Flat-six, Turbo Straight-six, Rally Five-cylinder, Hot Hatch Four, Boxer Four Turbo, 1.9 TDI, Honda F20C, 2JZ-GTE Turbo, RB26DETT, BMW S54 Six, BMW N54 Turbo, VW VR6, VW 2.0 TSI, Ford Barra Turbo, Porsche GT3 Flat-6, Porsche 911 Turbo, Jaguar XK Six, BMW B58 Turbo, AMG 2.0 Turbo Four, GR Yaris Turbo, BMW M4 S58 |
 | **Rotaries and oddballs** | Twin-rotor Rotary, 13B-REW Turbo, 20B Three-rotor, Bugatti W16, Fart Engine, Rotax Kart 125 |
 | **Bikes** | Cruiser V-twin, Superbike Four, Two-stroke Dirt Bike, Yamaha R1 CP4, Triumph 765 Triple, Aprilia RSV4, Kawasaki H2 SC, Mach IV Triple, GP250 Two-stroke, BMW Boxer Twin, Honda CB750 Four |
 | **Diesels and airborne** | Semi-truck Diesel, Cummins 5.9 Diesel, Power Stroke Diesel, Radial Aircraft, Fighter-plane V12, Lycoming Flat-4 |

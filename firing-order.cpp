@@ -129,6 +129,16 @@ struct Biquad {
         double w = 2 * PI * f / sr, al = std::sin(w) / (2 * q), a0 = 1 + al, c = std::cos(w);
         b1 = (1 - c) / a0; b0 = b2 = b1 / 2; a1 = -2 * c / a0; a2 = (1 - al) / a0;
     }
+    void lowshelf(double f, double gainDb, double sr) {          // RBJ shelf, gentle slope
+        const double A = std::pow(10.0, gainDb / 40.0);
+        const double w = 2 * PI * f / sr, al = std::sin(w) * 0.7071, c = std::cos(w), sq = std::sqrt(A);
+        const double a0 = (A + 1) + (A - 1) * c + 2 * sq * al;
+        b0 = (A * ((A + 1) - (A - 1) * c) + 2 * sq * al) / a0;
+        b1 = (2 * A * ((A - 1) - (A + 1) * c)) / a0;
+        b2 = (A * ((A + 1) - (A - 1) * c) - 2 * sq * al) / a0;
+        a1 = (-2 * ((A - 1) + (A + 1) * c)) / a0;
+        a2 = ((A + 1) + (A - 1) * c - 2 * sq * al) / a0;
+    }
     double run(double x) {
         double y = b0 * x + z1;
         z1 = b1 * x - a1 * y + z2;
@@ -159,7 +169,7 @@ struct Delay {
 
 struct Pipe {
     Delay fwd, bwd;                 // fwd runs away from the engine, bwd runs back
-    OnePole lossF, lossB;           // wall friction eats the high frequencies
+    OnePole lossF, lossB, lossF2, lossB2;  // wall friction and packing, two poles deep
     double D = 10;                  // travel time in samples
     double S = 1e-3, Z = 1, Y = 1;  // area, impedance, admittance
     double g = 1;                   // broadband loss
@@ -170,7 +180,7 @@ struct Pipe {
         S = area; Z = rho * c / S; Y = 1 / Z;
         D = std::max(3.0, len / c * SR);
         fwd.init(D * 1.5 + 8); bwd.init(D * 1.5 + 8);
-        lossF.set(lossHz); lossB.set(lossHz);
+        lossF.set(lossHz); lossB.set(lossHz); lossF2.set(lossHz); lossB2.set(lossHz);
         g = gain; steep = steepness;
     }
     void arrive(double speed) {     // speed: relative speed of sound (hot gas is faster)
@@ -178,8 +188,8 @@ struct Pipe {
         // Finite-amplitude waves: crests catch up with troughs and form shock fronts.
         double k = clampd(outF * 8.9e-6 * steep, -0.14, 0.14);
         shF += 0.25 * (k - shF);
-        outF = lossF.lp(fwd.read(std::max(1.0, d * (1 - shF)))) * g;
-        outB = lossB.lp(bwd.read(std::max(1.0, d))) * g;
+        outF = lossF2.lp(lossF.lp(fwd.read(std::max(1.0, d * (1 - shF))))) * g;
+        outB = lossB2.lp(lossB.lp(bwd.read(std::max(1.0, d)))) * g;
     }
     void send(double inF, double inB) { fwd.write(inF); bwd.write(inB); }
 };
@@ -2035,6 +2045,79 @@ static std::vector<EngineSpec> makeEngines() {
         s.grip = 1.20; s.drive = Drive::All; s.launchCtl = true; s.launchAt = 0.40; s.limitStyle = Limit::Fuel;
     });
 
+
+    add("GT500 Predator SC", "5.2 L supercharged, cross-plane roar, seven-speed DCT", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1, 1, 0, 1, 0, 0, 1}, {0.64, 0.78, 0.70, 0.84, 0.74, 0.67, 0.81, 0.73});
+        s.litres = 5.2; s.boreStroke = 1.01; s.compression = 9.5; s.idle = 800; s.redline = 7500; s.inertia = 0.34;
+        s.breath = 1.12; s.evo = 122; s.evc = 380; s.ivo = 342; s.ivc = 598; s.burnVar = 0.04; s.vvt = 20;
+        s.headerDia = 0.049;
+        s.exhaust = {{1.1, 0.060, 9000, 0.97}, {0.45, 0.085, 3200, 0.95}, {0.9, 0.070, 2400, 0.94}, {0.45, 0.064, 8000, 0.98}};
+        s.crossAfter = 0; s.crossMix = 0.3; s.steep = 1.0; s.crackle = 0.55;
+        s.blown = Blown::Roots; s.boostBar = 0.83; s.whistle = 0.55;
+        s.inLevel = 0.50; s.mass = 1905; s.vmax = 290; s.gears = 7; s.shiftTime = 0.08; s.pedalTime = 0.18;
+        s.grip = 1.05; s.launchCtl = true; s.launchAt = 0.38; s.limitStyle = Limit::Fuel;
+    });
+
+    add("GT500 Trinity SC", "5.8 L supercharged, the 662 hp hammer, six-speed manual", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1, 1, 0, 1, 0, 0, 1}, {0.66, 0.80, 0.72, 0.86, 0.76, 0.69, 0.83, 0.75});
+        s.litres = 5.8; s.boreStroke = 0.91; s.compression = 9.0; s.idle = 750; s.redline = 6500; s.inertia = 0.38;
+        s.breath = 1.1; s.evo = 122; s.evc = 380; s.ivo = 342; s.ivc = 598; s.burnVar = 0.045;
+        s.headerDia = 0.050;
+        s.exhaust = {{1.15, 0.060, 9000, 0.97}, {0.40, 0.085, 3200, 0.95}, {0.8, 0.070, 2400, 0.94}, {0.4, 0.064, 8000, 0.98}};
+        s.crossAfter = 0; s.crossMix = 0.3; s.steep = 1.0; s.crackle = 0.5;
+        s.blown = Blown::Roots; s.boostBar = 0.97; s.whistle = 0.85;
+        s.inLevel = 0.48; s.mass = 1760; s.vmax = 322; s.gears = 6; s.shiftTime = 0.30; s.pedalTime = 0.19;
+        s.grip = 1.0; s.limitStyle = Limit::Fuel;
+    });
+
+    add("Terminator Cobra SC", "4.6 L supercharged, Eaton whine over a deep burble", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1, 1, 0, 1, 0, 0, 1}, {0.58, 0.70, 0.62, 0.76, 0.66, 0.60, 0.73, 0.65});
+        s.litres = 4.6; s.boreStroke = 1.0; s.compression = 8.5; s.idle = 750; s.redline = 6500; s.inertia = 0.30;
+        s.breath = 1.08; s.evo = 122; s.evc = 380; s.ivo = 342; s.ivc = 598; s.burnVar = 0.045;
+        s.headerDia = 0.046;
+        s.exhaust = {{1.0, 0.056, 9000, 0.97}, {0.40, 0.080, 3200, 0.95}, {0.7, 0.066, 2400, 0.94}, {0.4, 0.060, 8000, 0.98}};
+        s.crossAfter = 0; s.crossMix = 0.3; s.steep = 1.0; s.crackle = 0.45;
+        s.blown = Blown::Roots; s.boostBar = 0.55; s.whistle = 1.25;
+        s.inLevel = 0.45; s.mass = 1660; s.vmax = 278; s.gears = 6; s.shiftTime = 0.28; s.pedalTime = 0.18;
+        s.grip = 0.95; s.limitStyle = Limit::Fuel;
+    });
+
+    add("Corvette Z06 LT4", "6.2 L supercharged pushrod, NPP bark and lift-off pops", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1, 1, 0, 1, 0, 0, 1}, {0.70, 0.84, 0.74, 0.92, 0.78, 0.72, 0.88, 0.82});
+        s.litres = 6.2; s.boreStroke = 1.12; s.compression = 10.0; s.idle = 725; s.redline = 6600; s.inertia = 0.33;
+        s.breath = 1.12; s.evo = 120; s.evc = 382; s.ivo = 340; s.ivc = 598; s.burnVar = 0.04;
+        s.headerDia = 0.052;
+        s.exhaust = {{1.2, 0.062, 9000, 0.97}, {0.35, 0.110, 3600, 0.95}, {0.85, 0.068, 2300, 0.94}, {0.4, 0.060, 8500, 0.98}};
+        s.crossAfter = 0; s.crossMix = 0.35; s.steep = 1.05; s.crackle = 0.85;
+        s.blown = Blown::Roots; s.boostBar = 0.65; s.whistle = 0.9;
+        s.inLevel = 0.48; s.mass = 1598; s.vmax = 297; s.gears = 7; s.shiftTime = 0.20; s.pedalTime = 0.17;
+        s.grip = 1.15; s.launchCtl = true; s.launchAt = 0.35; s.limitStyle = Limit::Fuel;
+    });
+
+    add("Corvette C8 Z06", "5.5 L flat-plane, 8,600 rpm howl from corner mufflers", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1}, {0.60, 0.62, 0.61, 0.63, 0.60, 0.62, 0.61, 0.63});
+        s.litres = 5.5; s.boreStroke = 1.30; s.compression = 12.5; s.idle = 1050; s.redline = 8600; s.inertia = 0.20;
+        s.breath = 1.22; s.evo = 124; s.evc = 380; s.ivo = 344; s.ivc = 600; s.burnVar = 0.04; s.vvt = 28;
+        s.headerDia = 0.044;
+        s.exhaust = {{0.62, 0.058, 11000, 0.98}, {0.30, 0.100, 4200, 0.96}, {0.8, 0.066, 2100, 0.94}, {0.35, 0.060, 9000, 0.98}};
+        s.crossAfter = 1; s.crossMix = 0.15; s.steep = 1.25; s.crackle = 0.5;
+        s.inLevel = 0.55; s.mass = 1566; s.vmax = 304; s.gears = 8; s.shiftTime = 0.08; s.pedalTime = 0.16;
+        s.grip = 1.30; s.launchCtl = true; s.launchAt = 0.42; s.limitStyle = Limit::Fuel;
+    });
+
+    add("BMW M4 S58", "3.0 L turbo six, unequal pipes, rasp and bangs", [](EngineSpec& s) {
+        s.cyl = layout(even(6), {0}, {0.30, 0.46, 0.38, 0.52, 0.35, 0.49});
+        s.litres = 3.0; s.boreStroke = 0.93; s.compression = 9.3; s.idle = 800; s.redline = 7200; s.inertia = 0.20;
+        s.breath = 1.08; s.evo = 124; s.evc = 380; s.ivo = 342; s.ivc = 596; s.burnVar = 0.045; s.vvt = 30;
+        s.headerDia = 0.044;
+        s.exhaust = {{0.14, 0.050, 3200, 0.82}, {1.6, 0.076, 7500, 0.97}, {0.5, 0.150, 2600, 0.94}, {0.55, 0.076, 7500, 0.97}};
+        s.steep = 1.1; s.crackle = 1.0; s.exNoise = 1.2;
+        s.blown = Blown::Turbo; s.boostBar = 1.35; s.spool = 0.75; s.whistle = 1.15;
+        s.converter = true;
+        s.inLevel = 0.42; s.mass = 1775; s.vmax = 290; s.gears = 8; s.spread = 5.2; s.shiftTime = 0.22; s.pedalTime = 0.16;
+        s.grip = 1.15; s.drive = Drive::All; s.limitStyle = Limit::Soft;
+    });
+
     return list;
 }
 
@@ -2056,8 +2139,9 @@ public:
         ground[0].init(400); ground[1].init(400); centreDelay.init(64);
         for (int c = 0; c < 2; ++c) {
             dcOut[c].set(30, RATE); boom[c].bandpass(95, 0.9, RATE); wall[c].lowpass(620, 0.6, RATE); exLp[c].lowpass(1500, 0.6, RATE);
+            exLpO[c].lowpass(2300, 0.6, RATE); shelf[c].lowshelf(140, 3.5, RATE);
         }
-        inLp.lowpass(1500, 0.6, RATE); meLp.lowpass(1400, 0.6, RATE);
+        inLp.lowpass(1500, 0.6, RATE); meLp.lowpass(1400, 0.6, RATE); inLpO.lowpass(2800, 0.6, RATE); meLpO.lowpass(1800, 0.6, RATE);
         // half-band low-pass that takes the 96 kHz simulation down to 48 kHz
         double sum = 0;
         for (int i = 0; i < TAPS; ++i) {
@@ -2084,7 +2168,7 @@ public:
                 for (int q = 0; q < 5; ++q) s[q] += fir[i] * hist[q][j];
             }
             double L, R, wet, centre;
-            if (m == 0)      { centre = 0.55 * s[2] + 0.8 * s[3] + 0.6 * s[4]; L = s[0] + centre; R = s[1] + centre; wet = 0.07; }
+            if (m == 0)      { centre = 0.55 * inLpO.run(s[2]) + 0.8 * meLpO.run(s[3]) + 0.6 * s[4]; L = 0.72 * exLpO[0].run(s[0]) + 0.30 * s[0] + centre; R = s[1] + centre; wet = 0.07; }
             else if (m == 1) { centre = 1.5 * s[2] + 2.6 * s[3] + 0.3 * s[4]; L = 0.45 * exLp[0].run(s[0]) + centre; R = centre; wet = 0.10; }
             else {
                 centre = 1.2 * inLp.run(s[2]) + 1.2 * meLp.run(s[3]) + 0.10 * s[2] + 0.8 * s[4];
@@ -2093,7 +2177,7 @@ public:
             }
             // The centre content (intake, mechanical, road) reaches the two ears a fraction apart:
             // keep the right ear on an 11-sample delayed copy instead of a cloned sample.
-            if (m == 0)      R = s[1] + delayedCentre(centre);
+            if (m == 0)      R = 0.72 * exLpO[1].run(s[1]) + 0.30 * s[1] + delayedCentre(centre);
             else if (m == 1) R = 0.45 * exLp[1].run(s[1]) + delayedCentre(centre);
             // reflection off the ground, then a small diffuse space
             ground[0].write(L); ground[1].write(R);
@@ -2102,6 +2186,7 @@ public:
             for (int i = 0; i < 4; ++i) { f[i] = fdLp[i].lp(fdn[i].read(fl[i])) * 0.80; sum += f[i]; }
             for (int i = 0; i < 4; ++i) fdn[i].write((i & 1 ? R : L) * 0.5 + f[i] - 0.5 * sum);
             L += wet * (f[0] + f[2] - f[3]) * 1.4; R += wet * (f[1] + f[3] - f[2]) * 1.4;
+            if (m != 2) { L = shelf[0].run(L); R = shelf[1].run(R); }   // chest weight (the cabin already booms)
             L = dcOut[0].hp(L); R = dcOut[1].hp(R);
 
             // A recorder's level control: idle stays audible, full throttle does not clip.
@@ -2138,7 +2223,7 @@ private:
     Delay fdn[4], ground[2];
     double fl[4]{};
     OnePole fdLp[4], dcOut[2];
-    Biquad boom[2], wall[2], exLp[2], inLp, meLp;
+    Biquad boom[2], wall[2], exLp[2], exLpO[2], shelf[2], inLp, meLp, inLpO, meLpO;
     double env = 0.0, gain = 0.3;
     static double limit(double x) {                                           // safety only: clean to 0.88, then rounds off
         const double a = std::fabs(x);
