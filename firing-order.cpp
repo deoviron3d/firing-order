@@ -584,7 +584,7 @@ static int runInteractive(int startEngine = 0) {
     OnePole aiAirL, aiAirR;
     std::atomic<int> racePhase{0};                       // 0 none, 1 staging, 2 running, 3 finished
     std::atomic<double> raceElapsed{0}, raceClock{0}, raceDistP{0}, raceDistA{0}, playerET{0}, aiET{0};
-    std::atomic<bool> raceFalse{false};
+    std::atomic<bool> raceFalse{false}, raceDraft{false};
     int aiCmd = -1, cmdRaceMode = 0; bool cmdRaceStart = false, cmdRaceAbort = false;   // under mx
     int aiIdx = -1;                                      // screen thread only (dashboard line)
     int aiSpecIdx = -1;                                  // audio thread's copy, set under mx
@@ -592,6 +592,11 @@ static int runInteractive(int startEngine = 0) {
     double raceFinish = 402, aiShiftFrac = 0.97, aiThr = 1.0;
     int aiModeIdx = 0;
     double beepT = 0, beepF = 0, beepPhase = 0;          // audio thread only
+    double thumpEnv = 0, thumpPhase = 0;                   // sub-bass thump under each light
+    double aiStageThr = 0.72, aiStageT = 0;                // the rival's rev blips while staging
+    double pDrag = 1, aDrag = 1; bool wasDraft = false;    // slipstreaming
+    double whooshT = 0; OnePole whooshA, whooshB;          // air rushing back on the pass
+    double stingT = 0; bool stingWin = false; double stingPhase = 0;   // two notes at the flag
     Rng raceRng;                                         // audio thread only
     aiStudio.mic = 0; aiStudio.volume = 0.85;
     auto softClip = [](double v) { const double a = std::fabs(v); return a <= 0.9 ? v : (v < 0 ? -1 : 1) * (0.9 + 0.09 * std::tanh((a - 0.9) / 0.09)); };
@@ -619,6 +624,9 @@ static int runInteractive(int startEngine = 0) {
                   raceFinish = rm.dist; aiShiftFrac = rm.shiftFrac; aiThr = rm.aiThr;
                   aiReact = rm.reactLo + (rm.reactHi - rm.reactLo) * raceRng.uni(); }
                 lastLight = -1; beepT = 0;
+                thumpEnv = 0; aiStageThr = 0.72; aiStageT = 0; pDrag = aDrag = 1; wasDraft = false;
+                whooshT = 0; stingT = 0; raceDraft.store(false);
+                whooshA.set(2400); whooshB.set(300); running->setDragScale(1);
                 racePhase = 1; level = 1;
             }
             if (cmdRaceAbort && !next) {
@@ -636,13 +644,27 @@ static int runInteractive(int startEngine = 0) {
             if (racePhase == 1) {
                 raceElapsed.store(raceElapsed.load() + rdt);
                 const double te = raceElapsed;
-                if ((te >= 0.6 && lastLight < 1) || (te >= 1.4 && lastLight < 2) || (te >= 2.2 && lastLight < 3)) { ++lastLight; beepF = 440; beepT = 0.15; }
-                if (te >= 3.0) { racePhase = 2; raceClock = 0; beepF = 880; beepT = 0.4; }
+                if ((te >= 0.6 && lastLight < 1) || (te >= 1.4 && lastLight < 2) || (te >= 2.2 && lastLight < 3)) { ++lastLight; beepF = 440; beepT = 0.15; thumpEnv = 0.20; }
+                if (te >= 3.0) { racePhase = 2; raceClock = 0; beepF = 880; beepT = 0.4; thumpEnv = 0.42; }
                 running->setBrake(1);                                        // transbrake: held until GO, so idle creep can't false-start you
-                aiRunning->setClutch(0); aiRunning->setBrake(1); aiRunning->setThrottle(0.72);
+                aiRunning->setClutch(0); aiRunning->setBrake(1);
+                aiStageT -= rdt;   // the rival blips the throttle while staging - hear him in your right ear
+                if (aiStageT <= 0) { aiStageThr = 0.48 + 0.47 * raceRng.uni(); aiStageT = 0.45 + 0.85 * raceRng.uni(); }
+                aiRunning->setThrottle(aiStageThr);
                 if (tp.kmh > 2.0) { raceFalse = true; racePhase = 3; aiRunning->setThrottle(0); }
             } else if (racePhase == 2) {
                 raceClock.store(raceClock.load() + rdt);
+                {   // slipstreaming: tuck in behind the other car and the air stops pushing back
+                    const double gapNow = raceDistA.load() - raceDistP.load();
+                    const bool pDraft = gapNow > 1.5 && gapNow < 20 && tp.kmh > 70;
+                    const bool aDraft = gapNow < -1.5 && gapNow > -20 && ta.kmh > 70;
+                    pDrag += ((pDraft ? 0.80 : 1.0) - pDrag) * 0.03;
+                    aDrag += ((aDraft ? 0.80 : 1.0) - aDrag) * 0.03;
+                    running->setDragScale(pDrag); aiRunning->setDragScale(aDrag);
+                    raceDraft.store(pDraft);
+                    if (wasDraft && !pDraft && tp.kmh > 70 && gapNow < 2.0) whooshT = 0.5;   // pulled out to pass: the air rushes back
+                    wasDraft = pDraft;
+                }
                 if (raceClock.load() >= aiReact) {
                     aiRunning->setBrake(0); aiRunning->setThrottle(aiThr);
                     const EngineSpec& as = specs[aiSpecIdx];
@@ -652,8 +674,9 @@ static int runInteractive(int startEngine = 0) {
                 raceDistA.store(raceDistA.load() + ta.kmh / 3.6 * rdt);
                 if (playerET == 0 && raceDistP.load() >= raceFinish) playerET = raceClock.load();
                 if (aiET == 0 && raceDistA.load() >= raceFinish) aiET = raceClock.load();
-                if ((playerET.load() > 0 && aiET.load() > 0) || raceClock.load() > 90) { racePhase = 3; aiRunning->setThrottle(0.25); }
+                if ((playerET.load() > 0 && aiET.load() > 0) || raceClock.load() > 90) { racePhase = 3; aiRunning->setThrottle(0.25); if (playerET.load() > 0 && aiET.load() > 0) { stingWin = playerET.load() < aiET.load(); stingT = 0.0001; } }
             } else if (racePhase == 3 && !raceFalse) {
+                running->setDragScale(1); aiRunning->setDragScale(1); raceDraft.store(false);
                 aiRunning->setThrottle(playerET.load() > 0 ? 0.2 : 0.5);    // coast home once both are done
                 raceDistA.store(raceDistA.load() + ta.kmh / 3.6 * rdt);
                 if (aiET == 0 && raceDistA.load() >= raceFinish) aiET = raceClock.load();
@@ -671,6 +694,8 @@ static int runInteractive(int startEngine = 0) {
             const double to = std::min(1.0, level + 0.12);
             studio.render(*running, out, frames, level, to); level = to;
         }
+        if (aiRunning)   // racing: your car belts out of the left ear, the rival lives in the right - headphones keep them apart
+            for (int n = 0; n < frames; ++n) out[2 * n + 1] *= 0.42f;
         if (aiRunning) {                                        // the rival, where the gap puts it
             if (static_cast<int>(aiBuf.size()) < frames * 2) aiBuf.resize(frames * 2);
             aiStudio.render(*aiRunning, aiBuf.data(), frames);
@@ -679,7 +704,7 @@ static int runInteractive(int startEngine = 0) {
             if (dist > 200) g *= clampd((260.0 - dist) / 60.0, 0, 1);
             const double fc = clampd(9000.0 * std::pow(6.0 / dist, 0.7), 300, 9000) * (gap < 0 ? 0.7 : 1.0);   // behind you: exhaust points away, duller
             aiAirL.set(fc, RATE); aiAirR.set(fc, RATE);
-            const double gl = gap >= 0 ? g : g * 0.62, gr = gap >= 0 ? g * 0.62 : g;   // ahead of you: louder on the left
+            const double gl = g * (gap >= 0 ? 0.38 : 0.14), gr = g * (gap >= 0 ? 0.92 : 1.0);   // ahead of you he leans toward centre; behind, full right ear and dull
             {   // Doppler: continuous-rate delay, so the rival's pitch bends as the gap opens and closes
                 const Telemetry tp2 = running->telemetry(), ta2 = aiRunning->telemetry();
                 const double relV = (ta2.kmh - tp2.kmh) / 3.6 * (gap / dist);
@@ -706,6 +731,35 @@ static int runInteractive(int startEngine = 0) {
                 beepPhase += 2 * PI * beepF / RATE;
                 const float s = static_cast<float>(std::sin(beepPhase) * 0.10 * env);
                 out[2 * n] = static_cast<float>(softClip(out[2 * n] + s)); out[2 * n + 1] = static_cast<float>(softClip(out[2 * n + 1] + s));
+            }
+        }
+        {   // race presentation: sub thump on the lights, air whoosh on the pass, two notes at the flag
+            const double dtF = frames / static_cast<double>(RATE);
+            if (thumpEnv > 0.001) {
+                thumpEnv *= std::exp(-dtF * 8.0);
+                for (int n = 0; n < frames; ++n) {
+                    thumpPhase += 2 * PI * 55.0 / RATE;
+                    const float s = static_cast<float>(std::sin(thumpPhase) * thumpEnv);
+                    out[2 * n] = static_cast<float>(softClip(out[2 * n] + s)); out[2 * n + 1] = static_cast<float>(softClip(out[2 * n + 1] + s));
+                }
+            }
+            if (whooshT > 0) {
+                whooshT -= dtF;
+                const double e = whooshT > 0 ? std::sin(PI * (0.5 - whooshT) / 0.5) * 0.16 : 0;
+                if (e > 0) for (int n = 0; n < frames; ++n) {
+                    double w = whooshA.lp(raceRng.bi()); w -= whooshB.lp(w);
+                    out[2 * n] = static_cast<float>(softClip(out[2 * n] + w * e)); out[2 * n + 1] = static_cast<float>(softClip(out[2 * n + 1] + w * e));
+                }
+            }
+            if (stingT > 0 && stingT < 0.36) {
+                stingT += dtF;
+                const double f = stingWin ? (stingT < 0.16 ? 659.0 : 880.0) : (stingT < 0.16 ? 440.0 : 330.0);
+                const double a = 0.07 * (1.0 - stingT / 0.36);
+                for (int n = 0; n < frames; ++n) {
+                    stingPhase += 2 * PI * f / RATE;
+                    const float s = static_cast<float>(std::sin(stingPhase) * a);
+                    out[2 * n] = static_cast<float>(softClip(out[2 * n] + s)); out[2 * n + 1] = static_cast<float>(softClip(out[2 * n + 1] + s));
+                }
             }
         }
         const double used = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -884,7 +938,7 @@ static int runInteractive(int startEngine = 0) {
             } else if (rp == 2) {
                 char rb[128];
                 const double gap = raceDistA.load() - raceDistP.load();
-                std::snprintf(rb, sizeof rb, "RACE \xc2\xb7 %s vs %s \xc2\xb7 %+0.0f m \xc2\xb7 %.2f s", RACE_MODES[raceModeIdx].name, specs[aiIdx].name.c_str(), gap, raceClock.load());
+                std::snprintf(rb, sizeof rb, "RACE \xc2\xb7 %s vs %s \xc2\xb7 %+0.0f m \xc2\xb7 %.2f s%s", RACE_MODES[raceModeIdx].name, specs[aiIdx].name.c_str(), gap, raceClock.load(), raceDraft.load() ? " \xc2\xb7 SLIPSTREAM" : "");
                 doing = std::string(gap > 0 ? "\x1b[1;38;5;196m" : "\x1b[1;38;5;78m") + rb + "\x1b[0m";
             } else if (rp == 3) {
                 if (raceFalse.load()) doing = "\x1b[1;38;5;196mFALSE START\x1b[0m  F to race again";
@@ -892,7 +946,7 @@ static int runInteractive(int startEngine = 0) {
                     char rb[160];
                     const double pe = playerET.load(), ae = aiET.load();
                     const bool won = pe > 0 && (ae == 0 || pe < ae);
-                    std::snprintf(rb, sizeof rb, "%s (%s) \xe2\x80\x94 you %.2f s \xc2\xb7 rival %.2f s \xc2\xb7 F again", won ? "YOU WIN" : "RIVAL WINS", RACE_MODES[raceModeIdx].name, pe, ae);
+                    std::snprintf(rb, sizeof rb, "%s (%s) \xe2\x80\x94 you %.2f s \xc2\xb7 rival %.2f s \xc2\xb7 F again%s", won ? "YOU WIN" : "RIVAL WINS", RACE_MODES[raceModeIdx].name, pe, ae, (pe > 0 && ae > 0 && std::fabs(pe - ae) < 0.1) ? " \xc2\xb7 PHOTO FINISH" : "");
                     doing = std::string(won ? "\x1b[1;38;5;78m" : "\x1b[1;38;5;196m") + rb + "\x1b[0m";
                 }
             }

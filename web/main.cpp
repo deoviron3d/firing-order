@@ -19,6 +19,15 @@
 //    void        fo_set_auto(int on)         automatic gearbox
 //    void        fo_set_traction(int on)     traction control
 //    void        fo_set_crackle(int on)      exhaust pops/bangs on/off
+//    void        fo_race_start(int ai)       rival car for a head-to-head race
+//    void        fo_race_stop()              remove the rival
+//    void        fo_ai_pedals(float,float,float)  rival throttle/brake/clutch
+//    void        fo_ai_shift(int dir)        rival gear change
+//    void        fo_race_gap(float m)        rival metres ahead (+ ahead)
+//    void        fo_set_drag(float s)        your slipstream drag scale
+//    void        fo_ai_set_drag(float s)     rival's drag scale
+//    void        fo_beep(float hz, float s)  countdown beep; fo_thump(float) sub thump; fo_whoosh() pass whoosh
+//    float       fo_ai_rpm() / fo_ai_kmh() / fo_ai_redline();  int fo_ai_gear()/fo_ai_gears()/fo_raceable(i)
 //    void        fo_set_volume(float v)      master volume, 0..1.5
 //    void        fo_render(float* out, int)  interleaved stereo float samples
 //    float       fo_rpm() / fo_kmh()         dashboard readouts
@@ -35,6 +44,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <algorithm>
 #include <vector>
 
 namespace {
@@ -47,6 +57,17 @@ Studio studio;
 float pedalGas = 0, pedalBrake = 0, pedalClutch = 0;
 bool autoGear = true, tractionOn = true, crackleOn = true;
 int selected = -1;
+
+// ---- head-to-head race: a second engine for the rival, heard in the right ear ----
+std::unique_ptr<Engine> aiEng;
+Studio aiStudio;
+float aiGas = 0, aiBrake = 0, aiClutch = 0, raceGap = 0;
+std::vector<float> aiBuf, aiRingL, aiRingR;              // rival Doppler delay line
+double aiWritePos = 0, aiReadPos = 0, aiRate = 1;
+OnePole aiAirL, aiAirR, whooshA, whooshB;
+float beepT = 0, beepF = 0, beepPhase = 0, thumpEnv = 0, thumpPhase = 0, whooshT = 0;
+Rng fxRng;
+double clampLive(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
 float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 }  // namespace
@@ -103,10 +124,114 @@ void fo_render(float* out, int frames) {
     eng->setTraction(tractionOn);
     eng->setCrackle(crackleOn);
     studio.render(*eng, out, frames);
+    const double dtF = frames / 48000.0;
+    auto clamp1 = [](double v) { return v > 1 ? 1.0 : (v < -1 ? -1.0 : v); };
+    if (aiEng) {
+        aiEng->setThrottle(aiGas);
+        aiEng->setBrake(aiBrake);
+        aiEng->setClutch(aiClutch);
+        aiEng->setAutomatic(false);
+        aiEng->setTraction(tractionOn);
+        aiEng->setCrackle(crackleOn);
+        for (int n = 0; n < frames; ++n) out[2 * n + 1] *= 0.42f;   // your car belts out of the left ear
+        if (static_cast<int>(aiBuf.size()) < frames * 2) aiBuf.resize(frames * 2);
+        aiStudio.render(*aiEng, aiBuf.data(), frames);
+        const double gap = raceGap, dist = std::sqrt(gap * gap + 16.0);
+        double g = std::min(1.0, 7.0 / dist);
+        if (dist > 200) g *= clampLive((260.0 - dist) / 60.0, 0, 1);
+        const double fc = clampLive(9000.0 * std::pow(6.0 / dist, 0.7), 300, 9000) * (gap < 0 ? 0.7 : 1.0);   // behind you: exhaust points away, duller
+        aiAirL.set(fc); aiAirR.set(fc);
+        const double gl = g * (gap >= 0 ? 0.38 : 0.14), gr = g * (gap >= 0 ? 0.92 : 1.0);   // the rival lives in the right ear
+        const double relV = (aiEng->telemetry().kmh - eng->telemetry().kmh) / 3.6 * (gap / dist);
+        aiRate += (clampLive(1.0 - relV / 343.0, 0.8, 1.3) - aiRate) * 0.1;
+        for (int n = 0; n < frames; ++n) {
+            aiRingL[static_cast<size_t>(aiWritePos) & 65535] = aiBuf[2 * n];
+            aiRingR[static_cast<size_t>(aiWritePos) & 65535] = aiBuf[2 * n + 1];
+            ++aiWritePos;
+            if (aiWritePos - aiReadPos < 64) aiReadPos = aiWritePos - 64;
+            const long long i0 = static_cast<long long>(std::floor(aiReadPos));
+            const double fr = aiReadPos - i0;
+            const double sL = aiRingL[i0 & 65535] * (1 - fr) + aiRingL[(i0 + 1) & 65535] * fr;
+            const double sR = aiRingR[i0 & 65535] * (1 - fr) + aiRingR[(i0 + 1) & 65535] * fr;
+            aiReadPos += aiRate;
+            out[2 * n]     = static_cast<float>(clamp1(out[2 * n] + aiAirL.lp(sL) * gl));
+            out[2 * n + 1] = static_cast<float>(clamp1(out[2 * n + 1] + aiAirR.lp(sR) * gr));
+        }
+    }
+    if (beepT > 0) {
+        beepT -= static_cast<float>(dtF);
+        const float env = static_cast<float>(clampLive(beepT * 6.0, 0, 1));
+        for (int n = 0; n < frames; ++n) {
+            beepPhase += 2 * PI * beepF / RATE;
+            const float s = static_cast<float>(std::sin(beepPhase) * 0.10 * env);
+            out[2 * n] = static_cast<float>(clamp1(out[2 * n] + s)); out[2 * n + 1] = static_cast<float>(clamp1(out[2 * n + 1] + s));
+        }
+    }
+    if (thumpEnv > 0.001f) {
+        thumpEnv *= static_cast<float>(std::exp(-dtF * 8.0));
+        for (int n = 0; n < frames; ++n) {
+            thumpPhase += 2 * PI * 55.0 / RATE;
+            const float s = static_cast<float>(std::sin(thumpPhase) * thumpEnv);
+            out[2 * n] = static_cast<float>(clamp1(out[2 * n] + s)); out[2 * n + 1] = static_cast<float>(clamp1(out[2 * n + 1] + s));
+        }
+    }
+    if (whooshT > 0) {
+        whooshT -= static_cast<float>(dtF);
+        const double e = whooshT > 0 ? std::sin(PI * (0.5 - whooshT) / 0.5) * 0.16 : 0;
+        if (e > 0) for (int n = 0; n < frames; ++n) {
+            double w = whooshA.lp(fxRng.bi()); w -= whooshB.lp(w);
+            out[2 * n] = static_cast<float>(clamp1(out[2 * n] + w * e)); out[2 * n + 1] = static_cast<float>(clamp1(out[2 * n + 1] + w * e));
+        }
+    }
 }
 
 float fo_rpm() { return eng ? static_cast<float>(eng->telemetry().rpm) : 0; }
 float fo_kmh() { return eng ? static_cast<float>(eng->telemetry().kmh) : 0; }
 int fo_gear() { return eng ? eng->telemetry().gear : 0; }
+
+void fo_race_start(int aiIdx) {
+    if (aiIdx < 0 || aiIdx >= static_cast<int>(specs().size())) return;
+    aiEng = std::make_unique<Engine>(specs()[aiIdx]);
+    aiEng->start();
+    if (specs()[aiIdx].gears > 1 && aiEng->telemetry().gear == 0) aiEng->userShift(+1);
+    aiEng->setAutomatic(false);
+    aiEng->setTraction(tractionOn);
+    aiEng->setCrackle(crackleOn);
+    aiStudio.mic = 0; aiStudio.volume = 0.85;
+    aiGas = aiBrake = aiClutch = 0; raceGap = 0;
+    aiRingL.assign(65536, 0.0f); aiRingR.assign(65536, 0.0f);
+    aiWritePos = 40000; aiReadPos = 40000 - 560; aiRate = 1;
+    whooshA.set(2400); whooshB.set(300);
+}
+
+void fo_race_stop() { aiEng.reset(); }
+
+void fo_ai_pedals(float g, float b, float c) { aiGas = clamp01(g); aiBrake = clamp01(b); aiClutch = clamp01(c); }
+
+void fo_ai_shift(int dir) { if (aiEng) aiEng->userShift(dir); }
+
+void fo_race_gap(float m) { raceGap = m; }
+
+void fo_set_drag(float s) { if (eng) eng->setDragScale(s); }
+
+void fo_ai_set_drag(float s) { if (aiEng) aiEng->setDragScale(s); }
+
+void fo_beep(float freq, float dur) { beepF = freq; beepT = dur; }
+
+void fo_thump(float amp) { thumpEnv = amp; }
+
+void fo_whoosh() { whooshT = 0.5f; }
+
+float fo_ai_rpm() { return aiEng ? static_cast<float>(aiEng->telemetry().rpm) : 0; }
+float fo_ai_kmh() { return aiEng ? static_cast<float>(aiEng->telemetry().kmh) : 0; }
+float fo_ai_redline() { return aiEng ? static_cast<float>(aiEng->spec.redline) : 0; }
+int fo_ai_gear() { return aiEng ? aiEng->telemetry().gear : 0; }
+int fo_ai_gears() { return aiEng ? aiEng->spec.gears : 0; }
+
+int fo_raceable(int i) {
+    if (i < 0 || i >= static_cast<int>(specs().size())) return 0;
+    const EngineSpec& s = specs()[i];
+    return (!s.propeller && !s.flap && s.gears > 1) ? 1 : 0;
+}
 
 }  // extern "C"

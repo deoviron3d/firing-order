@@ -17,6 +17,8 @@ const els = {
   nowasm: $('nowasm'), rpmbar: $('rpmbar'), rpm: $('rpm'),
   speed: $('speed'), gear: $('gear'), autoBtn: $('autoBtn'), tracBtn: $('tracBtn'), crackleBtn: $('crackleBtn'),
   ignBtn: $('ignBtn'), vol: $('vol'), startBtn: $('startBtn'),
+  raceBtn: $('raceBtn'), racePanel: $('racePanel'), raceInfo: $('raceInfo'),
+  raceGo: $('raceGo'), raceAgain: $('raceAgain'), raceNew: $('raceNew'), raceExit: $('raceExit'),
   prevEng: $('prevEng'), nextEng: $('nextEng'), gbLabel: $('gbLabel'), muteBtn: $('muteBtn'),
 };
 
@@ -26,6 +28,7 @@ let redline = 6500;
 const pedals = { gas: 0, brake: 0, clutch: 0 };
 const pedalPtrs = { gas: new Set(), brake: new Set(), clutch: new Set() };
 let autoOn = true, tracOn = true, muted = false, crackleOn = true;
+let race = null, forceBrake = false;   // head-to-head race state (see raceTick below)
 const pendingL = [], pendingR = [];   // rendered 48 kHz samples waiting to play
 const GB_NAMES = ['MANUAL', 'AUTOMATIC', 'DCT', 'SEQUENTIAL'];
 let names = [], currentIdx = 32, pickerPage = 0;
@@ -70,7 +73,7 @@ function selectEngine(i) {
 }
 
 function stepEngine(d) {
-  if (!ex) return;
+  if (!ex || raceBusy()) return;
   const n = ex.fo_count();
   selectEngine((currentIdx + d + n) % n);
 }
@@ -96,7 +99,8 @@ function startAudio() {
     const outL = ev.outputBuffer.getChannelData(0);
     const outR = ev.outputBuffer.getChannelData(1);
     const N = outL.length;
-    ex.fo_pedals(pedals.gas, pedals.brake, pedals.clutch);
+    raceTick();
+    ex.fo_pedals(pedals.gas, forceBrake ? 1 : pedals.brake, pedals.clutch);
     while (pendingL.length < Math.ceil(N * ratio) + 2) {
       ex.fo_render(scratch, 2048);
       const f = new Float32Array(ex.memory.buffer, scratch, 4096);
@@ -185,7 +189,7 @@ $('pageNext').addEventListener('click', () => { pickerPage = Math.min(pageCount(
 
 function pageCount() { return Math.max(1, Math.ceil(names.length / PAGE)); }
 function openPicker() {
-  if (!ex) return;
+  if (!ex || raceBusy()) return;
   pickerPage = Math.floor(currentIdx / PAGE);
   renderPicker();
   els.picker.hidden = false;
@@ -209,20 +213,136 @@ els.prevEng.addEventListener('click', () => stepEngine(-1));
 els.nextEng.addEventListener('click', () => stepEngine(1));
 els.startBtn.addEventListener('click', () => { if (ex && !actx) { startAudio(); actx.resume(); } });
 
-const keyMap = { KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake', KeyV: 'clutch' };
-const pedalEls = { gas: $('pGas'), brake: $('pBrake'), clutch: $('pClutch') };
-window.addEventListener('keydown', (e) => {
-  if (keyMap[e.code]) { pedals[keyMap[e.code]] = 1; pedalEls[keyMap[e.code]].classList.add('down'); e.preventDefault(); }
-  else if (e.code === 'KeyX' && ex) ex.fo_shift(1);
-  else if (e.code === 'KeyZ' && ex) ex.fo_shift(-1);
-  else if (e.code === 'KeyE' && ex) ex.fo_ignite();
-  else if (e.code === 'KeyG') setAuto(!autoOn);
-  else if (e.code === 'KeyT') setTrac(!tracOn);
-  else if (e.code === 'KeyK') els.crackleBtn.click();
-  else if (e.code === 'Space') e.preventDefault();
+// No keyboard controls: this is a touch-first UI and every function has a button
+// (pedals, shift, ignition and the gear/traction/crackle toggles above).
+
+// --- head-to-head race ------------------------------------------------------
+// Staging lights, your car in the left ear, the rival in the right. All buttons.
+const raceLamps = [...document.querySelectorAll('#raceLights .lamp')];
+function raceBusy() { return race && (race.phase === 'staging' || race.phase === 'run'); }
+function setLamps(n, cls) {
+  raceLamps.forEach((el, i) => {
+    el.classList.toggle('red', cls === 'red' && i === 3);
+    el.classList.toggle('on', cls === 'red' ? i === 3 : (cls === 'green' ? i === 3 : (i <= n && i < 3)));
+  });
+}
+function pickRival() {
+  for (let t = 0; t < 200; ++t) {
+    const i = Math.floor(Math.random() * names.length);
+    if (i !== currentIdx && ex.fo_raceable(i)) return i;
+  }
+  return (currentIdx + 1) % names.length;
+}
+function raceShowBtns(go, again, nw, dists) {
+  els.raceGo.hidden = !go; els.raceAgain.hidden = !again; els.raceNew.hidden = !nw;
+  document.querySelectorAll('.rdist').forEach(b => b.hidden = !dists);
+}
+function raceSetup() {
+  race = { phase: 'setup', dist: 402, aiIdx: pickRival(), last: performance.now() };
+  els.racePanel.hidden = false;
+  els.raceBtn.classList.add('on');
+  setLamps(-1);
+  raceShowBtns(true, false, false, true);
+  els.raceInfo.textContent = `You: ${names[currentIdx]}  vs  ${names[race.aiIdx]} — hold BRAKE + GAS at the lights`;
+}
+function raceExit() {
+  if (ex) { ex.fo_race_stop(); ex.fo_set_drag(1); }
+  forceBrake = false; race = null;
+  els.racePanel.hidden = true;
+  els.raceBtn.classList.remove('on');
+}
+function raceBegin() {
+  if (!ex) return;
+  if (!actx) { els.raceInfo.textContent = 'Tap ▶ Start sound first, then START RACE'; return; }
+  selectEngine(currentIdx);                    // a clean standing start in your own car
+  ex.fo_race_start(race.aiIdx);
+  if (ex.fo_gear() === 0) ex.fo_shift(1);
+  if (ex.fo_rpm() < 60) ex.fo_ignite();
+  race.phase = 'staging'; race.t0 = performance.now(); race.last = race.t0;
+  race.lights = 0; race.greenAt = 0; race.distP = 0; race.distA = 0; race.etP = 0; race.etA = 0;
+  race.react = 0.18 + Math.random() * 0.35; race.aiLaunched = false;
+  race.wasBrake = false; race.pDraft = false; race.aDraft = false; race.movedP = false; race.reactP = 0;
+  race.blipT = 0; race.blipThr = 0.7;
+  forceBrake = true;
+  setLamps(-1);
+  raceShowBtns(false, false, false, false);
+  els.raceInfo.textContent = 'Hold BRAKE + floor the GAS… release BRAKE at green!';
+}
+function raceFalseStart() {
+  race.phase = 'false'; forceBrake = false;
+  ex.fo_ai_pedals(0, 1, 0);
+  setLamps(3, 'red');
+  ex.fo_beep(220, 0.35);
+  els.raceInfo.textContent = 'FALSE START — BRAKE comes off only at green. Again?';
+  raceShowBtns(false, true, true, false);
+}
+function raceFinish() {
+  race.phase = 'done'; forceBrake = false;
+  const win = race.etP < race.etA;
+  ex.fo_ai_pedals(0.2, 0, 0);
+  ex.fo_beep(win ? 659 : 440, 0.18); ex.fo_thump(0.3);
+  setTimeout(() => ex && ex.fo_beep(win ? 880 : 330, 0.24), 160);
+  const photo = Math.abs(race.etP - race.etA) < 0.1 ? ' · PHOTO FINISH' : '';
+  els.raceInfo.textContent = `${win ? 'YOU WIN' : 'RIVAL WINS'} — you ${race.etP.toFixed(2)} s · rival ${race.etA.toFixed(2)} s · reaction ${race.reactP.toFixed(2)} s${photo}`;
+  raceShowBtns(false, true, true, false);
+}
+function raceTick() {
+  if (!race || !ex || race.phase === 'setup' || race.phase === 'done' || race.phase === 'false') return;
+  const now = performance.now();
+  const dt = Math.min(0.1, Math.max(0, (now - race.last) / 1000)); race.last = now;
+  if (race.phase === 'staging') {
+    const te = (now - race.t0) / 1000;
+    const want = te >= 3.0 ? 4 : te >= 2.2 ? 3 : te >= 1.4 ? 2 : te >= 0.6 ? 1 : 0;
+    if (want > race.lights) {
+      race.lights = want;
+      if (want < 4) { ex.fo_beep(440, 0.15); ex.fo_thump(0.22); setLamps(want - 1); }
+      else {
+        ex.fo_beep(880, 0.4); ex.fo_thump(0.42); setLamps(3, 'green');
+        race.phase = 'run'; race.greenAt = now; forceBrake = false;
+        els.raceInfo.textContent = 'GO!';
+      }
+    }
+    if (race.phase !== 'staging') return;
+    if (now > race.blipT) { race.blipThr = 0.48 + Math.random() * 0.47; race.blipT = now + 450 + Math.random() * 850; }
+    ex.fo_ai_pedals(race.blipThr, 1, 0);
+    if (pedals.brake) race.wasBrake = true;
+    if (te > 0.4 && pedals.gas > 0.4 && !pedals.brake && (race.wasBrake || te > 0.9)) raceFalseStart();
+    return;
+  }
+  // racing: launch the rival after a human-ish reaction, row his gears for him
+  if (!race.aiLaunched && now >= race.greenAt + race.react * 1000) { race.aiLaunched = true; ex.fo_ai_pedals(1, 0, 0); }
+  if (race.aiLaunched) {
+    ex.fo_ai_pedals(1, 0, 0);
+    const g = ex.fo_ai_gear(), gr = ex.fo_ai_gears();
+    if (g > 0 && g < gr && ex.fo_ai_rpm() > ex.fo_ai_redline() * 0.97) ex.fo_ai_shift(1);
+  }
+  const kmhP = ex.fo_kmh(), kmhA = ex.fo_ai_kmh();
+  race.distP += kmhP / 3.6 * dt; race.distA += kmhA / 3.6 * dt;
+  const gap = race.distA - race.distP;
+  ex.fo_race_gap(gap);
+  const pDraft = gap > 1.5 && gap < 20 && kmhP > 70, aDraft = gap < -1.5 && gap > -20 && kmhA > 70;
+  ex.fo_set_drag(pDraft ? 0.8 : 1); ex.fo_ai_set_drag(aDraft ? 0.8 : 1);
+  if (race.pDraft && !pDraft && kmhP > 70 && gap < 2) ex.fo_whoosh();
+  if (race.aDraft && !aDraft && kmhA > 70 && gap > -2) ex.fo_whoosh();
+  race.pDraft = pDraft; race.aDraft = aDraft;
+  if (!race.movedP && kmhP > 1) { race.movedP = true; race.reactP = (now - race.greenAt) / 1000; }
+  if (!race.etP && race.distP >= race.dist) race.etP = (now - race.greenAt) / 1000;
+  if (!race.etA && race.distA >= race.dist) race.etA = (now - race.greenAt) / 1000;
+  els.raceInfo.textContent = `${gap > 0 ? '▼ rival ahead' : '▲ you ahead'} ${Math.abs(gap).toFixed(0)} m · ${((now - race.greenAt) / 1000).toFixed(2)} s${pDraft ? ' · SLIPSTREAM' : ''}`;
+  if (race.etP && race.etA) raceFinish();
+}
+els.raceBtn.addEventListener('click', () => {
+  if (!ex) return;
+  if (race) raceExit(); else raceSetup();
 });
-window.addEventListener('keyup', (e) => {
-  if (keyMap[e.code]) { pedals[keyMap[e.code]] = 0; pedalEls[keyMap[e.code]].classList.remove('down'); }
-});
+document.querySelectorAll('.rdist').forEach(b => b.addEventListener('click', () => {
+  if (!race) return;
+  race.dist = parseFloat(b.dataset.dist);
+  document.querySelectorAll('.rdist').forEach(x => x.classList.toggle('on', x === b));
+}));
+els.raceGo.addEventListener('click', () => { if (race && race.phase === 'setup') raceBegin(); });
+els.raceAgain.addEventListener('click', () => { if (race) raceBegin(); });
+els.raceNew.addEventListener('click', () => { if (race) { race.aiIdx = pickRival(); raceBegin(); } });
+els.raceExit.addEventListener('click', raceExit);
 
 initWasm().catch(() => { els.nowasm.hidden = false; });

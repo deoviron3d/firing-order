@@ -44,6 +44,14 @@
     background: #262a33; color: #c9cedb; border: 1px solid #3c4252; font-size: 12px; font-weight: 700; letter-spacing: .06em;
   }
   .tog.on { background: #31452f; color: #b9f2c0; border-color: #4c7a4c; }
+  #racePanel { margin-top: 8px; }
+  #raceLights { display: flex; gap: 12px; justify-content: center; margin: 4px 0 6px; }
+  .lamp { width: 26px; height: 26px; border-radius: 50%; background: #232323; border: 2px solid #555; }
+  .lamp.on { background: #ffb300; border-color: #ffb300; box-shadow: 0 0 14px #ffb300; }
+  .lamp.green.on { background: #37e08b; border-color: #37e08b; box-shadow: 0 0 14px #37e08b; }
+  .lamp.red.on { background: #ff4040; border-color: #ff4040; box-shadow: 0 0 14px #ff4040; }
+  #raceInfo { text-align: center; min-height: 1.3em; font-size: 14px; color: #ddd; }
+  #raceBtns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 6px; }
   #volwrap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #9aa0b0; padding: 0 2px; }
   #vol { width: 90px; accent-color: #ffb000; }
   #gearbtns { display: flex; gap: 8px; }
@@ -145,6 +153,7 @@
     <button id="autoBtn" class="tog on">AUTO&nbsp;GEARBOX</button>
     <button id="tracBtn" class="tog on">TRACTION</button>
     <button id="crackleBtn" class="tog on">CRACKLE</button>
+    <button id="raceBtn" class="tog">RACE</button>
     <button id="ignBtn" class="tog">IGNITION</button>
     <button id="muteBtn" class="tog" aria-pressed="false">MUTE</button>
     <label id="volwrap">VOL <input id="vol" type="range" min="0" max="100" value="60"></label>
@@ -153,6 +162,20 @@
   <section id="gearbtns">
     <button id="shiftDown" aria-label="Gear down">&#8722; GEAR</button>
     <button id="shiftUp" aria-label="Gear up">+ GEAR</button>
+  </section>
+
+  <section id="racePanel" hidden>
+    <div id="raceLights"><span class="lamp"></span><span class="lamp"></span><span class="lamp"></span><span class="lamp green"></span></div>
+    <div id="raceInfo">Pick a distance and hit START RACE</div>
+    <div id="raceBtns">
+      <button class="tog rdist on" data-dist="402">402 m</button>
+      <button class="tog rdist" data-dist="805">805 m</button>
+      <button class="tog rdist" data-dist="1000">1000 m</button>
+      <button id="raceGo" class="tog">START RACE</button>
+      <button id="raceAgain" class="tog" hidden>REMATCH</button>
+      <button id="raceNew" class="tog" hidden>NEW RIVAL</button>
+      <button id="raceExit" class="tog">EXIT</button>
+    </div>
   </section>
 
   <section id="pedals">
@@ -166,7 +189,7 @@
     Hold GAS + BRAKE together for launch control, then release BRAKE.
     Every control works held down and with several fingers at once — hold +/− to run through the gears.
     Tap the engine name for the full list, or ‹ › to flick through them.
-    Keyboard: <b>W</b> gas, <b>S</b> brake, <b>V</b> clutch, <b>X</b>/<b>Z</b> gears, <b>E</b> ignition, <b>G</b> auto, <b>T</b> traction.
+    RACE puts you against a rival car — your engine in the left ear, theirs in the right. Headphones recommended.
   </p>
 
   <script type="module" src="app.js"></script>
