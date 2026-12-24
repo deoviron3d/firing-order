@@ -9,11 +9,15 @@ Read [README.md](README.md) for what it does and how to build it, and
 
 ## Keep it simple
 
-- All the code is in `firing-order.cpp`, split into 12 numbered sections. New
-  code goes in the section it belongs to.
-- No third-party libraries and no audio samples. That is the point of the project.
+- The simulation is `engine-core.hpp`; `firing-order.cpp` is the terminal
+  front end, and `web/` is the browser host. New code goes in the section it
+  belongs to.
+- No third-party libraries, and no audio samples ship in the repo — that is
+  the point of the project. The one exception is the optional, separately
+  licensed recording pack the web build can load from `web/samples/` (see
+  `web/samples/README.md`); the synth always runs underneath it.
 - It has to build and run on Windows, Linux and macOS.
-- The dashboard fits in 80 x 24 and has room for 30 engines. A 31st needs pages.
+- The dashboard fits in 80 x 24 and the engine list pages.
   Engine names fit up to 20 characters.
 - Comments are short: the fact, not the story.
 

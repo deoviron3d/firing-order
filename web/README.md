@@ -26,9 +26,9 @@ so you row the gears yourself (toggle AUTO any time, or press `G`).
 
 | File | What |
 |---|---|
-| `../engine-core.hpp` | Sections 1–7 of the original single file: simulation, 72 engine descriptions, microphone/Mastering mixing, auto-driver. Pure C++17, no OS calls. |
+| `../engine-core.hpp` | Sections 1–7 of the original single file: simulation, 82 engine descriptions, microphone/Mastering mixing, auto-driver. Pure C++17, no OS calls. |
 | `main.cpp` | A small C ABI (`fo_render`, `fo_pedals`, …) over the core. Also compiles natively for testing. |
-| `index.html` / `app.js` | Touch dashboard: pedals, gear buttons, RPM/speed/gear readouts. Renders on the main thread through a `ScriptProcessorNode` (deprecated but works everywhere, including mobile Safari) with a 48 kHz → device-rate resample. |
+| `index.html` / `app.js` | Touch dashboard: pedals, gear buttons, RPM/speed/gear readouts. Renders on an AudioWorklet (`worklet.js`, its own WASM instance on the audio thread) with a `ScriptProcessorNode` fallback for engines without one; 48 kHz → device-rate resample either way. An optional recording pack can be dropped into `samples/` (see `samples/README.md`). |
 | `vendor/wasi-shim/` | [@bjorn3/browser_wasi_shim](https://github.com/bjorn3/browser_wasi_shim) (MIT/Apache-2.0, see the licence files there), the WASI preview1 host the reactor module needs. |
 | `build-wasm.sh` | One command to produce `firing-order-core.wasm`. |
 
@@ -39,7 +39,8 @@ so you row the gears yourself (toggle AUTO any time, or press `G`).
 - [x] Touch dashboard page
 - [x] Build the `.wasm` (wasi-sdk; the `wasm` GitHub workflow builds it,
   smoke-tests it under Node WASI, and uploads it as an artifact)
-- [ ] Move rendering to an AudioWorklet (lower latency, frees the main thread;
-  interim: 2048-sample ScriptProcessor blocks keep touch latency low)
-- [ ] Race mode (`F` in the terminal version) for the web build
+- [x] Move rendering to an AudioWorklet (frees the main thread; ScriptProcessor
+  fallback kept for engines without one)
+- [x] Race mode (`F` in the terminal version) for the web build, rival in the
+  right ear
 - [ ] Host it online and link from the main README

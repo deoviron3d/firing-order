@@ -12,7 +12,7 @@ What comes next, in order. This is a hobby project, so there are no dates.
 ## v2.0: play it in a browser
 
 - [x] Split the simulation into `engine-core.hpp` (pure C++, no OS calls) and write the web host in `web/`
-- [ ] Compile the simulation to WebAssembly (`web/build-wasm.sh`, needs wasi-sdk/Emscripten) and play its sound on a web page
+- [x] Compile the simulation to WebAssembly (`web/build-wasm.sh`, needs wasi-sdk/Emscripten) and play its sound on a web page
 - [x] A dashboard for the page, with pedals that work on a phone (in `web/`, waiting on the `.wasm` build)
 - [ ] Put it online and link it from the README
 

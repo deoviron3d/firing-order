@@ -1,6 +1,6 @@
 # Firing Order
 
-Seventy-two engines you can drive from your terminal. Every sound is simulated live in C++, with no audio samples and no third-party libraries.
+Eighty-two engines you can drive from your terminal. Every sound is simulated live in C++, with no audio samples and no third-party libraries.
 
 ![The dashboard with the Exotic V10 at 8,400 rpm](media/screenshot.png)
 
