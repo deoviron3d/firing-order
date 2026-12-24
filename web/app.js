@@ -15,7 +15,7 @@ const $ = (id) => document.getElementById(id);
 const els = {
   engineBtn: $('engineBtn'), picker: $('picker'), pickerGrid: $('pickerGrid'), pageInfo: $('pageInfo'),
   nowasm: $('nowasm'), rpmbar: $('rpmbar'), rpm: $('rpm'),
-  speed: $('speed'), gear: $('gear'), autoBtn: $('autoBtn'), tracBtn: $('tracBtn'),
+  speed: $('speed'), gear: $('gear'), autoBtn: $('autoBtn'), tracBtn: $('tracBtn'), crackleBtn: $('crackleBtn'),
   ignBtn: $('ignBtn'), vol: $('vol'), startBtn: $('startBtn'),
   prevEng: $('prevEng'), nextEng: $('nextEng'), gbLabel: $('gbLabel'), muteBtn: $('muteBtn'),
 };
@@ -25,7 +25,7 @@ let actx = null;
 let redline = 6500;
 const pedals = { gas: 0, brake: 0, clutch: 0 };
 const pedalPtrs = { gas: new Set(), brake: new Set(), clutch: new Set() };
-let autoOn = true, tracOn = true, muted = false;
+let autoOn = true, tracOn = true, muted = false, crackleOn = true;
 const pendingL = [], pendingR = [];   // rendered 48 kHz samples waiting to play
 const GB_NAMES = ['MANUAL', 'AUTOMATIC', 'DCT', 'SEQUENTIAL'];
 let names = [], currentIdx = 32, pickerPage = 0;
@@ -61,6 +61,7 @@ function selectEngine(i) {
   const gears = ex.fo_gears ? ex.fo_gears() : 0;
   setAuto(gb > 0);                                     // row it yourself only in the manual cars
   ex.fo_set_traction(tracOn ? 1 : 0);
+  ex.fo_set_crackle(crackleOn ? 1 : 0);
   redline = ex.fo_redline() || 6500;
   els.gbLabel.textContent = gb < 0 ? 'AIRCRAFT PROPELLER'
     : gears === 1 ? 'SINGLE SPEED'
@@ -168,6 +169,7 @@ function setAuto(on) { autoOn = on; els.autoBtn.classList.toggle('on', on); if (
 function setTrac(on) { tracOn = on; els.tracBtn.classList.toggle('on', on); if (ex) ex.fo_set_traction(on ? 1 : 0); }
 els.autoBtn.addEventListener('click', () => setAuto(!autoOn));
 els.tracBtn.addEventListener('click', () => setTrac(!tracOn));
+els.crackleBtn.addEventListener('click', () => { crackleOn = !crackleOn; els.crackleBtn.classList.toggle('on', crackleOn); if (ex) ex.fo_set_crackle(crackleOn ? 1 : 0); });
 els.ignBtn.addEventListener('click', () => { if (ex) ex.fo_ignite(); });
 els.muteBtn.addEventListener('click', () => {
   muted = !muted;
@@ -216,6 +218,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyE' && ex) ex.fo_ignite();
   else if (e.code === 'KeyG') setAuto(!autoOn);
   else if (e.code === 'KeyT') setTrac(!tracOn);
+  else if (e.code === 'KeyK') els.crackleBtn.click();
   else if (e.code === 'Space') e.preventDefault();
 });
 window.addEventListener('keyup', (e) => {
