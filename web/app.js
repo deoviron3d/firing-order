@@ -13,7 +13,8 @@ import { WASI, File, OpenFile, ConsoleStdout } from './vendor/wasi-shim/index.js
 
 const $ = (id) => document.getElementById(id);
 const els = {
-  engine: $('engine'), nowasm: $('nowasm'), rpmbar: $('rpmbar'), rpm: $('rpm'),
+  engineBtn: $('engineBtn'), picker: $('picker'), pickerGrid: $('pickerGrid'), pageInfo: $('pageInfo'),
+  nowasm: $('nowasm'), rpmbar: $('rpmbar'), rpm: $('rpm'),
   speed: $('speed'), gear: $('gear'), autoBtn: $('autoBtn'), tracBtn: $('tracBtn'),
   ignBtn: $('ignBtn'), vol: $('vol'), startBtn: $('startBtn'),
   prevEng: $('prevEng'), nextEng: $('nextEng'), gbLabel: $('gbLabel'), muteBtn: $('muteBtn'),
@@ -27,6 +28,8 @@ const pedalPtrs = { gas: new Set(), brake: new Set(), clutch: new Set() };
 let autoOn = true, tracOn = true, muted = false;
 const pendingL = [], pendingR = [];   // rendered 48 kHz samples waiting to play
 const GB_NAMES = ['MANUAL', 'AUTOMATIC', 'DCT', 'SEQUENTIAL'];
+let names = [], currentIdx = 32, pickerPage = 0;
+const PAGE = 12;   // cars per picker page
 
 function readCString(ptr) {
   const mem = new Uint8Array(ex.memory.buffer);
@@ -45,18 +48,14 @@ async function initWasm() {
   ex = instance.exports;
 
   const count = ex.fo_count();
-  for (let i = 0; i < count; i++) {
-    const opt = document.createElement('option');
-    opt.value = i;
-    opt.textContent = `${i + 1}. ${readCString(ex.fo_name(i))}`;
-    els.engine.appendChild(opt);
-  }
-  els.engine.value = count > 32 ? 32 : 0;      // start on the Hellcat
-  selectEngine(Number(els.engine.value));
+  for (let i = 0; i < count; i++) names.push(readCString(ex.fo_name(i)));
+  selectEngine(count > 32 ? 32 : 0);      // start on the Hellcat
   els.startBtn.disabled = false;
 }
 
 function selectEngine(i) {
+  currentIdx = i;
+  els.engineBtn.textContent = `${i + 1}. ${names[i] || ''}`;
   ex.fo_select(i);
   const gb = ex.fo_gearbox ? ex.fo_gearbox() : 0;      // -1 propeller, 0 manual, 1 auto, 2 DCT, 3 sequential
   const gears = ex.fo_gears ? ex.fo_gears() : 0;
@@ -72,9 +71,7 @@ function selectEngine(i) {
 function stepEngine(d) {
   if (!ex) return;
   const n = ex.fo_count();
-  const i = (Number(els.engine.value) + d + n) % n;
-  els.engine.value = i;
-  selectEngine(i);
+  selectEngine((currentIdx + d + n) % n);
 }
 
 function updateHud() {
@@ -115,8 +112,7 @@ function startAudio() {
     if (now - lastHud > 120) { lastHud = now; updateHud(); }
   };
   node.connect(actx.destination);
-  els.startBtn.textContent = 'Sound on — hold the pedals';
-  els.startBtn.disabled = true;
+  els.startBtn.hidden = true;      // reclaim the space for the pedals
 }
 
 function resumeAudio() { if (actx && actx.state !== 'running') actx.resume().catch(() => {}); }
@@ -180,7 +176,33 @@ els.muteBtn.addEventListener('click', () => {
   if (ex) ex.fo_set_volume(muted ? 0 : (Number(els.vol.value) / 100) * 1.2);
 });
 els.vol.addEventListener('input', () => { if (ex && !muted) ex.fo_set_volume((Number(els.vol.value) / 100) * 1.2); });
-els.engine.addEventListener('change', () => { if (ex) selectEngine(Number(els.engine.value)); });
+els.engineBtn.addEventListener('click', openPicker);
+$('pickerClose').addEventListener('click', closePicker);
+$('pagePrev').addEventListener('click', () => { pickerPage = Math.max(0, pickerPage - 1); renderPicker(); });
+$('pageNext').addEventListener('click', () => { pickerPage = Math.min(pageCount() - 1, pickerPage + 1); renderPicker(); });
+
+function pageCount() { return Math.max(1, Math.ceil(names.length / PAGE)); }
+function openPicker() {
+  if (!ex) return;
+  pickerPage = Math.floor(currentIdx / PAGE);
+  renderPicker();
+  els.picker.hidden = false;
+}
+function closePicker() { els.picker.hidden = true; }
+function renderPicker() {
+  const grid = els.pickerGrid;
+  grid.innerHTML = '';
+  const start = pickerPage * PAGE;
+  names.slice(start, start + PAGE).forEach((nm, k) => {
+    const idx = start + k;
+    const b = document.createElement('button');
+    b.className = 'carbtn' + (idx === currentIdx ? ' sel' : '');
+    b.textContent = `${idx + 1}. ${nm}`;
+    b.addEventListener('click', () => { selectEngine(idx); closePicker(); });
+    grid.appendChild(b);
+  });
+  els.pageInfo.textContent = `${pickerPage + 1} / ${pageCount()}`;
+}
 els.prevEng.addEventListener('click', () => stepEngine(-1));
 els.nextEng.addEventListener('click', () => stepEngine(1));
 els.startBtn.addEventListener('click', () => { if (ex && !actx) { startAudio(); actx.resume(); } });
