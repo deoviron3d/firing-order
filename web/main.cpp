@@ -135,13 +135,22 @@ void fo_render(float* out, int frames) {
         aiEng->setCrackle(crackleOn);
         for (int n = 0; n < frames; ++n) out[2 * n + 1] *= 0.42f;   // your car belts out of the left ear
         if (static_cast<int>(aiBuf.size()) < frames * 2) aiBuf.resize(frames * 2);
-        aiStudio.render(*aiEng, aiBuf.data(), frames);
+        // The rival rendered raw, not through a microphone chain: clean and present, while the
+        // distance law below still places him. No double low-pass, no AGC pumping.
+        for (int n = 0; n < frames; ++n) {
+            double msum = 0;
+            for (int k = 0; k < 2; ++k) {
+                double a, b, c, d; aiEng->step(a, b, c, d);
+                msum += 0.5 * (a + b) + 0.5 * c + 0.6 * d + 0.25 * aiEng->road;
+            }
+            aiBuf[2 * n] = aiBuf[2 * n + 1] = static_cast<float>(msum * 0.11);   // raw channels run hot vs the mic chain; scale to sit beside the player's level
+        }
         const double gap = raceGap, dist = std::sqrt(gap * gap + 16.0);
-        double g = std::min(1.0, 7.0 / dist);
-        if (dist > 200) g *= clampLive((260.0 - dist) / 60.0, 0, 1);
-        const double fc = clampLive(9000.0 * std::pow(6.0 / dist, 0.7), 300, 9000) * (gap < 0 ? 0.7 : 1.0);   // behind you: exhaust points away, duller
+        double g = std::min(1.0, 14.0 / dist);
+        if (dist > 400) g *= clampLive((600.0 - dist) / 200.0, 0, 1);
+        const double fc = clampLive(14000.0 * std::pow(6.0 / dist, 0.45), 1200, 12000) * (gap < 0 ? 0.85 : 1.0);   // behind you: exhaust points away, a touch duller
         aiAirL.set(fc); aiAirR.set(fc);
-        const double gl = g * (gap >= 0 ? 0.38 : 0.14), gr = g * (gap >= 0 ? 0.92 : 1.0);   // the rival lives in the right ear
+        const double gl = g * (gap >= 0 ? 0.45 : 0.18), gr = g * (gap >= 0 ? 0.95 : 1.0);   // the rival lives in the right ear
         const double relV = (aiEng->telemetry().kmh - eng->telemetry().kmh) / 3.6 * (gap / dist);
         aiRate += (clampLive(1.0 - relV / 343.0, 0.8, 1.3) - aiRate) * 0.1;
         for (int n = 0; n < frames; ++n) {
