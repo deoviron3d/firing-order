@@ -68,6 +68,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <complex>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -2929,6 +2930,53 @@ static int runInteractive(int startEngine = 0) {
 //  12. MAIN
 // =============================================================================
 
+// The exhaust note must peak near the firing frequency its layout predicts, so a wrong
+// firing order (or a typo in a new engine) fails the self-test instead of sounding subtly off.
+static double firePeakHz(const std::vector<float>& x, double sr, double fExpect, bool& ok) {
+    const int N = 32768;
+    ok = false;
+    if (static_cast<int>(x.size()) < N || fExpect < 5) return 0;
+    const size_t start = x.size() / 4;
+    std::vector<std::complex<double>> a(N);
+    for (int i = 0; i < N; ++i)
+        a[i] = x[start + i] * (0.5 - 0.5 * std::cos(2 * PI * i / (N - 1)));     // Hann window
+    for (int i = 1, j = 0; i < N; ++i) {                                        // bit reversal
+        int bit = N >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) std::swap(a[i], a[j]);
+    }
+    for (int len = 2; len <= N; len <<= 1) {
+        const double ang = -2 * PI / len;
+        const std::complex<double> wl(std::cos(ang), std::sin(ang));
+        for (int i = 0; i < N; i += len) {
+            std::complex<double> w(1, 0);
+            for (int j = 0; j < len / 2; ++j) {
+                const std::complex<double> u = a[i + j], v = a[i + j + len / 2] * w;
+                a[i + j] = u + v; a[i + j + len / 2] = u - v; w *= wl;
+            }
+        }
+    }
+    std::vector<double> mag(N / 2);
+    for (int i = 0; i < N / 2; ++i) mag[i] = std::abs(a[i]);
+    auto binOf = [&](double f) { return static_cast<int>(f * N / sr); };
+    std::vector<double> band;
+    for (int i = binOf(20); i < binOf(3000) && i < N / 2; ++i) band.push_back(mag[i]);
+    std::nth_element(band.begin(), band.begin() + band.size() / 2, band.end());
+    const double median = band[band.size() / 2] + 1e-30;
+    double f1 = 0, p1 = 0, f2 = 0, p2 = 0;
+    auto probe = [&](double fc, double& fOut, double& promOut) {               // strongest peak near fc
+        const int lo = std::max(2, binOf(fc * 0.78)), hi = std::min(N / 2 - 1, binOf(fc * 1.22));
+        int best = lo;
+        for (int i = lo; i <= hi; ++i) if (mag[i] > mag[best]) best = i;
+        fOut = best * sr / N; promOut = mag[best] / median;
+    };
+    probe(fExpect, f1, p1);
+    probe(2 * fExpect, f2, p2);                    // a strong second harmonic counts too (radials, twins)
+    ok = p1 >= 3.0 || p2 >= 3.0;
+    return f1;
+}
+
 // Runs every engine through a start, an idle and full throttle, and checks the results.
 static int selfTest(const std::vector<EngineSpec>& specs, int only = -1) {
     int failed = 0;
@@ -2938,22 +2986,27 @@ static int selfTest(const std::vector<EngineSpec>& specs, int only = -1) {
         Engine e(s); Studio st; e.start();
         std::vector<float> buf(512 * 2);
         double idle = 0, top = 0, power = 0; int idleBlocks = 0; bool finite = true;
+        std::vector<float> idleSamp;
         const int perSecond = RATE / 512;
         for (int b = 0; b < 15 * perSecond; ++b) {
             if (b == 11 * perSecond) e.setThrottle(1);
             st.render(e, buf.data(), 512);
-            if (b >= 7 * perSecond && b < 11 * perSecond) { idle += e.rpm(); ++idleBlocks; }
+            if (b >= 7 * perSecond && b < 11 * perSecond) { idle += e.rpm(); ++idleBlocks;
+                for (int i = 0; i < 512; ++i) idleSamp.push_back(0.5f * (buf[2 * i] + buf[2 * i + 1])); }
             if (b >= 11 * perSecond) for (float x : buf) power += static_cast<double>(x) * x;
             top = std::max(top, e.rpm());
             for (float x : buf) if (!std::isfinite(x) || std::fabs(x) > 1.0f) finite = false;
         }
         idle /= idleBlocks;
         const double rms = std::sqrt(power / (4.0 * perSecond * 512 * 2));
-        const bool ok = finite && std::fabs(idle - s.idle) < 0.12 * s.idle && rms > 0.03
+        const double pulses = s.kind == Kind::TwoStroke ? static_cast<double>(s.cyl.size()) : s.cyl.size() / 2.0;
+        bool fireOk = false;
+        const double fireHz = firePeakHz(idleSamp, RATE, idle * pulses / 60.0, fireOk);
+        const bool ok = finite && fireOk && std::fabs(idle - s.idle) < 0.12 * s.idle && rms > 0.03
                         && top > s.redline * (s.propeller ? 0.80 : 0.95) && top < s.redline * 1.05;
         if (!ok) ++failed;
-        std::printf("%-4s %-22s idle %5.0f (target %5.0f)   top %6.0f (redline %6.0f)   loudness %.2f\n",
-                    ok ? "ok" : "FAIL", s.name.c_str(), idle, s.idle, top, s.redline, rms);
+        std::printf("%-4s %-22s idle %5.0f (target %5.0f)   top %6.0f (redline %6.0f)   loudness %.2f   fire %3.0f Hz\n",
+                    ok ? "ok" : "FAIL", s.name.c_str(), idle, s.idle, top, s.redline, rms, fireHz);
     }
     std::printf("%s\n", failed ? "Some engines failed." : "All engines passed.");
     return failed ? 1 : 0;
