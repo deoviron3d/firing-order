@@ -970,7 +970,7 @@ private:
         pPlenum = clampd(pPlenum, 0.12 * PATM, 6 * PATM);
         throttleFlow += 0.02 * (-md - throttleFlow);
 
-        const double hiss = inNoise.lp(rng.bi()) * std::fabs(Ud) * duct.Z * 0.05;
+        const double hiss = inNoise.lp(rng.bi()) * std::fabs(Ud) * duct.Z * 0.012;   // intake rush, kept under the engine note
         const double back = -ductTip.lp(duct.outF) * 0.96;
         in = duct.outF + back + hiss;
         duct.send(duct.outB + duct.Z * Ud, back);
@@ -1024,7 +1024,7 @@ private:
                     // sample collapses the top end to a point inside the head.
                     double nzL = b.nL1.lp(rng.bi()); nzL -= b.nL2.lp(nzL);
                     double nzR = b.nR1.lp(rng.bi()); nzR -= b.nR2.lp(nzR);
-                    const double hs = flow * 0.085 * spec.exNoise;   // jet hiss: a fifth of the tone at full flow, negligible at idle
+                    const double hs = flow * 0.035 * spec.exNoise;   // jet hiss at the tips: edge on the tone, not a layer over it
                     exL += (rad + b.aL.lp(nzL * hs)) * b.panL;
                     exR += (rad + b.aR.lp(nzR * hs)) * b.panR;
                 }
@@ -1252,7 +1252,7 @@ private:
             phTurbo += rps * (1 + 0.05 * wob) * DT; phTurbo -= std::floor(phTurbo);
             const double lvl = std::pow(turbo, 1.6) * (0.35 + 0.65 * thr);
             y += (std::sin(2 * PI * phTurbo) * 0.55 + 0.30 * std::sin(4 * PI * phTurbo)) * lvl * 0.075 * spec.whistle;
-            y += whLp.lp(rng.bi()) * lvl * turbo * 0.045 * spec.whistle;            // compressor rush
+            y += whLp.lp(rng.bi()) * lvl * turbo * 0.02 * spec.whistle;             // compressor rush
             if (bovT > 0) {
                 bovT -= DT;
                 double nz = bovLp.lp(rng.bi()); nz = bovHp.hp(nz);
@@ -1273,7 +1273,7 @@ private:
             const double p = 2 * PI * phBlower;
             const double lvl = clampd(boost / std::max(spec.boostBar * 1e5, 1.0), 0, 1) * (0.3 + 0.7 * thr);
             y += (std::sin(p) + 0.45 * std::sin(2 * p + 0.6) + 0.2 * std::sin(3 * p + 1.7)) * lvl * 0.09 * spec.whistle;
-            y += whLp.lp(rng.bi()) * lvl * 0.05 * spec.whistle;
+            y += whLp.lp(rng.bi()) * lvl * 0.025 * spec.whistle;
         } else {
             // Meshing rotors: pitch locked to the crank, loudness follows boost.
             phBlower += omega / (2 * PI) * 2.15 * 6 * (1 + 0.004 * wob) * DT; phBlower -= std::floor(phBlower);
@@ -2524,6 +2524,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.gearbox = Gearbox::DCT;
         s.airHz = 4699; s.exNoise = 1.51; s.ductLen = 0.40; s.mechLevel = 0.19;
     });
+
 
     return list;
 }
