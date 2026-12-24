@@ -105,6 +105,10 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 ./firing-order --test                       # check every engine on this computer
 ```
 
+## WebAssembly
+
+The same simulation is available as a headless WebAssembly module with a C ABI; no browser UI is included. See [web/README.md](web/README.md) for the build and Node smoke test.
+
 ## Add your own engine
 
 Copy an entry in `makeEngines()` in `engine-core.hpp` and change the numbers: firing order, displacement, pipe lengths, redline and so on. Loudness sets itself.

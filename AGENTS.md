@@ -10,7 +10,8 @@ Read [README.md](README.md) for what it does and how to build it, and
 ## Keep it simple
 
 - The simulation is `engine-core.hpp`; `firing-order.cpp` is the terminal
-  front end. New code goes in the section it belongs to.
+  front end, and `web/main.cpp` exposes the same core as a headless
+  WebAssembly module. New code goes in the section it belongs to.
 - No third-party libraries, and no audio samples ship in the repo — that is
   the point of the project.
 - It has to build and run on Windows, Linux and macOS.

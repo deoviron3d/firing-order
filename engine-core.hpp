@@ -5,7 +5,7 @@
 //
 //  Everything here is pure C++17 with no operating-system calls: the engine
 //  simulation, the 92 engine descriptions, the microphone/studio mixing and
-//  the auto-driver. The terminal program in firing-order.cpp includes this
+//  the auto-driver. The terminal program and the WebAssembly host include this
 //  header. If you add an engine, add it at the end of makeEngines() in
 //  section 5 below; do not renumber the existing ones.
 
@@ -251,7 +251,7 @@ struct EngineSpec {
     double cdA = 0;                              // optional drag area, m^2 (0 = derived from vmax)
 };
 
-static const char* gearboxName(const EngineSpec& s) {
+[[maybe_unused]] static const char* gearboxName(const EngineSpec& s) {
     static thread_local char buf[48];
     if (s.propeller) return "aircraft propeller";
     const char* kind = s.gearbox == Gearbox::Auto ? "automatic" : s.gearbox == Gearbox::DCT ? "DCT"
@@ -2673,10 +2673,19 @@ static std::vector<EngineSpec> makeEngines() {
 enum class Mic { Outside = 0, EngineBay = 1, Cabin = 2 };
 [[maybe_unused]] static const char* micName(int m) { return m == 0 ? "Outside" : (m == 1 ? "Engine bay" : "Cabin"); }
 
+// The WASI reactor is single-threaded; use plain values where std::atomic<double> is not lock-free.
+#if defined(__wasm__)
+struct AtomicInt { int v = 0; AtomicInt(int x = 0) : v(x) {} int load() const { return v; } void store(int x) { v = x; } operator int() const { return v; } AtomicInt& operator=(int x) { v = x; return *this; } };
+struct AtomicDouble { double v = 0; AtomicDouble(double x = 0) : v(x) {} double load() const { return v; } void store(double x) { v = x; } operator double() const { return v; } AtomicDouble& operator=(double x) { v = x; return *this; } };
+#else
+using AtomicInt = std::atomic<int>;
+using AtomicDouble = std::atomic<double>;
+#endif
+
 class Studio {
 public:
-    std::atomic<int> mic{0};
-    std::atomic<double> volume{0.8};
+    AtomicInt mic{0};
+    AtomicDouble volume{0.8};
 
     Studio() {
         const double len[4] = {0.0297, 0.0371, 0.0411, 0.0437};

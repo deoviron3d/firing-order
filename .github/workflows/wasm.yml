@@ -1,0 +1,39 @@
+name: wasm
+
+# Builds the headless WebAssembly module (web/main.cpp + engine-core.hpp)
+# with wasi-sdk, smoke-tests it under Node's WASI, and uploads it as an artifact.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wasm:
+    name: WebAssembly core (wasm)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install wasi-sdk
+        run: |
+          curl -sL -o /tmp/wasi-sdk.tar.gz https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-25/wasi-sdk-25.0-x86_64-linux.tar.gz
+          mkdir -p "$RUNNER_TEMP/wasi-sdk"
+          tar -xzf /tmp/wasi-sdk.tar.gz -C "$RUNNER_TEMP/wasi-sdk" --strip-components=1
+      - name: Build firing-order-core.wasm
+        env:
+          WASI_SDK_PREFIX: ${{ runner.temp }}/wasi-sdk
+        run: ./web/build-wasm.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Smoke-test the wasm in Node (WASI)
+        run: node --experimental-wasi-unstable-preview1 web/smoke-test.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firing-order-core-wasm
+          path: web/firing-order-core.wasm
+          if-no-files-found: error
