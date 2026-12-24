@@ -209,20 +209,7 @@ els.prevEng.addEventListener('click', () => stepEngine(-1));
 els.nextEng.addEventListener('click', () => stepEngine(1));
 els.startBtn.addEventListener('click', () => { if (ex && !actx) { startAudio(); actx.resume(); } });
 
-const keyMap = { KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake', KeyV: 'clutch' };
-const pedalEls = { gas: $('pGas'), brake: $('pBrake'), clutch: $('pClutch') };
-window.addEventListener('keydown', (e) => {
-  if (keyMap[e.code]) { pedals[keyMap[e.code]] = 1; pedalEls[keyMap[e.code]].classList.add('down'); e.preventDefault(); }
-  else if (e.code === 'KeyX' && ex) ex.fo_shift(1);
-  else if (e.code === 'KeyZ' && ex) ex.fo_shift(-1);
-  else if (e.code === 'KeyE' && ex) ex.fo_ignite();
-  else if (e.code === 'KeyG') setAuto(!autoOn);
-  else if (e.code === 'KeyT') setTrac(!tracOn);
-  else if (e.code === 'KeyK') els.crackleBtn.click();
-  else if (e.code === 'Space') e.preventDefault();
-});
-window.addEventListener('keyup', (e) => {
-  if (keyMap[e.code]) { pedals[keyMap[e.code]] = 0; pedalEls[keyMap[e.code]].classList.remove('down'); }
-});
+// No keyboard controls: this is a touch-first UI and every function has a button
+// (pedals, shift, ignition and the gear/traction/crackle toggles above).
 
 initWasm().catch(() => { els.nowasm.hidden = false; });
