@@ -16,7 +16,9 @@ python3 -m http.server --directory web 8000
 ```
 
 Tap **Start sound** (browsers require a gesture before audio), pick an engine,
-and hold **GAS**. The engine list opens as a bottom sheet over the pedals, so it
+and hold **GAS**. The instruments do not wait for the audio: the frame loop steps
+the simulation whenever the audio graph is not running, so the needles sweep and
+the shift lights climb as soon as the page has loaded. The engine list opens as a bottom sheet over the pedals, so it
 never hides the dashboard: swipe its handle down, tap the dimmed area or press
 **✕** to put it away, and use **‹ ›** in the header to step through cars without
 opening it at all. Hold **BRAKE + GAS** together for launch control, then let
@@ -33,7 +35,8 @@ so you row the gears yourself (toggle AUTO any time, or press `G`).
 |---|---|
 | `../engine-core.hpp` | Sections 1–7 of the original single file: simulation, 72 engine descriptions, microphone/Mastering mixing, auto-driver. Pure C++17, no OS calls. |
 | `main.cpp` | A small C ABI (`fo_render`, `fo_pedals`, …) over the core. Also compiles natively for testing. |
-| `index.html` / `app.js` | Touch dashboard: pedals, gear buttons, RPM/speed/gear readouts, engine picker as a bottom sheet. The screen is a fixed flex column — only the middle (toggles, hint) scrolls, so the readouts stay at the top and the pedals plus gear buttons stay under your thumbs on any phone height. Renders on the main thread through a `ScriptProcessorNode` (deprecated but works everywhere, including mobile Safari) with a 48 kHz → device-rate resample. |
+| `gauges.js` | The instrument cluster: two 270° analog dials (tach + speedo) drawn as SVG, the 15-LED shift-light strip that flashes at the limiter, and the numbered gear ladder. Plain maths and attribute writes, no library, no canvas — it stays crisp at any DPI. |
+| `index.html` / `app.js` | Touch dashboard: instrument cluster, pedals with travel bars, gear buttons, engine picker as a bottom sheet. The screen is a fixed flex column — only the middle (toggles, hint) scrolls, so the readouts stay at the top and the pedals plus gear buttons stay under your thumbs on any phone height. Renders on the main thread through a `ScriptProcessorNode` (deprecated but works everywhere, including mobile Safari) with a 48 kHz → device-rate resample. |
 | `vendor/wasi-shim/` | [@bjorn3/browser_wasi_shim](https://github.com/bjorn3/browser_wasi_shim) (MIT/Apache-2.0, see the licence files there), the WASI preview1 host the reactor module needs. |
 | `build-wasm.sh` | One command to produce `firing-order-core.wasm`. |
 
@@ -42,6 +45,8 @@ so you row the gears yourself (toggle AUTO any time, or press `G`).
 - [x] Engine core split out and verified byte-identical to the single-file build
 - [x] Web host C++ API, proven by compiling and running it natively
 - [x] Touch dashboard page
+- [x] Analog instrument cluster (twin dials, shift lights, gear ladder) that runs
+  even before the audio device is open
 - [x] Build the `.wasm` (wasi-sdk; the `wasm` GitHub workflow builds it,
   smoke-tests it under Node WASI, and uploads it as an artifact)
 - [ ] Move rendering to an AudioWorklet (lower latency, frees the main thread;

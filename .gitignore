@@ -9,3 +9,6 @@
 .vs/
 .vscode/
 .DS_Store
+
+# local UI screenshots, not part of the app
+/mobile-preview/

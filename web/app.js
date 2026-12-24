@@ -8,26 +8,36 @@
 // can hold GAS, BRAKE and the gear buttons at the same time. Holding a gear
 // button repeats the shift. Pedals track each pointer separately, so lifting
 // one finger does not cancel another finger still holding the same pedal.
+//
+// The simulation only advances when fo_render() is called, so whatever drives
+// that call also drives the dashboard: an animation frame loop steps it while
+// there is no audio, and the audio callback steps it (and marks the time) once
+// the sound is running. That is why the gauges move before you tap Start sound.
 
 import { WASI, File, OpenFile, ConsoleStdout } from './vendor/wasi-shim/index.js';
+import { createCluster } from './gauges.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
   engineBtn: $('engineBtn'), picker: $('picker'), pickerGrid: $('pickerGrid'), pageInfo: $('pageInfo'),
-  nowasm: $('nowasm'), rpmbar: $('rpmbar'), rpm: $('rpm'),
-  speed: $('speed'), gear: $('gear'), autoBtn: $('autoBtn'), tracBtn: $('tracBtn'), crackleBtn: $('crackleBtn'),
+  nowasm: $('nowasm'), dash: $('dash'),
+  autoBtn: $('autoBtn'), tracBtn: $('tracBtn'), crackleBtn: $('crackleBtn'),
   ignBtn: $('ignBtn'), vol: $('vol'), startBtn: $('startBtn'),
   raceBtn: $('raceBtn'), racePanel: $('racePanel'), raceInfo: $('raceInfo'),
   raceGo: $('raceGo'), raceAgain: $('raceAgain'), raceNew: $('raceNew'), raceExit: $('raceExit'),
   prevEng: $('prevEng'), nextEng: $('nextEng'), gbLabel: $('gbLabel'), muteBtn: $('muteBtn'),
   pickerBack: $('pickerBack'), pickerHandle: $('pickerHandle'),
+  raceTrack: $('raceTrack'), trackYou: $('trackYou'), trackRival: $('trackRival'),
 };
+const cluster = createCluster(els.dash);
 
 let ex = null;                 // wasm exports
 let actx = null;
 let redline = 6500;
 const pedals = { gas: 0, brake: 0, clutch: 0 };
 const pedalPtrs = { gas: new Set(), brake: new Set(), clutch: new Set() };
+const pedalEls = { gas: $('pGas'), brake: $('pBrake'), clutch: $('pClutch') };
+const shown = { gas: 0, brake: 0, clutch: 0 };   // eased pedal travel for the UI
 let autoOn = true, tracOn = true, muted = false, crackleOn = true;
 let race = null, forceBrake = false;   // head-to-head race state (see raceTick below)
 const pendingL = [], pendingR = [];   // rendered 48 kHz samples waiting to play
@@ -55,6 +65,7 @@ async function initWasm() {
   for (let i = 0; i < count; i++) names.push(readCString(ex.fo_name(i)));
   selectEngine(count > 32 ? 32 : 0);      // start on the Hellcat
   els.startBtn.disabled = false;
+  requestAnimationFrame(frame);           // start stepping the sim + painting the dials
 }
 
 function selectEngine(i) {
@@ -67,6 +78,7 @@ function selectEngine(i) {
   ex.fo_set_traction(tracOn ? 1 : 0);
   ex.fo_set_crackle(crackleOn ? 1 : 0);
   redline = ex.fo_redline() || 6500;
+  cluster.setEngine({ redline, gears });
   els.gbLabel.textContent = gb < 0 ? 'AIRCRAFT PROPELLER'
     : gears === 1 ? 'SINGLE SPEED'
     : `${gears}-SPEED ${GB_NAMES[gb] || 'MANUAL'}${gb === 0 ? ' — ROW IT YOURSELF' : ''}`;
@@ -79,13 +91,52 @@ function stepEngine(d) {
   selectEngine((currentIdx + d + n) % n);
 }
 
-function updateHud() {
-  const rpm = ex.fo_rpm();
-  els.rpmbar.style.width = Math.min(100, (100 * rpm) / (redline * 1.08)) + '%';
-  els.rpm.innerHTML = `<b>${Math.round(rpm)}</b>`;
-  els.speed.innerHTML = `<b>${Math.round(ex.fo_kmh())}</b>`;
-  const g = ex.fo_gear();
-  els.gear.innerHTML = `<b>${g === 0 ? 'N' : g}</b>`;
+// --- the frame loop --------------------------------------------------------
+// fo_render() is what advances the simulation, and until the sound starts there
+// is no audio callback to call it. So this loop feeds the engine itself (into a
+// scratch buffer it throws away) whenever the audio graph has not rendered in
+// the last quarter second, and always repaints the instruments. Without it the
+// dashboard sat frozen at zero RPM until you tapped Start sound — and went dead
+// again whenever iOS suspended the audio.
+let lastFrame = 0, lastAudio = 0, pumpBuf = null, pumpCarry = 0;
+
+function pumpSim(dt) {
+  if (performance.now() - lastAudio < 250) return;    // the audio callback has this
+  if (!pumpBuf) pumpBuf = ex.malloc(2048 * 2 * 4);
+  pumpCarry = Math.min(2048, pumpCarry + dt * 48000);
+  const n = Math.floor(pumpCarry);
+  if (n < 1) return;
+  pumpCarry -= n;
+  ex.fo_pedals(pedals.gas, forceBrake ? 1 : pedals.brake, pedals.clutch);
+  ex.fo_render(pumpBuf, n);                           // sound discarded, state advanced
+}
+
+function paintPedals(dt) {
+  const k = 1 - Math.exp(-dt / 0.05);                 // ease the travel bars
+  for (const key of ['clutch', 'brake', 'gas']) {
+    const target = key === 'brake' && forceBrake ? 1 : pedals[key];
+    shown[key] += (target - shown[key]) * k;
+    if (Math.abs(target - shown[key]) < 0.002) shown[key] = target;
+    const el = pedalEls[key], pct = Math.round(shown[key] * 100);
+    el.style.setProperty('--p', shown[key].toFixed(3));
+    const label = `${pct}%`;
+    if (el.dataset.pct !== label) { el.dataset.pct = label; el.querySelector('.pct').textContent = label; }
+  }
+}
+
+function frame(now) {
+  const dt = lastFrame ? Math.min(0.25, Math.max(0, (now - lastFrame) / 1000)) : 0;
+  lastFrame = now;
+  if (ex) {
+    pumpSim(dt);
+    raceTick();
+    cluster.update({
+      now, rpm: ex.fo_rpm(), kmh: ex.fo_kmh(), gear: ex.fo_gear(),
+      limiter: ex.fo_rpm() >= redline * 0.985,
+    });
+    paintPedals(dt);
+  }
+  requestAnimationFrame(frame);
 }
 
 function startAudio() {
@@ -95,12 +146,11 @@ function startAudio() {
   // 2048-sample blocks (not 4096) keep pedal-to-sound latency low on phones;
   // the render-ahead loop below is unchanged.
   const node = actx.createScriptProcessor(2048, 0, 2);
-  let lastHud = 0;
   node.onaudioprocess = (ev) => {
     const outL = ev.outputBuffer.getChannelData(0);
     const outR = ev.outputBuffer.getChannelData(1);
     const N = outL.length;
-    raceTick();
+    lastAudio = performance.now();     // the sim advances here while sound plays
     ex.fo_pedals(pedals.gas, forceBrake ? 1 : pedals.brake, pedals.clutch);
     while (pendingL.length < Math.ceil(N * ratio) + 2) {
       ex.fo_render(scratch, 2048);
@@ -114,8 +164,6 @@ function startAudio() {
     }
     const drop = Math.floor(N * ratio);
     pendingL.splice(0, drop); pendingR.splice(0, drop);
-    const now = performance.now();
-    if (now - lastHud > 120) { lastHud = now; updateHud(); }
   };
   node.connect(actx.destination);
   els.startBtn.hidden = true;      // reclaim the space for the pedals
@@ -230,6 +278,14 @@ els.startBtn.addEventListener('click', () => { if (ex && !actx) { startAudio(); 
 // Staging lights, your car in the left ear, the rival in the right. All buttons.
 const raceLamps = [...document.querySelectorAll('#raceLights .lamp')];
 function raceBusy() { return race && (race.phase === 'staging' || race.phase === 'run'); }
+// the progress rail under the cluster: both cars slide toward the flag at the right
+function paintTrack() {
+  if (!race) return;
+  const pct = (d) => Math.max(0, Math.min(100, (d / race.dist) * 100)) + '%';
+  els.raceTrack.hidden = false;
+  els.trackYou.style.left = pct(race.distP);
+  els.trackRival.style.left = pct(race.distA);
+}
 function setLamps(n, cls) {
   raceLamps.forEach((el, i) => {
     el.classList.toggle('red', cls === 'red' && i === 3);
@@ -250,6 +306,7 @@ function raceShowBtns(go, again, nw, dists) {
 function raceSetup() {
   race = { phase: 'setup', dist: 402, aiIdx: pickRival(), last: performance.now() };
   els.racePanel.hidden = false;
+  els.raceTrack.hidden = true;                 // the rail only earns its place once cars move
   els.raceBtn.classList.add('on');
   document.body.classList.add('racing');
   setLamps(-1);
@@ -260,12 +317,17 @@ function raceExit() {
   if (ex) { ex.fo_race_stop(); ex.fo_set_drag(1); }
   forceBrake = false; race = null;
   els.racePanel.hidden = true;
+  els.raceTrack.hidden = true;
   els.raceBtn.classList.remove('on');
   document.body.classList.remove('racing');
 }
 function raceBegin() {
   if (!ex) return;
-  if (!actx) { els.raceInfo.textContent = 'Tap ▶ Start sound first, then START RACE'; return; }
+  // START RACE is itself the gesture browsers want, so bring the sound up here
+  // instead of making anyone find the Start sound button first.
+  if (!actx) {
+    try { startAudio(); actx.resume(); } catch (_) { els.raceInfo.textContent = 'Could not open an audio device — the race runs silent'; }
+  }
   selectEngine(currentIdx);                    // a clean standing start in your own car
   ex.fo_race_start(race.aiIdx);
   if (ex.fo_gear() === 0) ex.fo_shift(1);
@@ -332,6 +394,7 @@ function raceTick() {
   race.distP += kmhP / 3.6 * dt; race.distA += kmhA / 3.6 * dt;
   const gap = race.distA - race.distP;
   ex.fo_race_gap(gap);
+  paintTrack();
   const pDraft = gap > 1.5 && gap < 20 && kmhP > 70, aDraft = gap < -1.5 && gap > -20 && kmhA > 70;
   ex.fo_set_drag(pDraft ? 0.8 : 1); ex.fo_ai_set_drag(aDraft ? 0.8 : 1);
   if (race.pDraft && !pDraft && kmhP > 70 && gap < 2) ex.fo_whoosh();
