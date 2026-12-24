@@ -292,6 +292,7 @@ public:
     void setAutomatic(bool on) { automatic = on && !spec.propeller; }
     void setTraction(bool on)  { tcOn = on; }
     void setCrackle(bool on) { crackleOn = on; }   // exhaust pops and bangs on/off
+    void setDragScale(double s) { dragScale = clampd(s, 0.3, 1.5); }   // slipstreaming: the car ahead punches a hole in the air
     void toggleIgnition()      { if (ignition) ignition = false; else start(); }
     void start()               { ignition = true; starter = 5.0; catchT = 0.45 + 0.5 * rng.uni(); }
     void warmStart()           { ignition = true; catchT = 0; omega = spec.idle * 2 * PI / 60; }
@@ -413,7 +414,7 @@ private:
     bool   shifting = false, swapped = false, quick = false, locked = false, automatic = false, launchHold = false, crackleOn = true;
     double shiftT = 0, bite = 1, twist = 0, shaftT = 0, autoWait = 0, userHold = 0, matchedT = 0, prevShaftT = 0, lashT = 0;
     // car
-    double vel = 0, accel = 0, wheel = 0, slip = 0, tyreF = 0, gTop = 1, tcCut = 0, tcHeld = 0, showT = 0;
+    double vel = 0, accel = 0, wheel = 0, slip = 0, tyreF = 0, gTop = 1, tcCut = 0, tcHeld = 0, showT = 0, dragScale = 1;
     bool   tcOn = true;
     double bovPhase = 0, bovT = 0, bovAmp = 0, lastThr = 0;
     double phTurbo = 0, phBlower = 0, phGear = 0, phStart = 0, phProp = 0;
@@ -1167,7 +1168,7 @@ private:
         const double top = spec.vmax / 3.6, dragK = spec.cdA > 0 ? 0.5 * 1.225 * spec.cdA : peakTorque * 0.85 * gTop / (top * top);
         const double before = vel;
         wheel += DT / mw * (drive - tyreF - 0.35 * stop * clampd(wheel * 8, 0, 1));
-        vel   += DT / m * (tyreF - 0.65 * stop * clampd(vel * 8, 0, 1) - 0.12 * m * clampd(vel * 4, 0, 1) - dragK * vel * vel);
+        vel   += DT / m * (tyreF - 0.65 * stop * clampd(vel * 8, 0, 1) - 0.12 * m * clampd(vel * 4, 0, 1) - dragK * dragScale * vel * vel);
         if (wheel < 0) wheel = 0;
         if (vel < 0) vel = 0;
         accel += ((vel - before) / DT - accel) * DT * 12;                  // smoothed for the g-meter

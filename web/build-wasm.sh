@@ -19,7 +19,7 @@ else
 fi
 
 EXPORTS="fo_count fo_name fo_redline fo_gearbox fo_gears fo_select fo_pedals fo_shift fo_ignite
-fo_set_auto fo_set_traction fo_set_crackle fo_set_volume fo_render fo_rpm fo_kmh fo_gear malloc free"
+fo_set_auto fo_set_traction fo_set_crackle fo_race_start fo_race_stop fo_ai_pedals fo_ai_shift fo_race_gap fo_set_drag fo_ai_set_drag fo_beep fo_thump fo_whoosh fo_ai_rpm fo_ai_kmh fo_ai_redline fo_ai_gear fo_ai_gears fo_raceable fo_set_volume fo_render fo_rpm fo_kmh fo_gear malloc free"
 EXP=""
 for s in $EXPORTS; do EXP="$EXP -Wl,--export=$s"; done
 
