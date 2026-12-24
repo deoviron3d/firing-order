@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(firing-order VERSION 1.1.1 LANGUAGES CXX)
+project(firing-order VERSION 1.2.0 LANGUAGES CXX)
 
 # The simulation needs optimisation to keep up with live audio.
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
