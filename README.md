@@ -1,6 +1,6 @@
 # Firing Order
 
-Sixty-six engines you can drive from your terminal. Every sound is simulated live in C++, with no audio samples and no third-party libraries.
+Seventy-two engines you can drive from your terminal. Every sound is simulated live in C++, with no audio samples and no third-party libraries.
 
 ![The dashboard with the Exotic V10 at 8,400 rpm](media/screenshot.png)
 
@@ -33,10 +33,10 @@ So the V8 burble comes from its firing order, and the boxer rumble from headers 
 
 | Type | Engines |
 |---|---|
-| **V engines** | Muscle V8, Supercharged V8, Flat-plane V8, Exotic V10, Grand Tourer V12, Grand Prix V10, Ferrari 360 V8, LS7 Corvette V8, Coyote 5.0 V8, Hellcat HEMI SC, AMG 6.2 V8, BMW S65 V8, Chevy 350 V8, Lexus 1UZ V8, Nissan VQ35 V6, Honda NSX V6, Alfa Busso V6, GT500 Predator SC, GT500 Trinity SC, Terminator Cobra SC, Corvette Z06 LT4, Corvette C8 Z06 |
+| **V engines** | Muscle V8, Supercharged V8, Flat-plane V8, Exotic V10, Grand Tourer V12, Grand Prix V10, Ferrari 360 V8, LS7 Corvette V8, Coyote 5.0 V8, Hellcat HEMI SC, AMG 6.2 V8, BMW S65 V8, Chevy 350 V8, Lexus 1UZ V8, Nissan VQ35 V6, Honda NSX V6, Alfa Busso V6, GT500 Predator SC, GT500 Trinity SC, Terminator Cobra SC, Corvette Z06 LT4, Corvette C8 Z06, GT-R VR38, BMW M5 S85, SLS AMG M159, 426 Hemi V8, McLaren F1 V12 |
 | **Sixes and fours** | Air-cooled Flat-six, Turbo Straight-six, Rally Five-cylinder, Hot Hatch Four, Boxer Four Turbo, 1.9 TDI, Honda F20C, 2JZ-GTE Turbo, RB26DETT, BMW S54 Six, BMW N54 Turbo, VW VR6, VW 2.0 TSI, Ford Barra Turbo, Porsche GT3 Flat-6, Porsche 911 Turbo, Jaguar XK Six, BMW B58 Turbo, AMG 2.0 Turbo Four, GR Yaris Turbo, BMW M4 S58 |
 | **Rotaries and oddballs** | Twin-rotor Rotary, 13B-REW Turbo, 20B Three-rotor, Bugatti W16, Fart Engine, Rotax Kart 125 |
-| **Bikes** | Cruiser V-twin, Superbike Four, Two-stroke Dirt Bike, Yamaha R1 CP4, Triumph 765 Triple, Aprilia RSV4, Kawasaki H2 SC, Mach IV Triple, GP250 Two-stroke, BMW Boxer Twin, Honda CB750 Four |
+| **Bikes** | Cruiser V-twin, Superbike Four, Two-stroke Dirt Bike, Yamaha R1 CP4, Triumph 765 Triple, Aprilia RSV4, Kawasaki H2 SC, Mach IV Triple, GP250 Two-stroke, BMW Boxer Twin, Honda CB750 Four, Panigale V4 |
 | **Diesels and airborne** | Semi-truck Diesel, Cummins 5.9 Diesel, Power Stroke Diesel, Radial Aircraft, Fighter-plane V12, Lycoming Flat-4 |
 
 ## Build
@@ -61,6 +61,8 @@ cl /O2 /std:c++17 /EHsc /utf-8 firing-order.cpp
 
 CMake puts the program in `build/`, or in `build\Release\` with Visual Studio. The direct commands put it in the current folder.
 
+The direct commands need `engine-core.hpp` in the same folder as `firing-order.cpp`: the header holds the simulation (sections 1–7), the `.cpp` is the terminal and audio front-end.
+
 Keep optimisation on. An unoptimised build may be too slow for live sound.
 
 ## Drive
@@ -76,8 +78,11 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 | `Space` | Blip the throttle | `A` | Let it drive itself |
 | `0`-`9` | Hold a throttle position | `R` | Record to a WAV file |
 | `E` | Ignition | `+` `-` / `Q` | Volume / quit |
+| `F` | Race a rival car | `Esc` | Abandon the race |
 
 **Launch control:** in first gear, hold the brake and the gas together, then let go of the brake. Most of the cars and bikes have it.
+
+**Racing:** press `F` and a rival car rolls up beside you, roughly matched to your car's power. Three beeps, then green: a transbrake holds you while you build the revs, and GO launches you down a quarter mile. The gap readout shows metres and elapsed time; listen, too — the rival is placed by distance, so you can hear it pulling away or coming back. `Esc` abandons the race, `F` runs it again.
 
 **The g-meter** fills to the right when the car speeds up and to the left when it brakes.
 
@@ -91,13 +96,18 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 ./firing-order --spec hellcat               # one engine's specification
 ./firing-order --engine f20c                # drive, starting at that engine
 ./firing-order --render 6 v10.wav 30        # 30 seconds of engine 6 (a name works too)
+./firing-order --driveby 61 pass.wav 20       # roadside recording: drive past a fixed microphone
 ./firing-order --render-all sounds 30       # every engine
 ./firing-order --test                       # check every engine on this computer
 ```
 
+## In a browser (experimental)
+
+The simulation core also compiles to WebAssembly. The `web/` folder has a page with big touch pedals for phones: build the `.wasm` with `./web/build-wasm.sh` (needs wasi-sdk), serve the `web/` folder, and open it in your phone's browser. See [web/README.md](web/README.md).
+
 ## Add your own engine
 
-Copy an entry in `makeEngines()` in `firing-order.cpp` and change the numbers: firing order, displacement, pipe lengths, redline and so on. Loudness sets itself.
+Copy an entry in `makeEngines()` in `engine-core.hpp` and change the numbers: firing order, displacement, pipe lengths, redline and so on. Loudness sets itself.
 
 Want it in the project? See [CONTRIBUTING.md](CONTRIBUTING.md). What's planned next is in the [roadmap](ROADMAP.md).
 

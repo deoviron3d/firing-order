@@ -1,0 +1,17 @@
+name: sanitizers
+
+on: [push, pull_request]
+
+jobs:
+  sanitizers:
+    name: ASan/UBSan (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"
+      - name: Build
+        run: cmake --build build -j
+      - name: Test
+        run: ./build/firing-order --test
