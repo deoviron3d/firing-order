@@ -18,6 +18,7 @@
 //    void        fo_ignite()                 toggle the engine on/off
 //    void        fo_set_auto(int on)         automatic gearbox
 //    void        fo_set_traction(int on)     traction control
+//    void        fo_set_crackle(int on)      exhaust pops/bangs on/off
 //    void        fo_set_volume(float v)      master volume, 0..1.5
 //    void        fo_render(float* out, int)  interleaved stereo float samples
 //    float       fo_rpm() / fo_kmh()         dashboard readouts
@@ -44,7 +45,7 @@ const std::vector<EngineSpec>& specs() {
 std::unique_ptr<Engine> eng;
 Studio studio;
 float pedalGas = 0, pedalBrake = 0, pedalClutch = 0;
-bool autoGear = true, tractionOn = true;
+bool autoGear = true, tractionOn = true, crackleOn = true;
 int selected = -1;
 
 float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
@@ -89,6 +90,8 @@ void fo_set_auto(int on) { autoGear = on != 0; }
 
 void fo_set_traction(int on) { tractionOn = on != 0; }
 
+void fo_set_crackle(int on) { crackleOn = on != 0; }
+
 void fo_set_volume(float v) { studio.volume = v < 0 ? 0 : (v > 1.5f ? 1.5 : v); }
 
 void fo_render(float* out, int frames) {
@@ -98,6 +101,7 @@ void fo_render(float* out, int frames) {
     eng->setClutch(pedalClutch);
     eng->setAutomatic(autoGear);
     eng->setTraction(tractionOn);
+    eng->setCrackle(crackleOn);
     studio.render(*eng, out, frames);
 }
 

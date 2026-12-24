@@ -19,28 +19,29 @@
   header { display: flex; align-items: center; gap: 10px; }
   h1 { font-size: 17px; margin: 0; letter-spacing: .12em; font-weight: 800; white-space: nowrap; }
   h1 span { color: #ffb000; }
-  #engine {
-    flex: 1; min-width: 0; font-size: 16px; padding: 9px 8px; border-radius: 8px;
-    background: #1c1e24; color: #fff; border: 1px solid #343845;
+  #engineBtn {
+    flex: 1; min-width: 0; font-size: 15px; padding: 9px 8px; border-radius: 8px; cursor: pointer;
+    background: #1c1e24; color: #fff; border: 1px solid #343845; font-family: inherit; text-align: left;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   #nowasm {
     background: #3a2a12; border: 1px solid #8a6414; border-radius: 10px;
     padding: 12px 14px; font-size: 14px; line-height: 1.5;
   }
   #nowasm code { background: #00000055; padding: 1px 5px; border-radius: 4px; }
-  #dash { background: #1c1e24; border: 1px solid #343845; border-radius: 12px; padding: 12px 14px; }
-  #rpmwrap { position: relative; height: 22px; background: #0b0c0e; border-radius: 6px; overflow: hidden; }
+  #dash { background: #1c1e24; border: 1px solid #343845; border-radius: 12px; padding: 8px 12px; }
+  #rpmwrap { position: relative; height: 14px; background: #0b0c0e; border-radius: 6px; overflow: hidden; }
   #rpmbar { height: 100%; width: 0%; background: linear-gradient(90deg, #2fae5f, #ffb000 75%, #e5322d); transition: width 60ms linear; }
   #redline { position: absolute; top: 0; bottom: 0; width: 3px; background: #fff; opacity: .85; }
   #readouts { display: flex; justify-content: space-between; margin-top: 8px; font-variant-numeric: tabular-nums; }
-  #readouts b { font-size: 20px; }
+  #readouts b { font-size: 17px; }
   #readouts .lab { display: block; font-size: 10px; letter-spacing: .15em; color: #9aa0b0; }
   #readouts .cell { text-align: center; }
   #gear { color: #ffb000; }
   #toggles { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; }
   .tog {
-    flex: 1 1 auto; min-height: 48px; padding: 8px 10px; border-radius: 10px; cursor: pointer;
-    background: #262a33; color: #c9cedb; border: 1px solid #3c4252; font-size: 13px; font-weight: 700; letter-spacing: .06em;
+    flex: 1 1 auto; min-height: 42px; padding: 6px 8px; border-radius: 10px; cursor: pointer;
+    background: #262a33; color: #c9cedb; border: 1px solid #3c4252; font-size: 12px; font-weight: 700; letter-spacing: .06em;
   }
   .tog.on { background: #31452f; color: #b9f2c0; border-color: #4c7a4c; }
   #volwrap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #9aa0b0; padding: 0 2px; }
@@ -51,7 +52,7 @@
     background: #262a33; color: #fff; border: 1px solid #3c4252; font-size: 16px; font-weight: 800;
   }
   #gearbtns button:active { background: #3a4152; }
-  #pedals { display: flex; gap: 10px; flex: 1; min-height: 150px; margin-top: auto; }
+  #pedals { display: flex; gap: 10px; flex: 1; min-height: 190px; margin-top: auto; }
   .pedal {
     flex: 1; border-radius: 14px; border: 1px solid #3c4252; cursor: pointer; touch-action: none;
     user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
@@ -62,7 +63,7 @@
   .pedal.brake { background: #402323; border-color: #6b3d3d; }
   .pedal.down { filter: brightness(1.7); }
   #startBtn {
-    min-height: 54px; border-radius: 12px; border: 0; cursor: pointer;
+    min-height: 46px; border-radius: 12px; border: 0; cursor: pointer;
     background: #ffb000; color: #161310; font-size: 17px; font-weight: 800;
   }
   #startBtn:disabled { opacity: .4; cursor: default; }
@@ -81,18 +82,49 @@
     .tog { min-height: 42px; }
     #gearbtns button { min-height: 44px; }
   }
-  .hint { margin: 0; font-size: 12px; color: #8b93a5; line-height: 1.5; }
+  #picker {
+    position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; gap: 10px;
+    background: #101114;
+    padding: calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom));
+  }
+  #picker[hidden] { display: none; }
+  #pickerHead { display: flex; align-items: center; justify-content: space-between; }
+  #pickerTitle { font-weight: 800; letter-spacing: .12em; font-size: 14px; }
+  #pickerGrid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
+  @media (orientation: landscape) { #pickerGrid { grid-template-columns: repeat(3, 1fr); } }
+  .carbtn {
+    min-height: 52px; border-radius: 10px; cursor: pointer;
+    background: #1c1e24; color: #e8e8e8; border: 1px solid #343845; font-size: 13px; font-weight: 700; padding: 8px 10px; text-align: left;
+  }
+  .carbtn:active { background: #3a4152; }
+  .carbtn.sel { border-color: #ffb000; color: #ffb000; }
+  #pickerFoot { display: flex; align-items: center; justify-content: space-between; }
+  #pageInfo { font-variant-numeric: tabular-nums; color: #9aa0b0; font-size: 13px; }
+  .hint { margin: 0; font-size: 11px; color: #8b93a5; line-height: 1.45; }
 </style>
 </head>
 <body>
   <header>
     <h1>FIRING<span>ORDER</span></h1>
     <button id="prevEng" class="navbtn" aria-label="Previous engine">&#8249;</button>
-    <select id="engine" aria-label="Engine"></select>
+    <button id="engineBtn" aria-label="Choose engine"></button>
     <button id="nextEng" class="navbtn" aria-label="Next engine">&#8250;</button>
   </header>
 
   <div id="gbLabel" aria-live="polite">&nbsp;</div>
+
+  <div id="picker" hidden>
+    <div id="pickerHead">
+      <span id="pickerTitle">ENGINES</span>
+      <button id="pickerClose" class="navbtn" aria-label="Close">&#10005;</button>
+    </div>
+    <div id="pickerGrid"></div>
+    <div id="pickerFoot">
+      <button id="pagePrev" class="navbtn" aria-label="Previous page">&#8249;</button>
+      <span id="pageInfo">1 / 1</span>
+      <button id="pageNext" class="navbtn" aria-label="Next page">&#8250;</button>
+    </div>
+  </div>
 
   <div id="nowasm" hidden>
     The WebAssembly engine (<code>firing-order-core.wasm</code>) hasn't been built yet.
@@ -112,6 +144,7 @@
   <section id="toggles">
     <button id="autoBtn" class="tog on">AUTO&nbsp;GEARBOX</button>
     <button id="tracBtn" class="tog on">TRACTION</button>
+    <button id="crackleBtn" class="tog on">CRACKLE</button>
     <button id="ignBtn" class="tog">IGNITION</button>
     <button id="muteBtn" class="tog" aria-pressed="false">MUTE</button>
     <label id="volwrap">VOL <input id="vol" type="range" min="0" max="100" value="60"></label>
@@ -132,6 +165,7 @@
   <p class="hint">
     Hold GAS + BRAKE together for launch control, then release BRAKE.
     Every control works held down and with several fingers at once — hold +/− to run through the gears.
+    Tap the engine name for the full list, or ‹ › to flick through them.
     Keyboard: <b>W</b> gas, <b>S</b> brake, <b>V</b> clutch, <b>X</b>/<b>Z</b> gears, <b>E</b> ignition, <b>G</b> auto, <b>T</b> traction.
   </p>
 

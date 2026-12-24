@@ -33,7 +33,7 @@ for (const f of ['fo_count', 'fo_name', 'fo_select', 'fo_pedals', 'fo_render', '
 }
 
 const count = ex.fo_count();
-if (count !== 72) fail(`fo_count()=${count}, expected 72`);
+if (count !== 82) fail(`fo_count()=${count}, expected 82`);
 
 const nameOf = (i) => {
   const m = new Uint8Array(ex.memory.buffer);
@@ -59,7 +59,7 @@ for (let b = 0; b < 48; b++) {
 }
 const rms = Math.sqrt(power / samples);
 const rpm = ex.fo_rpm();
-console.log(`wasm ok: 72 engines, Hellcat after 2.05 s WOT: rpm=${Math.round(rpm)} rms=${rms.toFixed(3)} peak=${peak.toFixed(2)}`);
+console.log(`wasm ok: 82 engines, Hellcat after 2.05 s WOT: rpm=${Math.round(rpm)} rms=${rms.toFixed(3)} peak=${peak.toFixed(2)}`);
 if (!(rms > 0.02)) fail('rendered silence (rms=' + rms + ')');
 if (!(rpm > 2500)) fail('revs did not climb (rpm=' + rpm + ')');
 if (!(peak < 1.01)) fail('samples out of range (peak=' + peak + ')');
