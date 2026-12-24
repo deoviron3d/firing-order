@@ -7,7 +7,7 @@
 //  terminal program can render samples for a web page. The JavaScript host
 //  (app.js) owns the audio device and calls fo_render() for each block.
 //
-//    int         fo_count()                  number of engines (72)
+//    int         fo_count()                  number of engines (82)
 //    const char* fo_name(int i)              engine i's name (0-based)
 //    float       fo_redline()                selected engine's redline
 //    int         fo_gearbox()                0 manual, 1 auto, 2 DCT, 3 sequential (-1 propeller)
@@ -19,6 +19,8 @@
 //    void        fo_set_auto(int on)         automatic gearbox
 //    void        fo_set_traction(int on)     traction control
 //    void        fo_set_crackle(int on)      exhaust pops/bangs on/off
+//    void        fo_set_valve(int mode)      exhaust valve: 0 shut, 1 open, 2 automatic
+//    int         fo_valve() / fo_valve_mode()  valve open now? / selected mode
 //    void        fo_race_start(int ai)       rival car for a head-to-head race
 //    void        fo_race_stop()              remove the rival
 //    void        fo_ai_pedals(float,float,float)  rival throttle/brake/clutch
@@ -56,6 +58,7 @@ std::unique_ptr<Engine> eng;
 Studio studio;
 float pedalGas = 0, pedalBrake = 0, pedalClutch = 0;
 bool autoGear = true, tractionOn = true, crackleOn = true;
+int valveMode = 1;
 int selected = -1;
 
 // ---- head-to-head race: a second engine for the rival, heard in the right ear ----
@@ -113,6 +116,10 @@ void fo_set_traction(int on) { tractionOn = on != 0; }
 
 void fo_set_crackle(int on) { crackleOn = on != 0; }
 
+void fo_set_valve(int mode) { valveMode = (mode < 0 || mode > 2) ? 1 : mode; }
+int fo_valve() { return (eng && !eng->valveOpenNow()) ? 0 : 1; }
+int fo_valve_mode() { return valveMode; }
+
 void fo_set_volume(float v) { studio.volume = v < 0 ? 0 : (v > 1.5f ? 1.5 : v); }
 
 void fo_render(float* out, int frames) {
@@ -122,7 +129,7 @@ void fo_render(float* out, int frames) {
     eng->setClutch(pedalClutch);
     eng->setAutomatic(autoGear);
     eng->setTraction(tractionOn);
-    eng->setCrackle(crackleOn);
+    eng->setCrackle(crackleOn); eng->setValveMode(valveMode);
     studio.render(*eng, out, frames);
     const double dtF = frames / 48000.0;
     auto clamp1 = [](double v) { return v > 1 ? 1.0 : (v < -1 ? -1.0 : v); };
@@ -132,7 +139,7 @@ void fo_render(float* out, int frames) {
         aiEng->setClutch(aiClutch);
         aiEng->setAutomatic(false);
         aiEng->setTraction(tractionOn);
-        aiEng->setCrackle(crackleOn);
+        aiEng->setCrackle(crackleOn); aiEng->setValveMode(2);   // the rival's valve works for a living
         for (int n = 0; n < frames; ++n) out[2 * n + 1] *= 0.42f;   // your car belts out of the left ear
         if (static_cast<int>(aiBuf.size()) < frames * 2) aiBuf.resize(frames * 2);
         // The rival rendered raw, not through a microphone chain: clean and present, while the
@@ -205,7 +212,7 @@ void fo_race_start(int aiIdx) {
     if (specs()[aiIdx].gears > 1 && aiEng->telemetry().gear == 0) aiEng->userShift(+1);
     aiEng->setAutomatic(false);
     aiEng->setTraction(tractionOn);
-    aiEng->setCrackle(crackleOn);
+    aiEng->setCrackle(crackleOn); aiEng->setValveMode(2);   // the rival's valve works for a living
     aiStudio.mic = 0; aiStudio.volume = 0.85;
     aiGas = aiBrake = aiClutch = 0; raceGap = 0;
     aiRingL.assign(65536, 0.0f); aiRingR.assign(65536, 0.0f);

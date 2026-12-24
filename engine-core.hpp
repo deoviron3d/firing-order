@@ -271,6 +271,7 @@ struct Telemetry {
     bool running = false, limiter = false, shifting = false, clutchSlip = false, traction = false, launch = false;
     bool automatic = false, tcOn = true;
     bool crackle = true;
+    bool valve = true;
     bool deact = false, jake = false, vtec = false;
     double camDeg = 0;
 };
@@ -292,10 +293,13 @@ public:
     void setAutomatic(bool on) { automatic = on && !spec.propeller; }
     void setTraction(bool on)  { tcOn = on; }
     void setCrackle(bool on) { crackleOn = on; }   // exhaust pops and bangs on/off
+    void setValveMode(int m) { valveMode = (m < 0 || m > 2) ? 1 : m; }   // exhaust valve: 0 shut, 1 open, 2 automatic
+    int  valveModeNow() const { return valveMode; }
+    bool valveOpenNow() const { return valveMode == 1 || (valveMode == 2 && valveAutoOpen); }
     void setDragScale(double s) { dragScale = clampd(s, 0.3, 1.5); }   // slipstreaming: the car ahead punches a hole in the air
     void toggleIgnition()      { if (ignition) ignition = false; else start(); }
-    void start()               { ignition = true; starter = 5.0; catchT = 0.45 + 0.5 * rng.uni(); }
-    void warmStart()           { ignition = true; catchT = 0; omega = spec.idle * 2 * PI / 60; }
+    void start()               { ignition = true; starter = 5.0; catchT = 0.45 + 0.5 * rng.uni(); flarePending = true; startFlare = 0; }
+    void warmStart()           { ignition = true; catchT = 0; flarePending = false; startFlare = 0; omega = spec.idle * 2 * PI / 60; }
 
     enum class Shift { Ok, AtEnd, TooFast };
     Shift shift(int dir) {
@@ -324,7 +328,7 @@ public:
         t.running = ignition && rpm() > spec.idle * 0.5; t.limiter = limiting;
         t.shifting = shifting; t.clutchSlip = gear > 0 && !shifting && !locked && pedal > 0.03 && ignition;
         t.slip = slip; t.g = accel / 9.81; t.traction = tcCut > 0.08; t.launch = launchHold; t.automatic = automatic; t.tcOn = tcOn; t.crackle = crackleOn;
-        t.deact = deactOn; t.jake = jakeOn; t.vtec = vtecState > 0.5; t.camDeg = vvtNow;
+        t.deact = deactOn; t.jake = jakeOn; t.vtec = vtecState > 0.5; t.camDeg = vvtNow; t.valve = valveOpenNow();
         return t;
     }
     double rpm() const { return omega * 60 / (2 * PI); }
@@ -353,6 +357,10 @@ public:
         stepIntake(runnerFlow, in);
         stepExhaust(exL, exR);
         if (spec.flap) exL = exR = flapSound();
+        if (!valveOpenNow() && !spec.propeller && !spec.flap) {   // exhaust valve shut: an extra muffler chamber at the tips
+            exL = valveLpL.lp(exL) * 0.62;
+            exR = valveLpR.lp(exR) * 0.62;
+        }
         stepCrank(torque);
         stepMechanical(knock, mech);
         road = roadSound();
@@ -405,6 +413,7 @@ private:
     double heat = 0.4, torqueLP = 0, peakTorque = 100;
     bool   ignition = false;
     double catchT = 0, starter = 0, fuelCut = 0, limitHold = 0;
+    double startFlare = 0; bool flarePending = false;   // revs jump when the engine catches, then settle
     bool   limiting = false, overrun = false, cutSpark = false;
     bool   fuelLimiting = false, deactOn = false, jakeOn = false, lagOn = false, vtecOn = false;
     double cold = 1, coldNow = 1, softCut = 0, vvtNow = 0, vtecState = 0, deactT = 0, rootsBoost = 0, convMult = 1;
@@ -412,13 +421,14 @@ private:
     // gearbox and clutch
     int    gear = 0, shiftFrom = 0, shiftTo = 0, queued = 0;
     bool   shifting = false, swapped = false, quick = false, locked = false, automatic = false, launchHold = false, crackleOn = true;
+    int    valveMode = 1; bool valveAutoOpen = true;   // 0 shut, 1 open, 2 automatic (opens with throttle and revs)
     double shiftT = 0, bite = 1, twist = 0, shaftT = 0, autoWait = 0, userHold = 0, matchedT = 0, prevShaftT = 0, lashT = 0;
     // car
     double vel = 0, accel = 0, wheel = 0, slip = 0, tyreF = 0, gTop = 1, tcCut = 0, tcHeld = 0, showT = 0, dragScale = 1;
     bool   tcOn = true;
     double bovPhase = 0, bovT = 0, bovAmp = 0, lastThr = 0;
     double phTurbo = 0, phBlower = 0, phGear = 0, phStart = 0, phProp = 0;
-    OnePole bovLp, bovHp, propLp, propHp, whLp, roadLp, windLp, windHp, scrubLp;
+    OnePole bovLp, bovHp, propLp, propHp, whLp, roadLp, windLp, windHp, scrubLp, valveLpL, valveLpR;
     Biquad sq1, sq2;
     double sqEnv = 0, clunk = 0;
     double wob = 0;
@@ -501,6 +511,7 @@ private:
         tickLp.set(5500); knockHp.set(700); mechLp.set(9000);
         kOpen = lpCoef(25); kClose = lpCoef(spec.shiftTime < 0.1 ? 18 : 11);
         bovLp.set(5200); bovHp.set(900); propLp.set(700); propHp.set(60); whLp.set(9000);
+        valveLpL.set(1100); valveLpR.set(1100);   // shut valve: bright exhaust turned to a cruise murmur
         roadLp.set(260); windLp.set(900); windHp.set(250); scrubLp.set(2600);
         sway.set(2.5); soft.set(2600); wet.set(3500); cheeks.bandpass(250, 1.1, SR);
         sq1.bandpass(815, 14, SR); sq2.bandpass(1240, 11, SR);
@@ -644,7 +655,12 @@ private:
         if (!ignition) cold += (1 - cold) * DT * 0.004;
         else cold = clampd(cold * (1 - DT * (0.16 + 0.55 * clampd(thrLP + 0.3 * r / red, 0, 1))), 0, 1);
         coldNow = cold;
-        const double idleTarget = spec.idle * (1 + 0.20 * coldNow);
+        const double idleTarget = spec.idle * (1 + 0.20 * coldNow) * (1 + 0.38 * startFlare * (0.35 + 0.65 * coldNow));   // the catch flare: jump, then settle to the cold idle
+
+        if (valveMode == 2) {   // automatic exhaust valve: shut for a quiet cruise, wide open when asked
+            if (thrLP > 0.45 || r > red * 0.55) valveAutoOpen = true;
+            else if (thrLP < 0.22 && r < red * 0.38) valveAutoOpen = false;
+        }
 
         // Cam phaser follows load and revs; a two-stage cam (VTEC) needs warmth, revs and load.
         const double vvtWant = spec.vvt * smooth01((r / red - 0.25) / 0.5) * (0.35 + 0.65 * thrLP);
@@ -707,7 +723,10 @@ private:
         if (lagOn) overrun = false;                                 // anti-lag keeps fuelling off-throttle
         fuelCut = clampd(fuelCut + DT * (overrun ? 7.0 : (want > 0.02 ? -40.0 : -4.0)), 0, 1);
         if (lagOn) fuelCut = 0;
+        const bool wasCranking = catchT > 0;
         if (catchT > 0) catchT -= DT;                                   // still cranking, not caught yet
+        if (wasCranking && catchT <= 0 && flarePending) { startFlare = 1; flarePending = false; }   // caught: the flare
+        startFlare = clampd(startFlare - startFlare * DT * 0.55, 0, 1);
         spark = ignition && !cutSpark && !(limiting && (spec.limitStyle == Limit::Spark || launchHold)) && catchT <= 0;   // launchHold: two-step cut applies to every limiter style
 
         if (starter > 0) { starter -= DT; if (r > spec.idle * 0.7) starter = 0; }

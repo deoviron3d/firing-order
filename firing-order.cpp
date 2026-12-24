@@ -554,6 +554,7 @@ static int runInteractive(int startEngine = 0) {
     Telemetry shown; std::vector<float> recorded; bool recording = false;
     std::atomic<double> thrCmd{0}, brakeCmd{0}, clutchCmd{0}, cpu{0};
     std::atomic<bool> autoOn{false}, autoGear{false}, traction{true}, tooFast{false}, crackleOn{true};
+    std::atomic<int> valveMode{1};   // exhaust valve: 0 shut, 1 open, 2 automatic
 
     constexpr int ENGINES_PER_PAGE = 24;             // 8 rows x 3 columns; the rest of the screen is instruments
     const int pageCount = static_cast<int>((specs.size() + ENGINES_PER_PAGE - 1) / ENGINES_PER_PAGE);
@@ -616,7 +617,7 @@ static int runInteractive(int startEngine = 0) {
                 if (specs[current].gears > 1 && running->telemetry().gear == 0) running->userShift(+1);
                 aiRunning = std::make_unique<Engine>(specs[aiSpecIdx]); aiRunning->start();
                 if (specs[aiSpecIdx].gears > 1 && aiRunning->telemetry().gear == 0) aiRunning->userShift(+1);
-                aiRunning->setAutomatic(false); aiRunning->setTraction(true); aiRunning->setCrackle(crackleOn);
+                aiRunning->setAutomatic(false); aiRunning->setTraction(true); aiRunning->setCrackle(crackleOn); aiRunning->setValveMode(2);   // the rival's valve works for a living
                 aiRingL.assign(65536, 0.0f); aiRingR.assign(65536, 0.0f);
                 aiWritePos = 40000; aiReadPos = 40000 - 560; aiRate = 1;
                 raceDistP = 0; raceDistA = 0; raceClock = 0; raceElapsed = 0; playerET = 0; aiET = 0; raceFalse = false;
@@ -637,7 +638,7 @@ static int runInteractive(int startEngine = 0) {
         if (autoOn) driver.drive(*running, frames / static_cast<double>(RATE));
         else { running->setThrottle(thrCmd); running->setBrake(brakeCmd); running->setClutch(clutchCmd); running->setAutomatic(autoGear); }
         running->setTraction(traction);
-        running->setCrackle(crackleOn);
+        running->setCrackle(crackleOn); running->setValveMode(valveMode);
         if (aiRunning) {
             const double rdt = frames / static_cast<double>(RATE);
             const Telemetry tp = running->telemetry(), ta = aiRunning->telemetry();
@@ -845,6 +846,7 @@ static int runInteractive(int startEngine = 0) {
             else if (k == 'g') { autoGear = !autoGear; say(autoGear ? "Automatic gearbox: just use the gas and brake" : "Manual gearbox: X shifts up, Z shifts down"); }
             else if (k == 't') { traction = !traction; say(traction ? "Traction control on" : "Traction control off: expect wheelspin"); }
             else if (k == 'k') { crackleOn = !crackleOn; say(crackleOn ? "Crackle pops on" : "Crackle pops off: just the exhaust note"); }
+            else if (k == 'b') { valveMode = valveMode == 1 ? 0 : valveMode == 0 ? 2 : 1; say(valveMode == 0 ? "Exhaust valve shut: quiet cruise" : valveMode == 2 ? "Exhaust valve automatic: opens with the throttle" : "Exhaust valve open: full voice"); }
             else if (k == 'c') studio.mic = (studio.mic + 1) % 3;
             else if (k == '+' || k == '=') studio.volume = std::min(1.5, studio.volume + 0.1);
             else if (k == '-') studio.volume = std::max(0.0, studio.volume - 0.1);
@@ -929,8 +931,8 @@ static int runInteractive(int startEngine = 0) {
         std::string g = s.propeller ? "prop" : (t.gear == 0 ? "N" : std::to_string(t.gear));
         std::snprintf(line, sizeof line, "  gear \x1b[1m%-4s\x1b[0m  %3.0f km/h   %4.0f kW   %5.0f Nm   manifold %4.2f bar", g.c_str(), t.kmh, t.kw, t.nm, t.map * 1.013);
         put(line);
-        std::snprintf(line, sizeof line, "  \x1b[38;5;245mgearbox\x1b[0m %s   \x1b[38;5;245mtraction\x1b[0m %s   \x1b[38;5;245mmic\x1b[0m %s   \x1b[38;5;245mvolume\x1b[0m %.0f%%   \x1b[38;5;245mcrackle\x1b[0m %s",
-                      s.propeller ? "none" : (autoOn ? "auto-drive" : autoGear ? "automatic" : "manual"), traction ? "on" : "off", micName(studio.mic), studio.volume * 100, crackleOn ? "on" : "off");
+        std::snprintf(line, sizeof line, "  \x1b[38;5;245mgearbox\x1b[0m %s   \x1b[38;5;245mtraction\x1b[0m %s   \x1b[38;5;245mmic\x1b[0m %s   \x1b[38;5;245mvolume\x1b[0m %.0f%%   \x1b[38;5;245mcrackle\x1b[0m %s   \x1b[38;5;245mvalve\x1b[0m %s",
+                      s.propeller ? "none" : (autoOn ? "auto-drive" : autoGear ? "automatic" : "manual"), traction ? "on" : "off", micName(studio.mic), studio.volume * 100, crackleOn ? "on" : "off", valveMode == 1 ? "open" : valveMode == 0 ? "shut" : "auto");
         put(line);
         std::string doing;
         if (t.launch) doing = "\x1b[1;38;5;214mlaunch control: let go of the brake\x1b[0m";
@@ -965,7 +967,7 @@ static int runInteractive(int startEngine = 0) {
         put(line);
         put("");
         put("  \x1b[1mW\x1b[0m/\u2191 gas  \x1b[1mS\x1b[0m/\u2193 brake  \x1b[1mV\x1b[0m clutch  \x1b[1mSpace\x1b[0m blip  \x1b[1m0-9\x1b[0m hold throttle  \x1b[1mX\x1b[0m/\x1b[1mZ\x1b[0m gear up/down");
-        put("  \x1b[1mG\x1b[0m automatic gearbox  \x1b[1mT\x1b[0m traction control  \x1b[1mE\x1b[0m ignition  \x1b[1mA\x1b[0m auto-drive  \x1b[1mF\x1b[0m race  \x1b[1mM\x1b[0m race mode  \x1b[1mK\x1b[0m crackle");
+        put("  \x1b[1mG\x1b[0m automatic gearbox  \x1b[1mT\x1b[0m traction control  \x1b[1mE\x1b[0m ignition  \x1b[1mA\x1b[0m auto-drive  \x1b[1mF\x1b[0m race  \x1b[1mM\x1b[0m race mode  \x1b[1mK\x1b[0m crackle  \x1b[1mB\x1b[0m exhaust valve");
         put("  \x1b[1m\u2190 \u2192\x1b[0m engine  \x1b[1m[\x1b[0m \x1b[1m]\x1b[0m page  \x1b[1mC\x1b[0m mic  \x1b[1mR\x1b[0m record  \x1b[1m+/-\x1b[0m volume  \x1b[1mQ\x1b[0m quit");
         std::string warn = cpu > 0.9 ? "This computer cannot keep up; build with optimisation (-O2)" : "";
         o += "  \x1b[38;5;214m" + (T < noteUntil ? note : warn) + "\x1b[0m\x1b[K\x1b[J";
