@@ -1,6 +1,6 @@
 # Firing Order
 
-Twenty engines you can drive from your terminal. Every sound is simulated live in C++, with no audio samples and no third-party libraries.
+Sixty engines you can drive from your terminal. Every sound is simulated live in C++, with no audio samples and no third-party libraries.
 
 ![The dashboard with the Exotic V10 at 8,400 rpm](media/screenshot.png)
 
@@ -25,6 +25,7 @@ The program simulates each engine 96,000 times a second, and the sound comes out
 - Fuel burns and pushes the piston, which turns the crankshaft.
 - Pressure waves run through the headers, mufflers and tailpipes and bounce off every joint.
 - A clutch, gearbox, tyres and car set the load on the engine.
+- Real hardware where the engine has it: moving cams, a two-stage cam, cylinder deactivation, a torque converter, anti-lag, and a compression-release brake on the diesels.
 
 So the V8 burble comes from its firing order, and the boxer rumble from headers of unequal length. The physics is simplified: it aims for believable sound, not engineering accuracy.
 
@@ -32,10 +33,11 @@ So the V8 burble comes from its firing order, and the boxer rumble from headers 
 
 | Type | Engines |
 |---|---|
-| **V engines** | Muscle V8, Supercharged V8, Flat-plane V8, Exotic V10, Grand Tourer V12, Grand Prix V10 |
-| **Sixes, fives and fours** | Air-cooled Flat-six, Turbo Straight-six, Rally Five-cylinder, Hot Hatch Four, Boxer Four Turbo, 1.9 TDI |
-| **Bikes and oddballs** | Twin-rotor Rotary, Cruiser V-twin, Superbike Four, Two-stroke Dirt Bike, Fart Engine |
-| **Heavy and airborne** | Semi-truck Diesel, Radial Aircraft, Fighter-plane V12 |
+| **V engines** | Muscle V8, Supercharged V8, Flat-plane V8, Exotic V10, Grand Tourer V12, Grand Prix V10, Ferrari 360 V8, LS7 Corvette V8, Coyote 5.0 V8, Hellcat HEMI SC, AMG 6.2 V8, BMW S65 V8, Chevy 350 V8, Lexus 1UZ V8, Nissan VQ35 V6, Honda NSX V6, Alfa Busso V6 |
+| **Sixes and fours** | Air-cooled Flat-six, Turbo Straight-six, Rally Five-cylinder, Hot Hatch Four, Boxer Four Turbo, 1.9 TDI, Honda F20C, 2JZ-GTE Turbo, RB26DETT, BMW S54 Six, BMW N54 Turbo, VW VR6, VW 2.0 TSI, Ford Barra Turbo, Porsche GT3 Flat-6, Porsche 911 Turbo, Jaguar XK Six, BMW B58 Turbo, AMG 2.0 Turbo Four, GR Yaris Turbo |
+| **Rotaries and oddballs** | Twin-rotor Rotary, 13B-REW Turbo, 20B Three-rotor, Bugatti W16, Fart Engine, Rotax Kart 125 |
+| **Bikes** | Cruiser V-twin, Superbike Four, Two-stroke Dirt Bike, Yamaha R1 CP4, Triumph 765 Triple, Aprilia RSV4, Kawasaki H2 SC, Mach IV Triple, GP250 Two-stroke, BMW Boxer Twin, Honda CB750 Four |
+| **Diesels and airborne** | Semi-truck Diesel, Cummins 5.9 Diesel, Power Stroke Diesel, Radial Aircraft, Fighter-plane V12, Lycoming Flat-4 |
 
 ## Build
 
@@ -67,7 +69,7 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 
 | Key | Action | Key | Action |
 |---|---|---|---|
-| `W` / `↑` | Gas | `←` `→` | Change engine |
+| `W` / `↑` | Gas | `←` `→` | Change engine (`[` `]` for a page) |
 | `S` / `↓` | Brake | `G` | Automatic gearbox |
 | `X` / `Z` | Gear up / down | `T` | Traction control |
 | `V` | Clutch | `C` | Microphone: outside, engine bay, cabin |
@@ -85,7 +87,10 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 
 ```sh
 ./firing-order --list                       # numbered list of engines
-./firing-order --render 6 v10.wav 30        # 30 seconds of engine 6
+./firing-order --find rotary                # engines whose name or description matches
+./firing-order --spec hellcat               # one engine's specification
+./firing-order --engine f20c                # drive, starting at that engine
+./firing-order --render 6 v10.wav 30        # 30 seconds of engine 6 (a name works too)
 ./firing-order --render-all sounds 30       # every engine
 ./firing-order --test                       # check every engine on this computer
 ```
