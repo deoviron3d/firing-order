@@ -10,6 +10,8 @@
 //    int         fo_count()                  number of engines (72)
 //    const char* fo_name(int i)              engine i's name (0-based)
 //    float       fo_redline()                selected engine's redline
+//    int         fo_gearbox()                0 manual, 1 auto, 2 DCT, 3 sequential (-1 propeller)
+//    int         fo_gears()                  gear count of the selected engine
 //    void        fo_select(int i)            load engine i and start it
 //    void        fo_pedals(float g, b, c)    throttle / brake / clutch, 0..1
 //    void        fo_shift(int dir)           gear up (+1) / down (-1)
@@ -57,6 +59,13 @@ const char* fo_name(int i) {
 }
 
 float fo_redline() { return selected >= 0 ? static_cast<float>(specs()[selected].redline) : 0; }
+
+int fo_gearbox() {
+    if (selected < 0 || specs()[selected].propeller) return -1;
+    return static_cast<int>(specs()[selected].gearbox);
+}
+
+int fo_gears() { return selected >= 0 ? specs()[selected].gears : 0; }
 
 void fo_select(int i) {
     if (i < 0 || i >= static_cast<int>(specs().size())) return;

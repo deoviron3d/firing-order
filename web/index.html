@@ -8,6 +8,7 @@
   :root { color-scheme: dark; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; padding: 0; }
+  html { overscroll-behavior: none; }
   body {
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     background: #101114; color: #e8e8e8;
@@ -46,7 +47,7 @@
   #vol { width: 90px; accent-color: #ffb000; }
   #gearbtns { display: flex; gap: 8px; }
   #gearbtns button {
-    flex: 1; min-height: 52px; border-radius: 10px; cursor: pointer; touch-action: none;
+    flex: 1; min-height: 58px; border-radius: 10px; cursor: pointer; touch-action: none;
     background: #262a33; color: #fff; border: 1px solid #3c4252; font-size: 16px; font-weight: 800;
   }
   #gearbtns button:active { background: #3a4152; }
@@ -65,14 +66,33 @@
     background: #ffb000; color: #161310; font-size: 17px; font-weight: 800;
   }
   #startBtn:disabled { opacity: .4; cursor: default; }
+  .navbtn {
+    width: 48px; min-height: 44px; flex: none; border-radius: 10px; cursor: pointer; touch-action: none;
+    background: #262a33; color: #fff; border: 1px solid #3c4252; font-size: 22px; line-height: 1;
+  }
+  .navbtn:active { background: #3a4152; }
+  #gbLabel { font-size: 11px; letter-spacing: .14em; color: #ffb000; text-align: center; min-height: 14px; margin-top: -4px; }
+  #gearbtns button.down { background: #3a4152; }
+  @media (max-height: 520px) {
+    body { gap: 6px; }
+    .hint { display: none; }
+    #pedals { min-height: 104px; }
+    #dash { padding: 8px 12px; }
+    .tog { min-height: 42px; }
+    #gearbtns button { min-height: 44px; }
+  }
   .hint { margin: 0; font-size: 12px; color: #8b93a5; line-height: 1.5; }
 </style>
 </head>
 <body>
   <header>
     <h1>FIRING<span>ORDER</span></h1>
+    <button id="prevEng" class="navbtn" aria-label="Previous engine">&#8249;</button>
     <select id="engine" aria-label="Engine"></select>
+    <button id="nextEng" class="navbtn" aria-label="Next engine">&#8250;</button>
   </header>
+
+  <div id="gbLabel" aria-live="polite">&nbsp;</div>
 
   <div id="nowasm" hidden>
     The WebAssembly engine (<code>firing-order-core.wasm</code>) hasn't been built yet.
@@ -93,6 +113,7 @@
     <button id="autoBtn" class="tog on">AUTO&nbsp;GEARBOX</button>
     <button id="tracBtn" class="tog on">TRACTION</button>
     <button id="ignBtn" class="tog">IGNITION</button>
+    <button id="muteBtn" class="tog" aria-pressed="false">MUTE</button>
     <label id="volwrap">VOL <input id="vol" type="range" min="0" max="100" value="60"></label>
   </section>
 
@@ -110,6 +131,7 @@
   <button id="startBtn" disabled>&#9654; Start sound</button>
   <p class="hint">
     Hold GAS + BRAKE together for launch control, then release BRAKE.
+    Every control works held down and with several fingers at once — hold +/− to run through the gears.
     Keyboard: <b>W</b> gas, <b>S</b> brake, <b>V</b> clutch, <b>X</b>/<b>Z</b> gears, <b>E</b> ignition, <b>G</b> auto, <b>T</b> traction.
   </p>
 

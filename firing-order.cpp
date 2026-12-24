@@ -1028,7 +1028,7 @@ static int findEngine(const std::vector<EngineSpec>& specs, const char* arg) {
     return found;
 }
 static void printSpec(const EngineSpec& s) {
-    std::printf("%s\n  %s — %s\n", s.name.c_str(), engineGroup(s).c_str(), s.blurb.c_str());
+    std::printf("%s\n  %s · %s — %s\n", s.name.c_str(), engineGroup(s).c_str(), gearboxName(s), s.blurb.c_str());
     std::printf("  cylinders %zu (%s%s)  %.2f L  compression %.1f:1  bore/stroke %.2f\n",
                 s.cyl.size(), s.diesel ? "diesel, " : s.kind == Kind::TwoStroke ? "two-stroke, " : s.kind == Kind::Rotary ? "rotary, " : "",
                 s.propeller ? "propeller load" : "piston", s.litres, s.compression, s.boreStroke);
