@@ -28,6 +28,7 @@
 //    firing-order --list                       list the engines
 //    firing-order --render 3 out.wav 30        render engine 3 to a WAV, 30 seconds
 //    firing-order --render-all folder 30       render every engine
+//    firing-order --driveby 61 pass.wav 20        roadside recording: the car passes a fixed mic
 //
 //    firing-order --test                       check every engine on this computer
 //
@@ -2384,6 +2385,47 @@ static bool renderFile(const EngineSpec& spec, const std::string& path, double s
 //  9. LIVE AUDIO OUTPUT: talks straight to the operating system
 // =============================================================================
 
+// A roadside recording: the car launches from up the road, passes a fixed microphone
+// 8 m from its lane and recedes. Distance sets the loudness and the air absorption;
+// the changing delay gives the Doppler pitch dive.
+static bool renderDriveBy(const EngineSpec& spec, const std::string& path, double seconds) {
+    if (spec.propeller) { std::fprintf(stderr, "Drive-by needs a car, not a propeller.\n"); return false; }
+    Engine e(spec); Studio st; AutoDriver d; WavWriter w;
+    st.mic = 0; st.volume = 0.9;
+    if (!w.open(path)) { std::fprintf(stderr, "Cannot write %s\n", path.c_str()); return false; }
+    e.start();
+    const int block = 256; std::vector<float> buf(block * 2);
+    Delay dL, dR; dL.init(30000); dR.init(30000);
+    OnePole airL, airR;
+    double x = -70;                                   // metres from the microphone, up the road
+    double peakRpm = 0, peakKw = 0;
+    const long total = static_cast<long>(seconds * RATE);
+    auto softClip = [](double v) { const double a = std::fabs(v); return a <= 0.9 ? v : (v < 0 ? -1 : 1) * (0.9 + 0.09 * std::tanh((a - 0.9) / 0.09)); };
+    for (long i = 0; i < total; i += block) {
+        d.drive(e, block / static_cast<double>(RATE));
+        const double left = static_cast<double>(total - i) / RATE;
+        st.render(e, buf.data(), block, clampd(left / 0.6, 0, 1), clampd((left - block / (double)RATE) / 0.6, 0, 1));
+        const Telemetry t = e.telemetry();
+        x += t.kmh / 3.6 * block / static_cast<double>(RATE);
+        const double dist = std::sqrt(x * x + 64.0);
+        const double delay = std::min(dist / 343.0 * RATE, 28000.0);
+        double g = std::min(1.0, 8.0 / dist) * 1.35;            // makeup: the pass is brief, most of it far away
+        if (dist > 150) g *= clampd((190.0 - dist) / 40.0, 0, 1);     // gone: fade the tail away
+        const double fc = clampd(9000.0 * std::pow(8.0 / dist, 0.7), 300, 9000);
+        airL.set(fc, RATE); airR.set(fc, RATE);
+        for (int n = 0; n < block; ++n) {
+            dL.write(buf[2 * n]); dR.write(buf[2 * n + 1]);
+            buf[2 * n]     = static_cast<float>(softClip(airL.lp(dL.read(delay)) * g));
+            buf[2 * n + 1] = static_cast<float>(softClip(airR.lp(dR.read(delay)) * g));
+        }
+        w.write(buf.data(), buf.size());
+        peakRpm = std::max(peakRpm, t.rpm); peakKw = std::max(peakKw, t.kw);
+    }
+    w.close();
+    std::printf("%-22s -> %s   (drive-by, peak %.0f rpm, %.0f kW)\n", spec.name.c_str(), path.c_str(), peakRpm, peakKw);
+    return true;
+}
+
 using FillFn = std::function<void(float* stereo, int frames)>;
 constexpr int BLOCK = 512;
 
@@ -3077,6 +3119,7 @@ static int usage(int code) {
               "firing-order --find <text>                     find engines by name text\n"
               "firing-order --spec <n|name>                   print one engine's specification\n"
               "firing-order --render <n|name> <file.wav> [sec] [mic]    write one engine (mic: 0 outside, 1 engine bay, 2 cabin)\n"
+              "firing-order --driveby <n|name> <file.wav> [sec]    roadside recording: the car passes a fixed mic\n"
               "firing-order --render-all <folder> [sec]       write every engine\n"
               "firing-order --test [n|name]                   check engines on this computer\n"
               "firing-order --version");
@@ -3123,6 +3166,12 @@ int main(int argc, char** argv) {
         const double sec = argc > 4 ? clampd(std::atof(argv[4]), 0.5, 3600) : 30;
         const int mic = argc > 5 ? static_cast<int>(clampd(std::atoi(argv[5]), 0, 2)) : 0;
         return renderFile(specs[n - 1], argv[3], sec, mic, cmd == "--trace") ? 0 : 1;
+    }
+    if (cmd == "--driveby" && argc >= 4) {
+        const int idx = findEngine(specs, argv[2]);
+        if (idx < 0) { if (isNumberArg(argv[2])) std::fprintf(stderr, "Engine number must be 1 to %zu\n", specs.size()); return 1; }
+        const double sec = argc > 4 ? clampd(std::atof(argv[4]), 0.5, 3600) : 20;
+        return renderDriveBy(specs[idx], argv[3], sec) ? 0 : 1;
     }
     if (cmd == "--render-all" && argc >= 3) {
         std::error_code ec; std::filesystem::create_directories(argv[2], ec);     // a failure shows up when writing

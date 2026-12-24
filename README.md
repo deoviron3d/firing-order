@@ -91,6 +91,7 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 ./firing-order --spec hellcat               # one engine's specification
 ./firing-order --engine f20c                # drive, starting at that engine
 ./firing-order --render 6 v10.wav 30        # 30 seconds of engine 6 (a name works too)
+./firing-order --driveby 61 pass.wav 20       # roadside recording: drive past a fixed microphone
 ./firing-order --render-all sounds 30       # every engine
 ./firing-order --test                       # check every engine on this computer
 ```
