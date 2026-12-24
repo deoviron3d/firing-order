@@ -33,7 +33,7 @@ for (const f of ['fo_count', 'fo_name', 'fo_select', 'fo_pedals', 'fo_render', '
 }
 
 const count = ex.fo_count();
-if (count !== 72) fail(`fo_count()=${count}, expected 82`);
+if (count !== 82) fail(`fo_count()=${count}, expected 82`);
 
 const nameOf = (i) => {
   const m = new Uint8Array(ex.memory.buffer);
