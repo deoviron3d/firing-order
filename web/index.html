@@ -12,55 +12,77 @@
   body {
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     background: #101114; color: #e8e8e8;
-    min-height: 100dvh; display: flex; flex-direction: column;
+    height: 100vh; height: 100dvh;
+    display: flex; flex-direction: column;
     padding: calc(8px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom));
-    gap: 10px; overscroll-behavior: none;
+    gap: 8px; overflow: hidden;
   }
-  header { display: flex; align-items: center; gap: 10px; }
-  h1 { font-size: 17px; margin: 0; letter-spacing: .12em; font-weight: 800; white-space: nowrap; }
+  header { display: flex; align-items: center; gap: 8px; flex: none; }
+  h1 { font-size: 16px; margin: 0; letter-spacing: .12em; font-weight: 800; white-space: nowrap; }
   h1 span { color: #ffb000; }
   #engineBtn {
-    flex: 1; min-width: 0; font-size: 15px; padding: 9px 8px; border-radius: 8px; cursor: pointer;
+    flex: 1; min-width: 0; font-size: 14px; padding: 9px 8px; border-radius: 8px; cursor: pointer;
     background: #1c1e24; color: #fff; border: 1px solid #343845; font-family: inherit; text-align: left;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   #nowasm {
-    background: #3a2a12; border: 1px solid #8a6414; border-radius: 10px;
-    padding: 12px 14px; font-size: 14px; line-height: 1.5;
+    flex: none; background: #3a2a12; border: 1px solid #8a6414; border-radius: 10px;
+    padding: 10px 12px; font-size: 13px; line-height: 1.45;
   }
   #nowasm code { background: #00000055; padding: 1px 5px; border-radius: 4px; }
-  #dash { background: #1c1e24; border: 1px solid #343845; border-radius: 12px; padding: 8px 12px; }
-  #rpmwrap { position: relative; height: 14px; background: #0b0c0e; border-radius: 6px; overflow: hidden; }
+
+  /* The middle scrolls; the gear buttons and pedals stay pinned above/below it. */
+  #scroll {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    display: flex; flex-direction: column; gap: 8px; -webkit-overflow-scrolling: touch;
+  }
+  /* Flexible spacers: on a tall phone the spare height splits above and below the
+     controls instead of pooling in one empty band, and when the screen is too
+     short for everything they shrink to nothing so the middle just scrolls. */
+  #scroll::before, #scroll::after { content: ""; flex: 1 1 0; min-height: 0; }
+
+  #dash { flex: none; background: #1c1e24; border: 1px solid #343845; border-radius: 12px; padding: 7px 12px; }
+  #rpmwrap { position: relative; height: 12px; height: clamp(12px, 2dvh, 20px); background: #0b0c0e; border-radius: 6px; overflow: hidden; }
   #rpmbar { height: 100%; width: 0%; background: linear-gradient(90deg, #2fae5f, #ffb000 75%, #e5322d); transition: width 60ms linear; }
   #redline { position: absolute; top: 0; bottom: 0; width: 3px; background: #fff; opacity: .85; }
-  #readouts { display: flex; justify-content: space-between; margin-top: 8px; font-variant-numeric: tabular-nums; }
-  #readouts b { font-size: 17px; }
-  #readouts .lab { display: block; font-size: 10px; letter-spacing: .15em; color: #9aa0b0; }
+  #readouts { display: flex; justify-content: space-between; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  #readouts b { font-size: 16px; font-size: clamp(16px, 2.4dvh, 26px); }
+  #readouts .lab { display: block; font-size: 9px; letter-spacing: .15em; color: #9aa0b0; }
   #readouts .cell { text-align: center; }
   #gear { color: #ffb000; }
-  #toggles { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; }
+
+  #toggles { display: flex; gap: 6px; align-items: stretch; flex-wrap: wrap; }
   .tog {
-    flex: 1 1 auto; min-height: 42px; padding: 6px 8px; border-radius: 10px; cursor: pointer;
-    background: #262a33; color: #c9cedb; border: 1px solid #3c4252; font-size: 12px; font-weight: 700; letter-spacing: .06em;
+    flex: 1 1 auto; min-height: 38px; padding: 5px 8px; border-radius: 9px; cursor: pointer;
+    background: #262a33; color: #c9cedb; border: 1px solid #3c4252; font-size: 11px; font-weight: 700;
+    letter-spacing: .05em; white-space: nowrap;
   }
   .tog.on { background: #31452f; color: #b9f2c0; border-color: #4c7a4c; }
-  #racePanel { margin-top: 8px; }
-  #raceLights { display: flex; gap: 12px; justify-content: center; margin: 4px 0 6px; }
-  .lamp { width: 26px; height: 26px; border-radius: 50%; background: #232323; border: 2px solid #555; }
-  .lamp.on { background: #ffb300; border-color: #ffb300; box-shadow: 0 0 14px #ffb300; }
-  .lamp.green.on { background: #37e08b; border-color: #37e08b; box-shadow: 0 0 14px #37e08b; }
-  .lamp.red.on { background: #ff4040; border-color: #ff4040; box-shadow: 0 0 14px #ff4040; }
-  #raceInfo { text-align: center; min-height: 1.3em; font-size: 14px; color: #ddd; }
-  #raceBtns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 6px; }
   #volwrap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #9aa0b0; padding: 0 2px; }
   #vol { width: 90px; accent-color: #ffb000; }
-  #gearbtns { display: flex; gap: 8px; }
+
+  #racePanel { flex: none; }
+  #raceLights { display: flex; gap: 10px; justify-content: center; margin: 2px 0 4px; }
+  .lamp { width: 22px; height: 22px; border-radius: 50%; background: #232323; border: 2px solid #555; }
+  .lamp.on { background: #ffb300; border-color: #ffb300; box-shadow: 0 0 12px #ffb300; }
+  .lamp.green.on { background: #37e08b; border-color: #37e08b; box-shadow: 0 0 12px #37e08b; }
+  .lamp.red.on { background: #ff4040; border-color: #ff4040; box-shadow: 0 0 12px #ff4040; }
+  #raceInfo { text-align: center; min-height: 1.3em; font-size: 13px; color: #ddd; }
+  #raceBtns { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 4px; }
+  #raceGo { background: #4a3a12; border-color: #8a6414; color: #ffd27a; }
+  #raceGo:active { background: #6b541c; }
+
+  #gearbtns { display: flex; gap: 8px; flex: none; }
   #gearbtns button {
-    flex: 1; min-height: 58px; border-radius: 10px; cursor: pointer; touch-action: none;
-    background: #262a33; color: #fff; border: 1px solid #3c4252; font-size: 16px; font-weight: 800;
+    flex: 1; cursor: pointer; touch-action: none;
+    min-height: 46px; min-height: clamp(46px, 6dvh, 62px); border-radius: 10px;
+    background: #262a33; color: #fff; border: 1px solid #3c4252; font-size: 15px; font-weight: 800;
   }
   #gearbtns button:active { background: #3a4152; }
-  #pedals { display: flex; gap: 10px; flex: 1; min-height: 190px; margin-top: auto; }
+  #gearbtns button.down { background: #3a4152; }
+  body.racing #gearbtns button { border-color: #ffb000; color: #ffd27a; }
+
+  #pedals { display: flex; gap: 10px; flex: none; height: clamp(120px, 22vh, 200px); height: clamp(140px, 30dvh, 300px); }
   .pedal {
     flex: 1; border-radius: 14px; border: 1px solid #3c4252; cursor: pointer; touch-action: none;
     user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
@@ -70,45 +92,83 @@
   .pedal.gas { flex: 1.5; background: #23402a; border-color: #3d6b48; }
   .pedal.brake { background: #402323; border-color: #6b3d3d; }
   .pedal.down { filter: brightness(1.7); }
+
   #startBtn {
-    min-height: 46px; border-radius: 12px; border: 0; cursor: pointer;
-    background: #ffb000; color: #161310; font-size: 17px; font-weight: 800;
+    flex: none; min-height: 44px; border-radius: 12px; border: 0; cursor: pointer;
+    background: #ffb000; color: #161310; font-size: 16px; font-weight: 800;
   }
   #startBtn:disabled { opacity: .4; cursor: default; }
+
   .navbtn {
-    width: 48px; min-height: 44px; flex: none; border-radius: 10px; cursor: pointer; touch-action: none;
-    background: #262a33; color: #fff; border: 1px solid #3c4252; font-size: 22px; line-height: 1;
+    width: 46px; min-height: 42px; flex: none; border-radius: 10px; cursor: pointer; touch-action: none;
+    background: #262a33; color: #fff; border: 1px solid #3c4252; font-size: 20px; line-height: 1;
   }
   .navbtn:active { background: #3a4152; }
-  #gbLabel { font-size: 11px; letter-spacing: .14em; color: #ffb000; text-align: center; min-height: 14px; margin-top: -4px; }
-  #gearbtns button.down { background: #3a4152; }
+  #gbLabel { flex: none; font-size: 10px; letter-spacing: .14em; color: #ffb000; text-align: center; min-height: 13px; margin-top: -4px; }
+
+  .hint { margin: 0; font-size: 10.5px; color: #8b93a5; line-height: 1.4; }
+  body.racing .hint { display: none; }
+  /* Racing: instruments at the top, everything you touch at the bottom. */
+  body.racing #scroll::after { display: none; }
+
+  /* Narrow phones: give the engine name the room the wordmark would take. */
+  @media (max-width: 380px) {
+    h1 { font-size: 13px; letter-spacing: .06em; }
+    .navbtn { width: 40px; font-size: 18px; }
+  }
+
   @media (max-height: 520px) {
     body { gap: 6px; }
     .hint { display: none; }
-    #pedals { min-height: 104px; }
-    #dash { padding: 8px 12px; }
-    .tog { min-height: 42px; }
-    #gearbtns button { min-height: 44px; }
+    #pedals { height: 104px; }
+    #dash { padding: 6px 10px; }
+    .tog { min-height: 34px; }
+    #gearbtns button { min-height: 40px; }
+    #startBtn { min-height: 38px; }
+    .navbtn { min-height: 38px; }
   }
+
+  /* Engine picker: a bottom sheet, not a full-screen menu. */
+  #pickerBack { position: fixed; inset: 0; z-index: 9; background: rgba(0, 0, 0, .55); }
+  #pickerBack[hidden] { display: none; }
   #picker {
-    position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; gap: 10px;
-    background: #101114;
-    padding: calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom));
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; margin: 0 auto;
+    max-width: 560px; display: flex; flex-direction: column; gap: 8px;
+    max-height: 68vh; max-height: 68dvh;
+    background: #14161b; border-top: 1px solid #343845; border-radius: 18px 18px 0 0;
+    box-shadow: 0 -18px 50px rgba(0, 0, 0, .65);
+    padding: 8px 12px calc(12px + env(safe-area-inset-bottom));
   }
   #picker[hidden] { display: none; }
-  #pickerHead { display: flex; align-items: center; justify-content: space-between; }
-  #pickerTitle { font-weight: 800; letter-spacing: .12em; font-size: 14px; }
-  #pickerGrid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
+  /* Short/landscape screens: keep the sheet a little over half the height. */
+  @media (max-height: 560px) {
+    #picker { max-height: 62vh; max-height: 62dvh; padding-bottom: 10px; }
+  }
+  @media (min-width: 600px) and (min-height: 600px) {
+    #picker { bottom: 24px; border-radius: 18px; border: 1px solid #343845; max-height: 80vh; max-height: 80dvh; }
+  }
+  /* The grab bar is really a drag handle: the padding is a fat touch target
+     drawn around the little bar, and swiping it down closes the sheet. */
+  #pickerHandle {
+    flex: none; width: 70px; height: 20px; background: #3c4252; background-clip: content-box;
+    padding: 8px 14px; margin: 0 auto; border-radius: 2px; touch-action: none; cursor: grab;
+  }
+  #pickerHead { display: flex; align-items: center; justify-content: space-between; flex: none; }
+  #pickerTitle { font-weight: 800; letter-spacing: .12em; font-size: 13px; }
+  #pickerGrid {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start;
+    -webkit-overflow-scrolling: touch;
+  }
   @media (orientation: landscape) { #pickerGrid { grid-template-columns: repeat(3, 1fr); } }
   .carbtn {
-    min-height: 52px; border-radius: 10px; cursor: pointer;
+    min-height: 48px; border-radius: 10px; cursor: pointer;
     background: #1c1e24; color: #e8e8e8; border: 1px solid #343845; font-size: 13px; font-weight: 700; padding: 8px 10px; text-align: left;
   }
   .carbtn:active { background: #3a4152; }
   .carbtn.sel { border-color: #ffb000; color: #ffb000; }
-  #pickerFoot { display: flex; align-items: center; justify-content: space-between; }
+  #pickerFoot { display: flex; align-items: center; justify-content: space-between; flex: none; }
   #pageInfo { font-variant-numeric: tabular-nums; color: #9aa0b0; font-size: 13px; }
-  .hint { margin: 0; font-size: 11px; color: #8b93a5; line-height: 1.45; }
 </style>
 </head>
 <body>
@@ -121,7 +181,9 @@
 
   <div id="gbLabel" aria-live="polite">&nbsp;</div>
 
+  <div id="pickerBack" hidden></div>
   <div id="picker" hidden>
+    <div id="pickerHandle"></div>
     <div id="pickerHead">
       <span id="pickerTitle">ENGINES</span>
       <button id="pickerClose" class="navbtn" aria-label="Close">&#10005;</button>
@@ -149,21 +211,6 @@
     </div>
   </section>
 
-  <section id="toggles">
-    <button id="autoBtn" class="tog on">AUTO&nbsp;GEARBOX</button>
-    <button id="tracBtn" class="tog on">TRACTION</button>
-    <button id="crackleBtn" class="tog on">CRACKLE</button>
-    <button id="raceBtn" class="tog">RACE</button>
-    <button id="ignBtn" class="tog">IGNITION</button>
-    <button id="muteBtn" class="tog" aria-pressed="false">MUTE</button>
-    <label id="volwrap">VOL <input id="vol" type="range" min="0" max="100" value="60"></label>
-  </section>
-
-  <section id="gearbtns">
-    <button id="shiftDown" aria-label="Gear down">&#8722; GEAR</button>
-    <button id="shiftUp" aria-label="Gear up">+ GEAR</button>
-  </section>
-
   <section id="racePanel" hidden>
     <div id="raceLights"><span class="lamp"></span><span class="lamp"></span><span class="lamp"></span><span class="lamp green"></span></div>
     <div id="raceInfo">Pick a distance and hit START RACE</div>
@@ -178,6 +225,30 @@
     </div>
   </section>
 
+  <div id="scroll">
+    <section id="toggles">
+      <button id="autoBtn" class="tog on">AUTO&nbsp;GEARBOX</button>
+      <button id="tracBtn" class="tog on">TRACTION</button>
+      <button id="crackleBtn" class="tog on">CRACKLE</button>
+      <button id="raceBtn" class="tog">RACE</button>
+      <button id="ignBtn" class="tog">IGNITION</button>
+      <button id="muteBtn" class="tog" aria-pressed="false">MUTE</button>
+      <label id="volwrap">VOL <input id="vol" type="range" min="0" max="100" value="60"></label>
+    </section>
+
+    <p class="hint">
+      Hold GAS + BRAKE together for launch control, then release BRAKE.
+      Every control works held down and with several fingers at once — hold +/− to run through the gears.
+      Tap the engine name for the full list, or ‹ › to flick through them.
+      RACE puts you against a rival car — your engine in the left ear, theirs in the right. Headphones recommended.
+    </p>
+  </div>
+
+  <section id="gearbtns">
+    <button id="shiftDown" aria-label="Gear down">&#8722; GEAR</button>
+    <button id="shiftUp" aria-label="Gear up">+ GEAR</button>
+  </section>
+
   <section id="pedals">
     <button id="pClutch" class="pedal small">CLUTCH</button>
     <button id="pBrake" class="pedal brake">BRAKE</button>
@@ -185,12 +256,6 @@
   </section>
 
   <button id="startBtn" disabled>&#9654; Start sound</button>
-  <p class="hint">
-    Hold GAS + BRAKE together for launch control, then release BRAKE.
-    Every control works held down and with several fingers at once — hold +/− to run through the gears.
-    Tap the engine name for the full list, or ‹ › to flick through them.
-    RACE puts you against a rival car — your engine in the left ear, theirs in the right. Headphones recommended.
-  </p>
 
   <script type="module" src="app.js"></script>
 </body>

@@ -20,6 +20,7 @@ const els = {
   raceBtn: $('raceBtn'), racePanel: $('racePanel'), raceInfo: $('raceInfo'),
   raceGo: $('raceGo'), raceAgain: $('raceAgain'), raceNew: $('raceNew'), raceExit: $('raceExit'),
   prevEng: $('prevEng'), nextEng: $('nextEng'), gbLabel: $('gbLabel'), muteBtn: $('muteBtn'),
+  pickerBack: $('pickerBack'), pickerHandle: $('pickerHandle'),
 };
 
 let ex = null;                 // wasm exports
@@ -192,9 +193,18 @@ function openPicker() {
   if (!ex || raceBusy()) return;
   pickerPage = Math.floor(currentIdx / PAGE);
   renderPicker();
+  els.pickerBack.hidden = false;
   els.picker.hidden = false;
 }
-function closePicker() { els.picker.hidden = true; }
+function closePicker() { els.picker.hidden = true; els.pickerBack.hidden = true; }
+els.pickerBack.addEventListener('click', closePicker);
+// swipe the sheet down by its handle to dismiss it
+(() => {
+  let y0 = null;
+  els.pickerHandle.addEventListener('pointerdown', (e) => { y0 = e.clientY; });
+  els.pickerHandle.addEventListener('pointerup', (e) => { if (y0 !== null && e.clientY - y0 > 40) closePicker(); y0 = null; });
+  els.pickerHandle.addEventListener('pointercancel', () => { y0 = null; });
+})();
 function renderPicker() {
   const grid = els.pickerGrid;
   grid.innerHTML = '';
@@ -241,6 +251,7 @@ function raceSetup() {
   race = { phase: 'setup', dist: 402, aiIdx: pickRival(), last: performance.now() };
   els.racePanel.hidden = false;
   els.raceBtn.classList.add('on');
+  document.body.classList.add('racing');
   setLamps(-1);
   raceShowBtns(true, false, false, true);
   els.raceInfo.textContent = `You: ${names[currentIdx]}  vs  ${names[race.aiIdx]} — hold BRAKE + GAS at the lights`;
@@ -250,6 +261,7 @@ function raceExit() {
   forceBrake = false; race = null;
   els.racePanel.hidden = true;
   els.raceBtn.classList.remove('on');
+  document.body.classList.remove('racing');
 }
 function raceBegin() {
   if (!ex) return;

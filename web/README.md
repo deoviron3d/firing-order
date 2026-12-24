@@ -16,9 +16,14 @@ python3 -m http.server --directory web 8000
 ```
 
 Tap **Start sound** (browsers require a gesture before audio), pick an engine,
-and hold **GAS**. Hold **BRAKE + GAS** together for launch control, then let
+and hold **GAS**. The engine list opens as a bottom sheet over the pedals, so it
+never hides the dashboard: swipe its handle down, tap the dimmed area or press
+**✕** to put it away, and use **‹ ›** in the header to step through cars without
+opening it at all. Hold **BRAKE + GAS** together for launch control, then let
 go of **BRAKE**. Every control works held down and with several fingers at
-once — hold +/− to run through the gears. The gearbox mode follows the car:
+once — hold +/− to run through the gears. The **+ GEAR / − GEAR** buttons stay
+pinned above the pedals while a race runs, so you can row through the gears
+with three fingers on the pedals. The gearbox mode follows the car:
 automatics, DCTs and sequentials start in AUTO; manuals start with AUTO off
 so you row the gears yourself (toggle AUTO any time, or press `G`).
 
@@ -28,7 +33,7 @@ so you row the gears yourself (toggle AUTO any time, or press `G`).
 |---|---|
 | `../engine-core.hpp` | Sections 1–7 of the original single file: simulation, 72 engine descriptions, microphone/Mastering mixing, auto-driver. Pure C++17, no OS calls. |
 | `main.cpp` | A small C ABI (`fo_render`, `fo_pedals`, …) over the core. Also compiles natively for testing. |
-| `index.html` / `app.js` | Touch dashboard: pedals, gear buttons, RPM/speed/gear readouts. Renders on the main thread through a `ScriptProcessorNode` (deprecated but works everywhere, including mobile Safari) with a 48 kHz → device-rate resample. |
+| `index.html` / `app.js` | Touch dashboard: pedals, gear buttons, RPM/speed/gear readouts, engine picker as a bottom sheet. The screen is a fixed flex column — only the middle (toggles, hint) scrolls, so the readouts stay at the top and the pedals plus gear buttons stay under your thumbs on any phone height. Renders on the main thread through a `ScriptProcessorNode` (deprecated but works everywhere, including mobile Safari) with a 48 kHz → device-rate resample. |
 | `vendor/wasi-shim/` | [@bjorn3/browser_wasi_shim](https://github.com/bjorn3/browser_wasi_shim) (MIT/Apache-2.0, see the licence files there), the WASI preview1 host the reactor module needs. |
 | `build-wasm.sh` | One command to produce `firing-order-core.wasm`. |
 
