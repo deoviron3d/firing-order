@@ -22,7 +22,7 @@
 //    int         fo_gear()                   0 = neutral, else the gear
 //
 //  Build (wasi-sdk clang++):
-//    clang++ --target=wasm32-wasi -mexec-model=reactor -O2 -std=c++17
+//    clang++ --target=wasm32-wasip1 -mexec-model=reactor -O2 -std=c++17
 //        -Wl,--export=fo_count ... web/main.cpp -o web/firing-order-core.wasm
 //  web/build-wasm.sh does exactly this. The same file also compiles natively
 //  (g++ web/main.cpp) for testing the API without a browser.

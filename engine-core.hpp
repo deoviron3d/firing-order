@@ -396,7 +396,7 @@ private:
     // gearbox and clutch
     int    gear = 0, shiftFrom = 0, shiftTo = 0, queued = 0;
     bool   shifting = false, swapped = false, quick = false, locked = false, automatic = false, launchHold = false;
-    double shiftT = 0, bite = 1, twist = 0, shaftT = 0, autoWait = 0, userHold = 0, matchedT = 0;
+    double shiftT = 0, bite = 1, twist = 0, shaftT = 0, autoWait = 0, userHold = 0, matchedT = 0, prevShaftT = 0, lashT = 0;
     // car
     double vel = 0, accel = 0, wheel = 0, slip = 0, tyreF = 0, gTop = 1, tcCut = 0, tcHeld = 0, showT = 0;
     bool   tcOn = true;
@@ -565,7 +565,7 @@ private:
 
         if (shifting) {
             shiftT += DT;
-            const double S = spec.shiftTime, idleW = spec.idle * 2 * PI / 60, redW = spec.redline * 2 * PI / 60;
+            const double S = spec.shiftTime * (automatic && !quick && spec.shiftTime >= 0.1 ? clampd(1.55 - 1.05 * pedal, 0.65, 1.55) : 1.0), idleW = spec.idle * 2 * PI / 60, redW = spec.redline * 2 * PI / 60;   // automatics shift soft cruising, firm at full throttle
             const double wt = std::max(wheel * ratio(shiftTo), idleW);                     // crank speed the new gear needs
             if (shiftTo == 0) {                                                            // out of gear
                 biteTo = 0; open = 0.025;
@@ -670,13 +670,13 @@ private:
         // and the gas in first gear uses it as launch control, at a lower speed.
         const double lim = launchHold ? spec.idle + spec.launchAt * (red - spec.idle) : red;
         softCut = 0;
-        if (spec.limitStyle == Limit::Soft) {                       // retard and weaken, revs settle on the soft wall
+        if (spec.limitStyle == Limit::Soft && !launchHold) {         // retard and weaken, revs settle on the soft wall
             if (!holdRpm) softCut = clampd((r - lim) / (0.045 * red), 0, 1);
             limiting = softCut > 0.55;
-        } else if (spec.limitStyle == Limit::Fuel) {                // fuel cut: the charge still leaves, and pops
+        } else if (spec.limitStyle == Limit::Fuel && !launchHold) {  // fuel cut: the charge still leaves, and pops
             if (fuelLimiting) { limitHold -= DT; if (limitHold <= 0 && r < lim * 0.978) { fuelLimiting = false; limiting = false; } }
             else if (r > lim && !holdRpm) { fuelLimiting = true; limiting = true; limitHold = 0.012; }
-        } else {                                                    // spark cut (the original behaviour)
+        } else {                                                    // spark cut; also the two-step launch limiter (fuel keeps flowing and pops)
             if (limiting) { limitHold -= DT; if (limitHold <= 0 && r < lim * 0.978) limiting = false; }
             else if (r > lim && !holdRpm) { limiting = true; limitHold = 0.012; }
         }
@@ -687,7 +687,7 @@ private:
         fuelCut = clampd(fuelCut + DT * (overrun ? 7.0 : (want > 0.02 ? -40.0 : -4.0)), 0, 1);
         if (lagOn) fuelCut = 0;
         if (catchT > 0) catchT -= DT;                                   // still cranking, not caught yet
-        spark = ignition && !cutSpark && !(spec.limitStyle == Limit::Spark && limiting) && catchT <= 0;
+        spark = ignition && !cutSpark && !(limiting && (spec.limitStyle == Limit::Spark || launchHold)) && catchT <= 0;   // launchHold: two-step cut applies to every limiter style
 
         if (starter > 0) { starter -= DT; if (r > spec.idle * 0.7) starter = 0; }
         else if (ignition && !holdRpm && rpmFast < spec.idle * 0.35) starter = 2.0;          // about to stall: crank it again
@@ -1142,6 +1142,14 @@ private:
         if (prev < spec.evc && a >= spec.evc && prev > 90) tick += n * n * (0.5 + 0.5 * rng.uni());
     }
     void stepMechanical(double knock, double& mech) {
+        if (locked && !shifting) {   // driveline lash: torque snapping across zero (tip-in/out) winds through the backlash
+            if ((prevShaftT < 0 && shaftT >= 0) || (prevShaftT > 0 && shaftT <= 0)) lashT = 0.22;
+            if (lashT > 0) {
+                lashT -= DT;
+                if (std::fabs(shaftT) > 0.12 * peakTorque) { clunk = std::max(clunk, 4.5 + 9.0 * clampd(std::fabs(shaftT) / (0.5 * peakTorque), 0, 1)); lashT = 0; }
+            }
+        }
+        prevShaftT = shaftT;
         const double k = knockHp.hp(knock) * 2.2e-4;
         clunk -= clunk * DT * 420;
         const double ex = k + tickLp.lp(tick * (0.6 + rng.bi())) * 2.0 + clunk * (0.7 + 0.6 * rng.bi());
@@ -2161,10 +2169,20 @@ static std::vector<EngineSpec> makeEngines() {
 enum class Mic { Outside = 0, EngineBay = 1, Cabin = 2 };
 [[maybe_unused]] static const char* micName(int m) { return m == 0 ? "Outside" : (m == 1 ? "Engine bay" : "Cabin"); }
 
+// On wasm (wasi-sdk, no threads) std::atomic<double> has no lock-free form and
+// the browser host is single-threaded, so plain values behind the same API.
+#if defined(__wasm__)
+struct AtomicInt { int v = 0; AtomicInt(int x = 0) : v(x) {} int load() const { return v; } void store(int x) { v = x; } operator int() const { return v; } AtomicInt& operator=(int x) { v = x; return *this; } };
+struct AtomicDouble { double v = 0; AtomicDouble(double x = 0) : v(x) {} double load() const { return v; } void store(double x) { v = x; } operator double() const { return v; } AtomicDouble& operator=(double x) { v = x; return *this; } };
+#else
+using AtomicInt = std::atomic<int>;
+using AtomicDouble = std::atomic<double>;
+#endif
+
 class Studio {
 public:
-    std::atomic<int> mic{0};
-    std::atomic<double> volume{0.8};
+    AtomicInt mic{0};
+    AtomicDouble volume{0.8};
 
     Studio() {
         const double len[4] = {0.0297, 0.0371, 0.0411, 0.0437};

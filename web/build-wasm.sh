@@ -24,7 +24,7 @@ EXP=""
 for s in $EXPORTS; do EXP="$EXP -Wl,--export=$s"; done
 
 echo "Building web/firing-order-core.wasm with $CXX ..."
-"$CXX" --target=wasm32-wasi -mexec-model=reactor -O2 -std=c++17 -Wall -Wextra \
+"$CXX" --target=wasm32-wasip1 -mexec-model=reactor -O2 -std=c++17 -fno-exceptions -Wall -Wextra \
   $EXP -Wl,--export-memory \
   web/main.cpp -o web/firing-order-core.wasm
 echo "Built web/firing-order-core.wasm — serve this folder and open index.html:"
