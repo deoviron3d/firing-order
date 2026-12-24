@@ -90,6 +90,16 @@ struct Biquad {
         a1 = (-2 * ((A - 1) + (A + 1) * c)) / a0;
         a2 = ((A + 1) + (A - 1) * c - 2 * sq * al) / a0;
     }
+    void highshelf(double f, double gainDb, double sr) {          // RBJ shelf, gentle slope
+        const double A = std::pow(10.0, gainDb / 40.0);
+        const double w = 2 * PI * f / sr, al = std::sin(w) * 0.7071, c = std::cos(w), sq = std::sqrt(A);
+        const double a0 = (A + 1) - (A - 1) * c + 2 * sq * al;
+        b0 = (A * ((A + 1) + (A - 1) * c) + 2 * sq * al) / a0;
+        b1 = (-2 * A * ((A - 1) + (A + 1) * c)) / a0;
+        b2 = (A * ((A + 1) + (A - 1) * c) - 2 * sq * al) / a0;
+        a1 = (2 * ((A - 1) - (A + 1) * c)) / a0;
+        a2 = ((A + 1) - (A - 1) * c - 2 * sq * al) / a0;
+    }
     double run(double x) {
         double y = b0 * x + z1;
         z1 = b1 * x - a1 * y + z2;
@@ -462,7 +472,7 @@ private:
             }
             const double rTip = spec.exhaust.back().dia / 2;
             bk.tip.set(clampd(0.18 * cEx / rTip, 800, 9000));
-            bk.n1.set(3200); bk.n2.set(260); bk.air.set(spec.airHz);
+            bk.n1.set(9000); bk.n2.set(260); bk.air.set(spec.airHz);   // turbulence hiss spans the jet-noise band, not just the midrange
             const double pan = nb == 1 ? 0 : (2.0 * b / (nb - 1) - 1) * 0.55;
             bk.panL = std::cos((pan + 1) * PI / 4); bk.panR = std::sin((pan + 1) * PI / 4);
         }
@@ -967,7 +977,7 @@ private:
                     double rad = p.outF + back;
                     const double flow = std::fabs(p.outF - back);
                     double nz = b.n1.lp(rng.bi()); nz -= b.n2.lp(nz);
-                    rad += nz * flow * 0.022 * spec.exNoise;
+                    rad += nz * flow * 0.085 * spec.exNoise;   // jet hiss: a fifth of the tone at full flow, negligible at idle
                     p.send(b.fIn, back);
                     rad = b.air.lp(rad);
                     exL += rad * b.panL; exR += rad * b.panR;
@@ -1155,7 +1165,7 @@ private:
     double roadSound() {
         if (muteExtras || spec.propeller) return 0;
         const double n = rng.bi(), sp = vel / 40;
-        double y = roadLp.lp(n) * 3.0 * std::min(1.5, sp) + windHp.hp(windLp.lp(n)) * 0.95 * sp * sp;
+        double y = roadLp.lp(n) * 3.0 * std::min(1.5, sp) + windHp.hp(windLp.lp(n)) * 1.9 * sp * sp;
         // Tyres past their grip: scrub plus a wavering squeal.
         const double over = clampd((std::fabs(slip) - 0.16) * 4, 0, 1) * clampd(std::fabs(wheel - vel) / 2.0, 0, 1);
         sqEnv += (over - sqEnv) * DT * (over > sqEnv ? 25 : 12);
@@ -2179,6 +2189,12 @@ public:
     void render(Engine& e, float* out, int frames, double fade0 = 1, double fade1 = 1) {
         const int m = mic.load();
         const double vol = volume.load();
+        {   // Tone follows load, not just pitch: presence under throttle, hollow on lift-off.
+            const Telemetry tm = e.telemetry();
+            const double rpmFrac = clampd(tm.rpm / e.spec.redline, 0, 1);
+            presDb += (4.0 * clampd(tm.throttle, 0, 1) * (0.25 + 0.75 * rpmFrac) - presDb) * 0.12;
+            for (int c = 0; c < 2; ++c) pres[c].highshelf(4500, presDb, RATE);
+        }
         for (int n = 0; n < frames; ++n) {
             for (int k = 0; k < 2; ++k) {
                 double a, b, c, d; e.step(a, b, c, d);
@@ -2209,7 +2225,10 @@ public:
             for (int i = 0; i < 4; ++i) { f[i] = fdLp[i].lp(fdn[i].read(fl[i])) * 0.80; sum += f[i]; }
             for (int i = 0; i < 4; ++i) fdn[i].write((i & 1 ? R : L) * 0.5 + f[i] - 0.5 * sum);
             L += wet * (f[0] + f[2] - f[3]) * 1.4; R += wet * (f[1] + f[3] - f[2]) * 1.4;
-            if (m != 2) { L = shelf[0].run(L); R = shelf[1].run(R); }   // chest weight (the cabin already booms)
+            if (m != 2) {   // chest weight + load presence (the cabin already booms)
+                L = pres[0].run(shelf[0].run(L));
+                R = pres[1].run(shelf[1].run(R));
+            }
             L = dcOut[0].hp(L); R = dcOut[1].hp(R);
 
             // A recorder's level control: idle stays audible, full throttle does not clip.
@@ -2246,8 +2265,9 @@ private:
     Delay fdn[4], ground[2];
     double fl[4]{};
     OnePole fdLp[4], dcOut[2];
-    Biquad boom[2], wall[2], exLp[2], exLpO[2], shelf[2], inLp, meLp, inLpO, meLpO;
+    Biquad boom[2], wall[2], exLp[2], exLpO[2], shelf[2], pres[2], inLp, meLp, inLpO, meLpO;
     double env = 0.0, gain = 0.3;
+    double presDb = 0;               // smoothed load-presence gain, set per render() call
     static double limit(double x) {                                           // safety only: clean to 0.88, then rounds off
         const double a = std::fabs(x);
         if (a <= 0.88) return x;

@@ -727,7 +727,7 @@ static int runInteractive(int startEngine = 0) {
                 else {
                     static bool seeded = false;
                     if (!seeded) { seeded = true; std::srand(static_cast<unsigned>(std::chrono::steady_clock::now().time_since_epoch().count())); }
-                    auto powerProxy = [](const EngineSpec& e) { return e.litres * e.redline * (e.blown != Blown::None ? 1.7 : 1.0); };
+                    auto powerProxy = [](const EngineSpec& e) { return e.litres * e.redline * (e.blown != Blown::None ? 1.7 : 1.0) * (e.diesel ? 0.55 : 1.0); };   // diesels: big litres, short revs
                     const double mine = powerProxy(specs[current]);
                     int idx = current;
                     for (int t = 0; t < 400; ++t) {
