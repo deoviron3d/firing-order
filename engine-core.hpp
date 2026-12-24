@@ -1215,7 +1215,7 @@ private:
     double roadSound() {
         if (muteExtras || spec.propeller) return 0;
         const double n = rng.bi(), sp = vel / 40;
-        double y = roadLp.lp(n) * 3.0 * std::min(1.5, sp) + windHp.hp(windLp.lp(n)) * 1.05 * sp * sp;   // wind under the engine and tyres, not over them
+        double y = roadLp.lp(n) * 1.5 * std::min(1.3, sp) + windHp.hp(windLp.lp(n)) * 0.18 * std::min(sp * sp, 1.8);   // a whisper of tyres and air under the engine, never over it: uncapped speed-squared wind buried the engine under static
         // Tyres past their grip: scrub plus a wavering squeal.
         const double over = clampd((std::fabs(slip) - 0.16) * 4, 0, 1) * clampd(std::fabs(wheel - vel) / 2.0, 0, 1);
         sqEnv += (over - sqEnv) * DT * (over > sqEnv ? 25 : 12);
