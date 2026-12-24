@@ -11,7 +11,7 @@ Thanks for wanting to help! This is a hobby project, so replies can take a while
   WAV so we can hear it: `./firing-order --render <number> engine.wav 30`
 - **Planning something big?** Open an issue before you write the code.
 
-Please keep it to one C++ file, with no libraries and no audio samples. Run
+Please keep it in C++, with no libraries and no audio samples. Run
 `./firing-order --test` before you send a pull request.
 
 By contributing, you agree that your work is shared under the [MIT licence](LICENSE).

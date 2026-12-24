@@ -2,7 +2,7 @@
 
 Ninety-two engines you can drive from your terminal. Every sound is simulated live in C++, with no audio samples and no third-party libraries.
 
-![The dashboard with the Exotic V10 at 8,400 rpm](media/screenshot.png)
+![The terminal dashboard while driving the Grand Prix V10](media/screenshot.png)
 
 **Demo** (78 seconds, starts muted, so turn the sound on):
 
@@ -41,7 +41,7 @@ So the V8 burble comes from its firing order, and the boxer rumble from headers 
 
 ## Build
 
-You can also build it yourself from the one source file. With CMake, on any system:
+You can also build it yourself from source. With CMake, on any system:
 
 ```sh
 cmake -S . -B build
@@ -78,10 +78,13 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 | `Space` | Blip the throttle | `A` | Let it drive itself |
 | `0`-`9` | Hold a throttle position | `R` | Record to a WAV file |
 | `E` | Ignition | `+` `-` / `Q` | Volume / quit |
-| `F` | Race a rival car | `M` | Race mode |
+| `K` | Cold start | `J` | Exhaust crackle on/off |
+| `B` | Exhaust valve: open, shut, automatic | `F` / `M` | Race / race mode |
 | `Esc` | Abandon the race |  |  |
 
 **Launch control:** in first gear, hold the brake and the gas together, then let go of the brake. Most of the cars and bikes have it.
+
+**Cold start:** press `K` to stop the engine and restart it cold. Changing engines starts the new one warm.
 
 **Racing:** press `M` to choose the race — quarter-mile, half-mile, or standing kilometre, against a normal rival, a razor-sharp PRO, or a ROOKIE — then `F` to stage. A rival car, roughly matched to your car's power, rolls up beside you. Three beeps, then green: a transbrake holds you while you build the revs, and GO launches you. The gap readout shows metres and elapsed time; listen, too — the rival is placed by distance **and Doppler**, so its pitch bends as the gap opens and closes: you can hear it pulling away or coming back. `Esc` abandons the race, `F` runs it again.
 
@@ -101,10 +104,6 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 ./firing-order --render-all sounds 30       # every engine
 ./firing-order --test                       # check every engine on this computer
 ```
-
-## In a browser (experimental)
-
-The simulation core also compiles to WebAssembly. The `web/` folder has a page with big touch pedals for phones: build the `.wasm` with `./web/build-wasm.sh` (needs wasi-sdk), serve the `web/` folder, and open it in your phone's browser. See [web/README.md](web/README.md).
 
 ## Add your own engine
 

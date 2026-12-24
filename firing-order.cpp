@@ -83,7 +83,7 @@
 #include <thread>
 #include <vector>
 
-#include "engine-core.hpp"      // sections 1-7: simulation, engines, mixing (shared with the browser version in web/)
+#include "engine-core.hpp"      // sections 1-7: simulation, engines, mixing
 
 // =============================================================================
 //  8. WAV FILES
@@ -474,20 +474,12 @@ static std::string bar(double x, int width, double redFrom = 2) {
     return s + "\x1b[0m";
 }
 
-// Fills from the middle: right (cyan) when speeding up, left (orange) when braking. Full scale 1.6 g.
-// The white ticks are the peak readings held since they happened, decaying slowly.
-static std::string gMeter(double g, int width, double peakPos, double peakNeg) {
+// Fills from the middle: right when speeding up, left when braking. Full scale is 1.6 g.
+static std::string gMeter(double g, int width) {
     const int mid = width / 2, n = static_cast<int>(std::lround(clampd(g / 1.6, -1, 1) * mid));
-    const int pPos = mid + static_cast<int>(std::lround(clampd(peakPos / 1.6, 0, 1) * mid));
-    const int pNeg = mid - static_cast<int>(std::lround(clampd(peakNeg / 1.6, 0, 1) * mid));
     std::string s;
     for (int i = 0; i < width; ++i) {
-        const bool filled = (i >= mid && i < mid + n) || (i < mid && i >= mid + n);
-        if (!filled && ((i == pPos && peakPos > 0.02) || (i == pNeg && peakNeg > 0.02))) {
-            s += "\x1b[48;5;238m\x1b[38;5;255m|\x1b[0m";
-            continue;
-        }
-        s += i >= mid && i < mid + n ? "\x1b[48;5;51m" : (i < mid && i >= mid + n ? "\x1b[48;5;214m" : "\x1b[48;5;236m");
+        s += i >= mid && i < mid + n ? "\x1b[48;5;78m" : (i < mid && i >= mid + n ? "\x1b[48;5;214m" : "\x1b[48;5;236m");
         s += i == mid ? "\u258F" : " ";
     }
     return s + "\x1b[0m";
@@ -507,7 +499,7 @@ static void termSize(int& cols, int& rows) {
 #endif
 }
 
-// Plain-language family of an engine, for the dashboard heading and --list.
+// Plain-language family of an engine, for --list and --spec.
 static std::string engineGroup(const EngineSpec& s) {
     if (s.propeller) return "Aircraft";
     if (s.kind == Kind::Rotary) return "Rotary";
@@ -550,7 +542,7 @@ static int runInteractive(int startEngine = 0) {
     // The audio thread owns the running engine. The screen thread hands it commands.
     std::mutex mx;                                       // protects the block below, held only briefly
     std::unique_ptr<Engine> incoming, outgoing;
-    int cmdShift = 0; bool cmdIgnition = false, cmdAuto = false;
+    int cmdShift = 0; bool cmdIgnition = false, cmdCold = false, cmdAuto = false;
     Telemetry shown; std::vector<float> recorded; bool recording = false;
     std::atomic<double> thrCmd{0}, brakeCmd{0}, clutchCmd{0}, cpu{0};
     std::atomic<bool> autoOn{false}, autoGear{false}, traction{true}, tooFast{false}, crackleOn{true};
@@ -558,7 +550,6 @@ static int runInteractive(int startEngine = 0) {
 
     constexpr int ENGINES_PER_PAGE = 24;             // 8 rows x 3 columns; the rest of the screen is instruments
     const int pageCount = static_cast<int>((specs.size() + ENGINES_PER_PAGE - 1) / ENGINES_PER_PAGE);
-    double peakGPos = 0, peakGNeg = 0;
     int current = std::max(0, std::min(startEngine, static_cast<int>(specs.size()) - 1));
     auto running = std::make_unique<Engine>(specs[current]);
     running->start();
@@ -610,6 +601,7 @@ static int runInteractive(int startEngine = 0) {
             if (incoming && !outgoing) next = std::move(incoming);
             if (cmdShift) { if (running->userShift(cmdShift) == Engine::Shift::TooFast) tooFast = true; cmdShift = 0; }
             if (cmdIgnition) { running->toggleIgnition(); cmdIgnition = false; }
+            if (cmdCold) { running->coldStart(); cmdCold = false; }
             if (cmdAuto) { cmdAuto = false; driver.reset(); if (!autoOn) running->neutral(); }
             if (cmdRaceStart && !next) {
                 cmdRaceStart = false; aiSpecIdx = aiCmd; aiModeIdx = cmdRaceMode;
@@ -845,7 +837,13 @@ static int runInteractive(int startEngine = 0) {
             else if (k == 27) { if (racePhase.load() > 0) { std::lock_guard<std::mutex> l(mx); cmdRaceAbort = true; say("Race abandoned"); } }
             else if (k == 'g') { autoGear = !autoGear; say(autoGear ? "Automatic gearbox: just use the gas and brake" : "Manual gearbox: X shifts up, Z shifts down"); }
             else if (k == 't') { traction = !traction; say(traction ? "Traction control on" : "Traction control off: expect wheelspin"); }
-            else if (k == 'k') { crackleOn = !crackleOn; say(crackleOn ? "Crackle pops on" : "Crackle pops off: just the exhaust note"); }
+            else if (k == 'k') {
+                if (racePhase.load() == 0) {
+                    autoOn = false; latched = 0; say("Cold start: the engine stops first");
+                    std::lock_guard<std::mutex> l(mx); cmdCold = true;
+                }
+            }
+            else if (k == 'j') { crackleOn = !crackleOn; say(crackleOn ? "Crackle pops on" : "Crackle pops off: just the exhaust note"); }
             else if (k == 'b') { valveMode = valveMode == 1 ? 0 : valveMode == 0 ? 2 : 1; say(valveMode == 0 ? "Exhaust valve shut: quiet cruise" : valveMode == 2 ? "Exhaust valve automatic: opens with the throttle" : "Exhaust valve open: full voice"); }
             else if (k == 'c') studio.mic = (studio.mic + 1) % 3;
             else if (k == '+' || k == '=') studio.volume = std::min(1.5, studio.volume + 0.1);
@@ -864,7 +862,7 @@ static int runInteractive(int startEngine = 0) {
         }
         if (want != current && racePhase.load() == 0) {
             current = want; latched = 0;
-            auto e = std::make_unique<Engine>(specs[current]); e->start();
+            auto e = std::make_unique<Engine>(specs[current]); e->setCold(0); e->start();
             std::lock_guard<std::mutex> l(mx); incoming = std::move(e);
         }
         thrCmd = std::max({con.gasLevel(), latched, blip > 0 ? 0.85 : 0.0});
@@ -882,16 +880,11 @@ static int runInteractive(int startEngine = 0) {
 
         // ---- draw ------------------------------------------------------------
         const EngineSpec& s = specs[current];
-        termSize(termCols, termRows);
-        const int barW = std::max(24, std::min(termCols - 26, 96));
         const double scale = s.redline * 1.08;
-        peakGPos = std::max({0.0, t.g, peakGPos - dt * 4 * 0.12});
-        peakGNeg = std::max({0.0, -t.g, peakGNeg - dt * 4 * 0.12});
         std::string o = "\x1b[H"; char line[320];
         auto put = [&](const std::string& x) { o += x + "\x1b[K\r\n"; };
         const int page = current / ENGINES_PER_PAGE;
-        std::snprintf(line, sizeof line, "engine %d/%zu · page %d/%d", current + 1, specs.size(), page + 1, pageCount);
-        put("\x1b[1m  FIRING ORDER\x1b[0m\x1b[38;5;245m   simulated live, no samples   " + std::string(line) + "\x1b[0m");
+        put("\x1b[1m  FIRING ORDER\x1b[0m\x1b[38;5;245m   simulated live, no samples\x1b[0m");
         {
             const int remain = static_cast<int>(specs.size()) - page * ENGINES_PER_PAGE;
             const int rows = (std::min(ENGINES_PER_PAGE, remain) + 2) / 3;
@@ -907,32 +900,19 @@ static int runInteractive(int startEngine = 0) {
             }
         }
         put("");
-        put("  \x1b[38;5;245m[" + engineGroup(s) + "]  " + s.blurb + "\x1b[0m");
+        put("  \x1b[38;5;245m" + s.blurb + "\x1b[0m");
         const bool shiftNow = t.gear > 0 && t.gear < s.gears && t.rpm > s.redline * 0.93;
         std::snprintf(line, sizeof line, "  \x1b[1m%6.0f\x1b[0m rpm  ", t.rpm);
-        put(line + bar(t.rpm / scale, barW, 1 / 1.08 - 0.03) +
+        put(line + bar(t.rpm / scale, 54, 1 / 1.08 - 0.03) +
             (t.limiter ? " \x1b[1;38;5;196mLIMIT\x1b[0m" : shiftNow ? " \x1b[1;38;5;78m\u25B2 SHIFT\x1b[0m" : ""));
         std::snprintf(line, sizeof line, "  %+6.2f g    ", std::fabs(t.g) < 0.005 ? 0.0 : t.g);
-        put(line + gMeter(t.g, barW, peakGPos, peakGNeg));
-        {
-            std::string camInfo;
-            if (t.vtec) camInfo = "\x1b[38;5;51mVTEC high cam\x1b[0m";
-            else if (t.camDeg > 2) { std::snprintf(line, sizeof line, "\x1b[38;5;51mcam +%0.0f\xc2\xb0\x1b[0m", t.camDeg); camInfo = line; }
-            else if (t.deact) camInfo = "\x1b[38;5;245mcylinders deactivated\x1b[0m";
-            if (s.blown != Blown::None) {
-                std::snprintf(line, sizeof line, "  boost   %+5.2f bar ", t.boost);
-                put(line + bar(t.boost / std::max(s.boostBar, 0.01), 30, 0.95) + (camInfo.empty() ? "" : "  " + camInfo));
-            } else {
-                std::snprintf(line, sizeof line, "  intake  %5.2f bar ", t.map * 1.013);
-                put(line + bar(t.map * 1.013 / 1.3, 30, 2) + (camInfo.empty() ? "" : "  " + camInfo));
-            }
-        }
+        put(line + gMeter(t.g, 54));
         put("  gas   " + bar(t.throttle, 26) + "   brake " + bar(t.brake, 12) + "   clutch " + bar(1 - t.clutch, 8));
         std::string g = s.propeller ? "prop" : (t.gear == 0 ? "N" : std::to_string(t.gear));
         std::snprintf(line, sizeof line, "  gear \x1b[1m%-4s\x1b[0m  %3.0f km/h   %4.0f kW   %5.0f Nm   manifold %4.2f bar", g.c_str(), t.kmh, t.kw, t.nm, t.map * 1.013);
         put(line);
-        std::snprintf(line, sizeof line, "  \x1b[38;5;245mgearbox\x1b[0m %s   \x1b[38;5;245mtraction\x1b[0m %s   \x1b[38;5;245mmic\x1b[0m %s   \x1b[38;5;245mvolume\x1b[0m %.0f%%   \x1b[38;5;245mcrackle\x1b[0m %s   \x1b[38;5;245mvalve\x1b[0m %s",
-                      s.propeller ? "none" : (autoOn ? "auto-drive" : autoGear ? "automatic" : "manual"), traction ? "on" : "off", micName(studio.mic), studio.volume * 100, crackleOn ? "on" : "off", valveMode == 1 ? "open" : valveMode == 0 ? "shut" : "auto");
+        std::snprintf(line, sizeof line, "  \x1b[38;5;245mgearbox\x1b[0m %s   \x1b[38;5;245mtraction\x1b[0m %s   \x1b[38;5;245mmic\x1b[0m %s   \x1b[38;5;245mvolume\x1b[0m %.0f%%",
+                      s.propeller ? "none" : (autoOn ? "auto-drive" : autoGear ? "automatic" : "manual"), traction ? "on" : "off", micName(studio.mic), studio.volume * 100);
         put(line);
         std::string doing;
         if (t.launch) doing = "\x1b[1;38;5;214mlaunch control: let go of the brake\x1b[0m";
@@ -967,8 +947,13 @@ static int runInteractive(int startEngine = 0) {
         put(line);
         put("");
         put("  \x1b[1mW\x1b[0m/\u2191 gas  \x1b[1mS\x1b[0m/\u2193 brake  \x1b[1mV\x1b[0m clutch  \x1b[1mSpace\x1b[0m blip  \x1b[1m0-9\x1b[0m hold throttle  \x1b[1mX\x1b[0m/\x1b[1mZ\x1b[0m gear up/down");
-        put("  \x1b[1mG\x1b[0m automatic gearbox  \x1b[1mT\x1b[0m traction control  \x1b[1mE\x1b[0m ignition  \x1b[1mA\x1b[0m auto-drive  \x1b[1mF\x1b[0m race  \x1b[1mM\x1b[0m race mode  \x1b[1mK\x1b[0m crackle  \x1b[1mB\x1b[0m exhaust valve");
-        put("  \x1b[1m\u2190 \u2192\x1b[0m engine  \x1b[1m[\x1b[0m \x1b[1m]\x1b[0m page  \x1b[1mC\x1b[0m mic  \x1b[1mR\x1b[0m record  \x1b[1m+/-\x1b[0m volume  \x1b[1mQ\x1b[0m quit");
+        put("  \x1b[1mG\x1b[0m automatic gearbox  \x1b[1mT\x1b[0m traction control  \x1b[1mE\x1b[0m ignition  \x1b[1mA\x1b[0m auto-drive");
+        std::string keys = "  \x1b[1m\u2190 \u2192\x1b[0m engine  \x1b[1mK\x1b[0m cold start  \x1b[1mC\x1b[0m mic  \x1b[1mR\x1b[0m record  \x1b[1m+/-\x1b[0m volume  \x1b[1mQ\x1b[0m quit";
+        if (pageCount > 1) {
+            std::snprintf(line, sizeof line, "  \x1b[1m[ ]\x1b[0m page %d/%d", page + 1, pageCount);
+            keys += line;
+        }
+        put(keys);
         std::string warn = cpu > 0.9 ? "This computer cannot keep up; build with optimisation (-O2)" : "";
         o += "  \x1b[38;5;214m" + (T < noteUntil ? note : warn) + "\x1b[0m\x1b[K\x1b[J";
         screenWrite(o);
