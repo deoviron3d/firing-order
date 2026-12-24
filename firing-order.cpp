@@ -2120,6 +2120,78 @@ static std::vector<EngineSpec> makeEngines() {
         s.grip = 1.15; s.drive = Drive::All; s.limitStyle = Limit::Soft;
     });
 
+
+    add("GT-R VR38", "3.8 L twin-turbo V6, titanium exhaust, all-wheel launch", [](EngineSpec& s) {
+        s.cyl = layout(even(6), {0, 1}, {0.44, 0.48, 0.46, 0.50, 0.45, 0.49});
+        s.litres = 3.8; s.boreStroke = 1.08; s.compression = 9.0; s.idle = 750; s.redline = 7100; s.inertia = 0.19;
+        s.breath = 1.05; s.evo = 124; s.evc = 380; s.ivo = 342; s.ivc = 598; s.burnVar = 0.04; s.vvt = 20;
+        s.headerDia = 0.044;
+        s.exhaust = {{0.15, 0.052, 3200, 0.82}, {1.7, 0.076, 7500, 0.97}, {0.45, 0.145, 2700, 0.94}, {0.5, 0.076, 7500, 0.97}};
+        s.crossAfter = 1; s.crossMix = 0.35; s.steep = 1.05; s.crackle = 0.6;
+        s.blown = Blown::Turbo; s.boostBar = 1.0; s.spool = 0.85; s.bov = Valve::BlowOff; s.whistle = 1.1;
+        s.inLevel = 0.42; s.mass = 1765; s.vmax = 315; s.gears = 6; s.shiftTime = 0.10; s.pedalTime = 0.16;
+        s.grip = 1.20; s.drive = Drive::All; s.launchCtl = true; s.launchAt = 0.38; s.limitStyle = Limit::Fuel;
+    });
+
+    add("BMW M5 S85", "5.0 L V10, uneven split-pin firing, 8,250 rpm howl", [](EngineSpec& s) {
+        // Split crankpins put the exhaust pulses 54 or 126 degrees apart instead of evenly:
+        // that unevenness is the S85's dirty snarl next to a regular V10.
+        s.cyl = layout({0, 54, 144, 216, 342, 414, 468, 558, 630, 666}, {0, 1, 0, 1, 0, 1, 0, 1, 0, 1},
+                       {0.58, 0.62, 0.60, 0.64, 0.59, 0.63, 0.61, 0.65, 0.60, 0.62});
+        s.litres = 5.0; s.boreStroke = 1.22; s.compression = 12.0; s.idle = 950; s.redline = 8250; s.inertia = 0.20;
+        s.breath = 1.18; s.evo = 122; s.evc = 384; s.ivo = 338; s.ivc = 602; s.burnVar = 0.04; s.vvt = 24;
+        s.headerDia = 0.042;
+        s.exhaust = {{0.85, 0.058, 10500, 0.98}, {0.30, 0.110, 4800, 0.95}, {0.55, 0.058, 10500, 0.98}};
+        s.crossAfter = 0; s.crossMix = 0.3; s.steep = 1.2; s.crackle = 0.55;
+        s.inLevel = 0.55; s.mass = 1855; s.vmax = 305; s.gears = 7; s.shiftTime = 0.12; s.pedalTime = 0.16;
+        s.grip = 1.0; s.limitStyle = Limit::Fuel;
+    });
+
+    add("SLS AMG M159", "6.2 L NA V8, the last hand-built AMG hammer", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1, 1, 0, 1, 0, 0, 1}, {0.66, 0.80, 0.70, 0.88, 0.74, 0.68, 0.84, 0.78});
+        s.litres = 6.2; s.boreStroke = 1.08; s.compression = 11.3; s.idle = 700; s.redline = 7200; s.inertia = 0.30;
+        s.breath = 1.15; s.evo = 120; s.evc = 382; s.ivo = 340; s.ivc = 600; s.burnVar = 0.04;
+        s.headerDia = 0.050;
+        s.exhaust = {{1.35, 0.062, 9000, 0.97}, {0.35, 0.120, 3800, 0.95}, {0.5, 0.060, 9000, 0.97}};
+        s.crossAfter = 0; s.crossMix = 0.45; s.steep = 1.1; s.crackle = 0.55;
+        s.inLevel = 0.50; s.mass = 1620; s.vmax = 317; s.gears = 7; s.shiftTime = 0.09; s.pedalTime = 0.17;
+        s.grip = 1.05; s.launchCtl = true; s.launchAt = 0.40; s.limitStyle = Limit::Fuel;
+    });
+
+    add("426 Hemi V8", "7.0 L big-cam hemi, solid lifters, cross-ram lope", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1, 1, 0, 1, 0, 0, 1}, {0.72, 0.86, 0.78, 0.92, 0.82, 0.75, 0.89, 0.81});
+        s.litres = 7.0; s.boreStroke = 1.13; s.compression = 10.5; s.idle = 750; s.redline = 6000; s.inertia = 0.42;
+        s.breath = 1.05; s.evo = 112; s.evc = 396; s.ivo = 324; s.ivc = 612; s.burnVar = 0.10;
+        s.headerDia = 0.054;
+        s.exhaust = {{1.5, 0.064, 8500, 0.97}, {0.45, 0.145, 3000, 0.93}, {0.5, 0.060, 8500, 0.97}};
+        s.crossAfter = 0; s.crossMix = 0.35; s.steep = 1.0; s.crackle = 0.3;
+        s.inLevel = 0.45; s.mechLevel = 0.30; s.mass = 1740; s.vmax = 225; s.gears = 4; s.shiftTime = 0.35; s.pedalTime = 0.22;
+        s.grip = 0.85;
+    });
+
+    add("Panigale V4", "1.1 L counter-rotating V4, 14,000 rpm wail", [](EngineSpec& s) {
+        s.cyl = layout(even(4), {0, 1}, {0.40, 0.44, 0.42, 0.46});
+        s.litres = 1.1; s.boreStroke = 1.51; s.compression = 14.0; s.idle = 1500; s.redline = 14000; s.inertia = 0.026;
+        s.breath = 1.30; s.evo = 116; s.evc = 392; s.ivo = 330; s.ivc = 612; s.friction = 1.5;
+        s.headerDia = 0.038;
+        s.exhaust = {{0.45, 0.048, 14000, 0.99}, {0.20, 0.070, 7000, 0.96}, {0.06, 0.050, 14000, 0.99}};
+        s.steep = 1.3; s.crackle = 0.8; s.runnerLen = 0.12; s.plenum = 2.0; s.ductLen = 0.25;
+        s.inLevel = 0.55; s.mass = 198; s.vmax = 299; s.gears = 6; s.spread = 2.7; s.shiftTime = 0.055;
+        s.block = {{1500, 3100, 5600}};
+        s.grip = 1.10; s.squeal = 0.7; s.pedalTime = 0.13; s.limitStyle = Limit::Fuel;
+    });
+
+    add("McLaren F1 V12", "6.1 L, no catalysts, the 240 mph original", [](EngineSpec& s) {
+        s.cyl = layout(even(12), {0, 1}, {0.54, 0.56, 0.55, 0.57, 0.54, 0.56, 0.55, 0.57, 0.54, 0.56, 0.55, 0.57});
+        s.litres = 6.1; s.boreStroke = 0.99; s.compression = 11.0; s.idle = 1000; s.redline = 7500; s.inertia = 0.17;
+        s.breath = 1.18; s.evo = 124; s.evc = 382; s.ivo = 344; s.ivc = 600; s.burnVar = 0.04;
+        s.headerDia = 0.044;
+        s.exhaust = {{0.70, 0.062, 11000, 0.98}, {0.30, 0.120, 4500, 0.95}, {0.45, 0.058, 11000, 0.98}};
+        s.crossAfter = 0; s.crossMix = 0.25; s.steep = 1.15; s.crackle = 0.5;
+        s.inLevel = 0.50; s.mass = 1140; s.vmax = 386; s.gears = 6; s.shiftTime = 0.30; s.pedalTime = 0.17;
+        s.grip = 1.0; s.limitStyle = Limit::Fuel;
+    });
+
     return list;
 }
 
