@@ -2169,10 +2169,20 @@ static std::vector<EngineSpec> makeEngines() {
 enum class Mic { Outside = 0, EngineBay = 1, Cabin = 2 };
 [[maybe_unused]] static const char* micName(int m) { return m == 0 ? "Outside" : (m == 1 ? "Engine bay" : "Cabin"); }
 
+// On wasm (wasi-sdk, no threads) std::atomic<double> has no lock-free form and
+// the browser host is single-threaded, so plain values behind the same API.
+#if defined(__wasm__)
+struct AtomicInt { int v = 0; AtomicInt(int x = 0) : v(x) {} int load() const { return v; } void store(int x) { v = x; } operator int() const { return v; } AtomicInt& operator=(int x) { v = x; return *this; } };
+struct AtomicDouble { double v = 0; AtomicDouble(double x = 0) : v(x) {} double load() const { return v; } void store(double x) { v = x; } operator double() const { return v; } AtomicDouble& operator=(double x) { v = x; return *this; } };
+#else
+using AtomicInt = std::atomic<int>;
+using AtomicDouble = std::atomic<double>;
+#endif
+
 class Studio {
 public:
-    std::atomic<int> mic{0};
-    std::atomic<double> volume{0.8};
+    AtomicInt mic{0};
+    AtomicDouble volume{0.8};
 
     Studio() {
         const double len[4] = {0.0297, 0.0371, 0.0411, 0.0437};
