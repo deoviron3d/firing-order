@@ -567,18 +567,30 @@ static int runInteractive(int startEngine = 0) {
     // ---- race mode: a standing-start quarter mile against an AI car --------------------
     // The audio thread owns both engines and the race clock; the screen thread sends
     // commands (under mx) and reads the atomic race state for the dashboard.
+    struct RaceMode { const char* name; double dist, reactLo, reactHi, shiftFrac, aiThr; };
+    static const RaceMode RACE_MODES[] = {
+        {"Quarter-mile",          402, 0.18, 0.53, 0.970, 1.00},
+        {"Half-mile",             805, 0.18, 0.53, 0.970, 1.00},
+        {"Standing kilometre",   1000, 0.18, 0.53, 0.970, 1.00},
+        {"Quarter-mile \xc2\xb7 PRO",    402, 0.05, 0.18, 0.985, 1.00},
+        {"Quarter-mile \xc2\xb7 ROOKIE", 402, 0.45, 0.85, 0.900, 0.88},
+    };
+    int raceModeIdx = 0;                               // screen thread; M cycles it
     Studio aiStudio;
     std::unique_ptr<Engine> aiRunning;
     std::vector<float> aiBuf;
-    Delay aiDelayL, aiDelayR;
+    std::vector<float> aiRingL, aiRingR;              // rival Doppler delay line (continuous-rate read)
+    double aiWritePos = 0, aiReadPos = 0, aiRate = 1;
     OnePole aiAirL, aiAirR;
     std::atomic<int> racePhase{0};                       // 0 none, 1 staging, 2 running, 3 finished
     std::atomic<double> raceElapsed{0}, raceClock{0}, raceDistP{0}, raceDistA{0}, playerET{0}, aiET{0};
     std::atomic<bool> raceFalse{false};
-    int aiCmd = -1; bool cmdRaceStart = false, cmdRaceAbort = false;   // under mx
+    int aiCmd = -1, cmdRaceMode = 0; bool cmdRaceStart = false, cmdRaceAbort = false;   // under mx
     int aiIdx = -1;                                      // screen thread only (dashboard line)
     int aiSpecIdx = -1;                                  // audio thread's copy, set under mx
     double aiReact = 0.3; int lastLight = -1;            // audio thread only
+    double raceFinish = 402, aiShiftFrac = 0.97, aiThr = 1.0;
+    int aiModeIdx = 0;
     double beepT = 0, beepF = 0, beepPhase = 0;          // audio thread only
     Rng raceRng;                                         // audio thread only
     aiStudio.mic = 0; aiStudio.volume = 0.85;
@@ -594,15 +606,19 @@ static int runInteractive(int startEngine = 0) {
             if (cmdIgnition) { running->toggleIgnition(); cmdIgnition = false; }
             if (cmdAuto) { cmdAuto = false; driver.reset(); if (!autoOn) running->neutral(); }
             if (cmdRaceStart && !next) {
-                cmdRaceStart = false; aiSpecIdx = aiCmd;
+                cmdRaceStart = false; aiSpecIdx = aiCmd; aiModeIdx = cmdRaceMode;
                 running = std::make_unique<Engine>(specs[current]); running->start();
                 if (specs[current].gears > 1 && running->telemetry().gear == 0) running->userShift(+1);
                 aiRunning = std::make_unique<Engine>(specs[aiSpecIdx]); aiRunning->start();
                 if (specs[aiSpecIdx].gears > 1 && aiRunning->telemetry().gear == 0) aiRunning->userShift(+1);
                 aiRunning->setAutomatic(false); aiRunning->setTraction(true);
-                aiDelayL.init(30000); aiDelayR.init(30000);
+                aiRingL.assign(65536, 0.0f); aiRingR.assign(65536, 0.0f);
+                aiWritePos = 40000; aiReadPos = 40000 - 560; aiRate = 1;
                 raceDistP = 0; raceDistA = 0; raceClock = 0; raceElapsed = 0; playerET = 0; aiET = 0; raceFalse = false;
-                aiReact = 0.18 + 0.35 * raceRng.uni(); lastLight = -1; beepT = 0;
+                { const RaceMode& rm = RACE_MODES[aiModeIdx];
+                  raceFinish = rm.dist; aiShiftFrac = rm.shiftFrac; aiThr = rm.aiThr;
+                  aiReact = rm.reactLo + (rm.reactHi - rm.reactLo) * raceRng.uni(); }
+                lastLight = -1; beepT = 0;
                 racePhase = 1; level = 1;
             }
             if (cmdRaceAbort && !next) {
@@ -627,19 +643,19 @@ static int runInteractive(int startEngine = 0) {
             } else if (racePhase == 2) {
                 raceClock.store(raceClock.load() + rdt);
                 if (raceClock.load() >= aiReact) {
-                    aiRunning->setBrake(0); aiRunning->setThrottle(1);
+                    aiRunning->setBrake(0); aiRunning->setThrottle(aiThr);
                     const EngineSpec& as = specs[aiSpecIdx];
-                    if (!ta.shifting && ta.gear > 0 && ta.gear < as.gears && ta.rpm > as.redline * 0.97) aiRunning->shift(+1);
+                    if (!ta.shifting && ta.gear > 0 && ta.gear < as.gears && ta.rpm > as.redline * aiShiftFrac) aiRunning->shift(+1);
                 }
                 raceDistP.store(raceDistP.load() + tp.kmh / 3.6 * rdt);
                 raceDistA.store(raceDistA.load() + ta.kmh / 3.6 * rdt);
-                if (playerET == 0 && raceDistP.load() >= 402) playerET = raceClock.load();
-                if (aiET == 0 && raceDistA.load() >= 402) aiET = raceClock.load();
+                if (playerET == 0 && raceDistP.load() >= raceFinish) playerET = raceClock.load();
+                if (aiET == 0 && raceDistA.load() >= raceFinish) aiET = raceClock.load();
                 if ((playerET.load() > 0 && aiET.load() > 0) || raceClock.load() > 90) { racePhase = 3; aiRunning->setThrottle(0.25); }
             } else if (racePhase == 3 && !raceFalse) {
                 aiRunning->setThrottle(playerET.load() > 0 ? 0.2 : 0.5);    // coast home once both are done
                 raceDistA.store(raceDistA.load() + ta.kmh / 3.6 * rdt);
-                if (aiET == 0 && raceDistA.load() >= 402) aiET = raceClock.load();
+                if (aiET == 0 && raceDistA.load() >= raceFinish) aiET = raceClock.load();
             }
         }
 
@@ -658,16 +674,28 @@ static int runInteractive(int startEngine = 0) {
             if (static_cast<int>(aiBuf.size()) < frames * 2) aiBuf.resize(frames * 2);
             aiStudio.render(*aiRunning, aiBuf.data(), frames);
             const double gap = raceDistA.load() - raceDistP.load(), dist = std::sqrt(gap * gap + 16.0);
-            const double delay = std::min(dist / 343.0 * RATE, 28000.0);
-            double g = std::min(0.9, 6.0 / dist);
-            if (dist > 150) g *= clampd((190.0 - dist) / 40.0, 0, 1);
-            const double fc = clampd(9000.0 * std::pow(6.0 / dist, 0.7), 300, 9000);
+            double g = std::min(1.0, 7.0 / dist);
+            if (dist > 200) g *= clampd((260.0 - dist) / 60.0, 0, 1);
+            const double fc = clampd(9000.0 * std::pow(6.0 / dist, 0.7), 300, 9000) * (gap < 0 ? 0.7 : 1.0);   // behind you: exhaust points away, duller
             aiAirL.set(fc, RATE); aiAirR.set(fc, RATE);
             const double gl = gap >= 0 ? g : g * 0.62, gr = gap >= 0 ? g * 0.62 : g;   // ahead of you: louder on the left
+            {   // Doppler: continuous-rate delay, so the rival's pitch bends as the gap opens and closes
+                const Telemetry tp2 = running->telemetry(), ta2 = aiRunning->telemetry();
+                const double relV = (ta2.kmh - tp2.kmh) / 3.6 * (gap / dist);
+                aiRate += (clampd(1.0 - relV / 343.0, 0.8, 1.3) - aiRate) * 0.1;
+            }
             for (int n = 0; n < frames; ++n) {
-                aiDelayL.write(aiBuf[2 * n]); aiDelayR.write(aiBuf[2 * n + 1]);
-                out[2 * n]     = static_cast<float>(softClip(out[2 * n] + aiAirL.lp(aiDelayL.read(delay)) * gl));
-                out[2 * n + 1] = static_cast<float>(softClip(out[2 * n + 1] + aiAirR.lp(aiDelayR.read(delay)) * gr));
+                aiRingL[static_cast<size_t>(aiWritePos) & 65535] = aiBuf[2 * n];
+                aiRingR[static_cast<size_t>(aiWritePos) & 65535] = aiBuf[2 * n + 1];
+                ++aiWritePos;
+                if (aiWritePos - aiReadPos < 64) aiReadPos = aiWritePos - 64;   // never lap the write head
+                const long long i0 = static_cast<long long>(std::floor(aiReadPos));
+                const double fr = aiReadPos - i0;
+                const double sL = aiRingL[i0 & 65535] * (1 - fr) + aiRingL[(i0 + 1) & 65535] * fr;
+                const double sR = aiRingR[i0 & 65535] * (1 - fr) + aiRingR[(i0 + 1) & 65535] * fr;
+                aiReadPos += aiRate;
+                out[2 * n]     = static_cast<float>(softClip(out[2 * n] + aiAirL.lp(sL) * gl));
+                out[2 * n + 1] = static_cast<float>(softClip(out[2 * n + 1] + aiAirR.lp(sR) * gr));
             }
         }
         if (beepT > 0) {
@@ -727,7 +755,7 @@ static int runInteractive(int startEngine = 0) {
                 else {
                     static bool seeded = false;
                     if (!seeded) { seeded = true; std::srand(static_cast<unsigned>(std::chrono::steady_clock::now().time_since_epoch().count())); }
-                    auto powerProxy = [](const EngineSpec& e) { return e.litres * e.redline * (e.blown != Blown::None ? 1.7 : 1.0); };
+                    auto powerProxy = [](const EngineSpec& e) { return e.litres * e.redline * (e.blown != Blown::None ? 1.7 : 1.0) * (e.diesel ? 0.55 : 1.0); };   // diesels: big litres, short revs
                     const double mine = powerProxy(specs[current]);
                     int idx = current;
                     for (int t = 0; t < 400; ++t) {
@@ -738,8 +766,15 @@ static int runInteractive(int startEngine = 0) {
                     if (idx == current)
                         while (idx == current || specs[idx].propeller || specs[idx].flap) idx = std::rand() % static_cast<int>(specs.size());
                     aiIdx = idx; autoOn = false; latched = 0;
-                    { std::lock_guard<std::mutex> l(mx); aiCmd = idx; cmdRaceStart = true; }
+                    { std::lock_guard<std::mutex> l(mx); aiCmd = idx; cmdRaceMode = raceModeIdx; cmdRaceStart = true; }
                     say("Race: floor the gas to build boost \xe2\x80\x94 the transbrake launches you at GO");
+                }
+            }
+            else if (k == 'm') {
+                if (racePhase.load() == 0 || racePhase.load() == 3) {
+                    raceModeIdx = (raceModeIdx + 1) % 5;
+                    char mb[96]; std::snprintf(mb, sizeof mb, "Race mode: %s (%.0f m)", RACE_MODES[raceModeIdx].name, RACE_MODES[raceModeIdx].dist);
+                    say(mb);
                 }
             }
             else if (k == 27) { if (racePhase.load() > 0) { std::lock_guard<std::mutex> l(mx); cmdRaceAbort = true; say("Race abandoned"); } }
@@ -847,7 +882,7 @@ static int runInteractive(int startEngine = 0) {
             } else if (rp == 2) {
                 char rb[128];
                 const double gap = raceDistA.load() - raceDistP.load();
-                std::snprintf(rb, sizeof rb, "RACE vs %s \xc2\xb7 %+0.0f m \xc2\xb7 %.2f s", specs[aiIdx].name.c_str(), gap, raceClock.load());
+                std::snprintf(rb, sizeof rb, "RACE \xc2\xb7 %s vs %s \xc2\xb7 %+0.0f m \xc2\xb7 %.2f s", RACE_MODES[raceModeIdx].name, specs[aiIdx].name.c_str(), gap, raceClock.load());
                 doing = std::string(gap > 0 ? "\x1b[1;38;5;196m" : "\x1b[1;38;5;78m") + rb + "\x1b[0m";
             } else if (rp == 3) {
                 if (raceFalse.load()) doing = "\x1b[1;38;5;196mFALSE START\x1b[0m  F to race again";
@@ -855,7 +890,7 @@ static int runInteractive(int startEngine = 0) {
                     char rb[160];
                     const double pe = playerET.load(), ae = aiET.load();
                     const bool won = pe > 0 && (ae == 0 || pe < ae);
-                    std::snprintf(rb, sizeof rb, "%s \xe2\x80\x94 you %.2f s \xc2\xb7 rival %.2f s \xc2\xb7 F again", won ? "YOU WIN" : "RIVAL WINS", pe, ae);
+                    std::snprintf(rb, sizeof rb, "%s (%s) \xe2\x80\x94 you %.2f s \xc2\xb7 rival %.2f s \xc2\xb7 F again", won ? "YOU WIN" : "RIVAL WINS", RACE_MODES[raceModeIdx].name, pe, ae);
                     doing = std::string(won ? "\x1b[1;38;5;78m" : "\x1b[1;38;5;196m") + rb + "\x1b[0m";
                 }
             }
@@ -865,7 +900,7 @@ static int runInteractive(int startEngine = 0) {
         put(line);
         put("");
         put("  \x1b[1mW\x1b[0m/\u2191 gas  \x1b[1mS\x1b[0m/\u2193 brake  \x1b[1mV\x1b[0m clutch  \x1b[1mSpace\x1b[0m blip  \x1b[1m0-9\x1b[0m hold throttle  \x1b[1mX\x1b[0m/\x1b[1mZ\x1b[0m gear up/down");
-        put("  \x1b[1mG\x1b[0m automatic gearbox  \x1b[1mT\x1b[0m traction control  \x1b[1mE\x1b[0m ignition  \x1b[1mA\x1b[0m auto-drive  \x1b[1mF\x1b[0m race");
+        put("  \x1b[1mG\x1b[0m automatic gearbox  \x1b[1mT\x1b[0m traction control  \x1b[1mE\x1b[0m ignition  \x1b[1mA\x1b[0m auto-drive  \x1b[1mF\x1b[0m race  \x1b[1mM\x1b[0m race mode");
         put("  \x1b[1m\u2190 \u2192\x1b[0m engine  \x1b[1m[\x1b[0m \x1b[1m]\x1b[0m page  \x1b[1mC\x1b[0m mic  \x1b[1mR\x1b[0m record  \x1b[1m+/-\x1b[0m volume  \x1b[1mQ\x1b[0m quit");
         std::string warn = cpu > 0.9 ? "This computer cannot keep up; build with optimisation (-O2)" : "";
         o += "  \x1b[38;5;214m" + (T < noteUntil ? note : warn) + "\x1b[0m\x1b[K\x1b[J";

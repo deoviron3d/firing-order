@@ -20,9 +20,6 @@ jobs:
         include:
           # The oldest Ubuntu GitHub offers, so the download runs on older systems too.
           - { name: linux,   os: ubuntu-22.04,   file: build/firing-order }
-          # One file for Apple Silicon and Intel, macOS 11 and later.
-          - { name: macos,   os: macos-latest,   file: build/firing-order, args: '-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0' }
-          - { name: windows, os: windows-latest, file: build/Release/firing-order.exe }
     steps:
       - uses: actions/checkout@v7
       - name: Build
@@ -38,9 +35,6 @@ jobs:
           mkdir dist
           cp "${{ matrix.file }}" LICENSE README.md dist/
           tar -czf "firing-order-${{ matrix.name }}.tar.gz" -C dist .
-          if [ "${{ matrix.name }}" = windows ]; then
-            7z a firing-order-windows.zip ./dist/* && rm firing-order-windows.tar.gz
-          fi
       - uses: actions/upload-artifact@v7
         with:
           name: firing-order-${{ matrix.name }}

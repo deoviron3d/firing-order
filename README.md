@@ -78,11 +78,12 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 | `Space` | Blip the throttle | `A` | Let it drive itself |
 | `0`-`9` | Hold a throttle position | `R` | Record to a WAV file |
 | `E` | Ignition | `+` `-` / `Q` | Volume / quit |
-| `F` | Race a rival car | `Esc` | Abandon the race |
+| `F` | Race a rival car | `M` | Race mode |
+| `Esc` | Abandon the race |  |  |
 
 **Launch control:** in first gear, hold the brake and the gas together, then let go of the brake. Most of the cars and bikes have it.
 
-**Racing:** press `F` and a rival car rolls up beside you, roughly matched to your car's power. Three beeps, then green: a transbrake holds you while you build the revs, and GO launches you down a quarter mile. The gap readout shows metres and elapsed time; listen, too — the rival is placed by distance, so you can hear it pulling away or coming back. `Esc` abandons the race, `F` runs it again.
+**Racing:** press `M` to choose the race — quarter-mile, half-mile, or standing kilometre, against a normal rival, a razor-sharp PRO, or a ROOKIE — then `F` to stage. A rival car, roughly matched to your car's power, rolls up beside you. Three beeps, then green: a transbrake holds you while you build the revs, and GO launches you. The gap readout shows metres and elapsed time; listen, too — the rival is placed by distance **and Doppler**, so its pitch bends as the gap opens and closes: you can hear it pulling away or coming back. `Esc` abandons the race, `F` runs it again.
 
 **The g-meter** fills to the right when the car speeds up and to the left when it brakes.
 
