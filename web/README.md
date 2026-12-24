@@ -26,7 +26,7 @@ so you row the gears yourself (toggle AUTO any time, or press `G`).
 
 | File | What |
 |---|---|
-| `../engine-core.hpp` | Sections 1–7 of the original single file: simulation, 82 engine descriptions, microphone/Mastering mixing, auto-driver. Pure C++17, no OS calls. |
+| `../engine-core.hpp` | Sections 1–7 of the original single file: simulation, 92 engine descriptions, microphone/Mastering mixing, auto-driver. Pure C++17, no OS calls. |
 | `main.cpp` | A small C ABI (`fo_render`, `fo_pedals`, …) over the core. Also compiles natively for testing. |
 | `index.html` / `app.js` | Touch dashboard: pedals, gear buttons, RPM/speed/gear readouts. Renders on an AudioWorklet (`worklet.js`, its own WASM instance on the audio thread) with a `ScriptProcessorNode` fallback for engines without one; 48 kHz → device-rate resample either way. An optional recording pack can be dropped into `samples/` (see `samples/README.md`). |
 | `vendor/wasi-shim/` | [@bjorn3/browser_wasi_shim](https://github.com/bjorn3/browser_wasi_shim) (MIT/Apache-2.0, see the licence files there), the WASI preview1 host the reactor module needs. |

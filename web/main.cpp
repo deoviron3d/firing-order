@@ -7,7 +7,7 @@
 //  terminal program can render samples for a web page. The JavaScript host
 //  (app.js) owns the audio device and calls fo_render() for each block.
 //
-//    int         fo_count()                  number of engines (82)
+//    int         fo_count()                  number of engines (92)
 //    const char* fo_name(int i)              engine i's name (0-based)
 //    float       fo_redline()                selected engine's redline
 //    int         fo_gearbox()                0 manual, 1 auto, 2 DCT, 3 sequential (-1 propeller)

@@ -2526,6 +2526,141 @@ static std::vector<EngineSpec> makeEngines() {
     });
 
 
+    add("Honda B16B Type R", "1.6 L DOHC VTEC, Integra Type R, 8700 rpm", [](EngineSpec& s) {
+        s.cyl = layout(even(4), {0}, {0.50, 0.56, 0.53, 0.59});
+        s.litres = 1.6; s.boreStroke = 1.08; s.compression = 11.0; s.idle = 900; s.redline = 8700; s.inertia = 0.095;
+        s.breath = 1.18; s.evo = 122; s.evc = 382; s.ivo = 340; s.ivc = 598; s.burnVar = 0.035; s.vtecAt = 5800;
+        s.headerDia = 0.040; s.runnerLen = 0.38; s.plenum = 2.6;
+        s.exhaust = {{1.15, 0.050, 9000, 0.98}, {0.30, 0.110, 4200, 0.94}, {0.40, 0.050, 9000, 0.98}};
+        s.steep = 1.15; s.crackle = 0.3; s.inLevel = 0.50;
+        s.mass = 1070; s.vmax = 232; s.gears = 5; s.spread = 4.6; s.shiftTime = 0.22;
+        s.grip = 0.95; s.drive = Drive::Front; s.pedalTime = 0.14; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
+        s.airHz = 4600; s.exNoise = 0.8; s.ductLen = 0.50; s.mechLevel = 0.13;
+    });
+
+    add("Honda K24 Tuned", "2.4 L frank, cams and ITBs, the street K-swap", [](EngineSpec& s) {
+        s.cyl = layout(even(4), {0}, {0.58, 0.64, 0.61, 0.67});
+        s.litres = 2.4; s.boreStroke = 1.12; s.compression = 12.3; s.idle = 850; s.redline = 8300; s.inertia = 0.13;
+        s.breath = 1.22; s.evo = 118; s.evc = 388; s.ivo = 334; s.ivc = 604; s.burnVar = 0.045; s.vtecAt = 5500;
+        s.headerDia = 0.044; s.runnerLen = 0.17; s.plenum = 2.0;
+        s.exhaust = {{0.85, 0.055, 9000, 0.98}, {0.25, 0.120, 3800, 0.93}, {0.35, 0.055, 9000, 0.98}};
+        s.steep = 1.25; s.crackle = 0.5; s.inLevel = 0.62;
+        s.mass = 1240; s.vmax = 248; s.gears = 6; s.spread = 4.5; s.shiftTime = 0.20;
+        s.grip = 1.02; s.drive = Drive::Front; s.pedalTime = 0.13; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
+        s.airHz = 5200; s.exNoise = 1.05; s.ductLen = 0.27; s.mechLevel = 0.16;
+    });
+
+    add("Honda J35 V6", "3.5 L single-cam V6, the Accord hammer", [](EngineSpec& s) {
+        s.cyl = layout(even(6), {0, 1}, {0.56, 0.62, 0.58, 0.65, 0.60, 0.66});
+        s.litres = 3.5; s.boreStroke = 1.02; s.compression = 10.5; s.idle = 750; s.redline = 6900; s.inertia = 0.17;
+        s.breath = 1.08; s.evo = 122; s.evc = 382; s.ivo = 340; s.ivc = 600; s.burnVar = 0.04; s.vtecAt = 5000;
+        s.headerDia = 0.044;
+        s.exhaust = {{0.80, 0.060, 9000, 0.97}, {0.35, 0.130, 3800, 0.94}, {0.45, 0.056, 9000, 0.97}};
+        s.crossAfter = 1; s.crossMix = 0.35; s.steep = 1.0; s.crackle = 0.3;
+        s.inLevel = 0.55; s.mass = 1520; s.vmax = 252; s.gears = 5; s.shiftTime = 0.26;
+        s.grip = 0.95; s.drive = Drive::Front; s.pedalTime = 0.18; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Auto;
+        s.airHz = 5400; s.exNoise = 1.0; s.ductLen = 0.38; s.mechLevel = 0.20;
+    });
+
+    add("Honda H22A Prelude", "2.2 L DOHC VTEC, third cam lobe at 4800", [](EngineSpec& s) {
+        s.cyl = layout(even(4), {0}, {0.54, 0.60, 0.57, 0.63});
+        s.litres = 2.2; s.boreStroke = 1.14; s.compression = 10.6; s.idle = 800; s.redline = 7600; s.inertia = 0.12;
+        s.breath = 1.12; s.evo = 124; s.evc = 382; s.ivo = 342; s.ivc = 600; s.burnVar = 0.04; s.vtecAt = 4800;
+        s.headerDia = 0.042; s.runnerLen = 0.44; s.plenum = 3.4;
+        s.exhaust = {{1.00, 0.052, 9000, 0.98}, {0.30, 0.115, 4000, 0.94}, {0.40, 0.052, 9000, 0.98}};
+        s.steep = 1.1; s.crackle = 0.35; s.inLevel = 0.52;
+        s.mass = 1340; s.vmax = 240; s.gears = 5; s.spread = 4.4; s.shiftTime = 0.24;
+        s.grip = 0.95; s.drive = Drive::Front; s.pedalTime = 0.15; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
+        s.airHz = 4800; s.exNoise = 0.85; s.ductLen = 0.40; s.mechLevel = 0.15;
+    });
+
+    add("Honda F22C Turbo", "2.2 L S2000, homebuilt turbo at 8100", [](EngineSpec& s) {
+        s.cyl = layout(even(4), {0}, {0.58, 0.64, 0.61, 0.67});
+        s.litres = 2.2; s.boreStroke = 0.95; s.compression = 9.0; s.idle = 850; s.redline = 8100; s.inertia = 0.115;
+        s.breath = 1.15; s.evo = 122; s.evc = 384; s.ivo = 340; s.ivc = 600; s.burnVar = 0.04; s.vtecAt = 6000;
+        s.headerDia = 0.044;
+        s.exhaust = {{0.15, 0.050, 3000, 0.80}, {1.45, 0.070, 7200, 0.97}, {0.40, 0.140, 2700, 0.93}, {0.45, 0.070, 7200, 0.97}};
+        s.steep = 1.2; s.crackle = 0.65;
+        s.blown = Blown::Turbo; s.boostBar = 1.0; s.spool = 0.8; s.whistle = 1.15; s.bov = Valve::BlowOff;
+        s.inLevel = 0.58; s.mass = 1320; s.vmax = 262; s.gears = 6; s.spread = 4.3; s.shiftTime = 0.22;
+        s.grip = 1.05; s.pedalTime = 0.14; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
+        s.airHz = 6000; s.exNoise = 1.15; s.ductLen = 0.34; s.mechLevel = 0.16;
+    });
+
+    add("Cammed Big-Block V8", "7.4 L 454, big cam lope, side-exit bark", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1, 1, 0, 1, 0, 0, 1}, {0.70, 0.86, 0.64, 0.92, 0.78, 0.68, 0.95, 0.74});
+        s.litres = 7.4; s.boreStroke = 1.08; s.compression = 10.8; s.idle = 650; s.redline = 6300; s.inertia = 0.46;
+        s.breath = 1.18; s.evo = 112; s.evc = 392; s.ivo = 330; s.ivc = 606; s.burnVar = 0.06;
+        s.headerDia = 0.050; s.runnerLen = 0.28;
+        s.exhaust = {{0.95, 0.068, 9000, 0.98}, {0.45, 0.150, 3400, 0.94}, {0.50, 0.064, 9000, 0.98}};
+        s.crossAfter = 0; s.crossMix = 0.5; s.steep = 1.3; s.crackle = 0.5;
+        s.inLevel = 0.52; s.mass = 1780; s.vmax = 272; s.gears = 4; s.spread = 3.4; s.shiftTime = 0.30;
+        s.grip = 0.95; s.pedalTime = 0.18;
+        s.gearbox = Gearbox::Manual;
+        s.airHz = 5600; s.exNoise = 1.35; s.ductLen = 0.40; s.mechLevel = 0.22;
+    });
+
+    add("Procharged Coyote", "5.0 L Coyote, centrifugal blower, 7600 rpm", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1, 1, 0, 1, 0, 0, 1}, {0.63, 0.77, 0.66, 0.84, 0.72, 0.60, 0.89, 0.70});
+        s.litres = 5.0; s.boreStroke = 0.93; s.compression = 10.5; s.idle = 750; s.redline = 7600; s.inertia = 0.30;
+        s.breath = 1.15; s.evo = 120; s.evc = 386; s.ivo = 338; s.ivc = 602; s.burnVar = 0.04;
+        s.headerDia = 0.048; s.runnerLen = 0.24; s.plenum = 3.2;
+        s.exhaust = {{0.85, 0.060, 9000, 0.98}, {0.30, 0.130, 3600, 0.94}, {0.45, 0.058, 9000, 0.98}};
+        s.crossAfter = 0; s.crossMix = 0.45; s.steep = 1.25; s.crackle = 0.55;
+        s.blown = Blown::Centrifugal; s.boostBar = 0.75; s.spool = 0.7; s.whistle = 1.25;
+        s.inLevel = 0.60; s.mass = 1660; s.vmax = 290; s.gears = 6; s.spread = 4.6; s.shiftTime = 0.20;
+        s.grip = 1.02; s.pedalTime = 0.15; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
+        s.airHz = 6200; s.exNoise = 1.2; s.ductLen = 0.36; s.mechLevel = 0.20;
+    });
+
+    add("Turbo LS 5.3 Street", "5.3 L junkyard LS, single turbo, no BOV", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1, 1, 0, 1, 0, 0, 1}, {0.66, 0.80, 0.70, 0.88, 0.76, 0.65, 0.92, 0.74});
+        s.litres = 5.3; s.boreStroke = 1.0; s.compression = 9.3; s.idle = 700; s.redline = 6900; s.inertia = 0.34;
+        s.breath = 1.12; s.evo = 118; s.evc = 388; s.ivo = 336; s.ivc = 600; s.burnVar = 0.05;
+        s.headerDia = 0.050;
+        s.exhaust = {{0.16, 0.060, 2800, 0.80}, {1.50, 0.085, 7000, 0.97}, {0.45, 0.160, 2600, 0.94}, {0.50, 0.080, 7000, 0.97}};
+        s.crossAfter = 0; s.crossMix = 0.4; s.steep = 1.3; s.crackle = 0.7;
+        s.blown = Blown::Turbo; s.boostBar = 1.1; s.spool = 0.95; s.whistle = 1.1; s.bov = Valve::Flutter;
+        s.inLevel = 0.55; s.mass = 1720; s.vmax = 278; s.gears = 6; s.spread = 4.8; s.shiftTime = 0.26;
+        s.grip = 1.0; s.pedalTime = 0.17; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
+        s.airHz = 5800; s.exNoise = 1.45; s.ductLen = 0.42; s.mechLevel = 0.21;
+    });
+
+    add("Hellcat Redeye Tuned", "6.2 L pulley and E85 tune, 700 hp of pops", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1, 1, 0, 1, 0, 0, 1}, {0.72, 0.85, 0.75, 0.90, 0.80, 0.70, 0.94, 0.78});
+        s.litres = 6.2; s.boreStroke = 1.09; s.compression = 9.6; s.idle = 680; s.redline = 7000; s.inertia = 0.40;
+        s.breath = 1.18; s.evo = 114; s.evc = 390; s.ivo = 332; s.ivc = 602; s.burnVar = 0.045;
+        s.headerDia = 0.054; s.runnerLen = 0.20; s.plenum = 3.8;
+        s.exhaust = {{0.80, 0.075, 9500, 0.98}, {0.40, 0.155, 3000, 0.94}, {0.50, 0.070, 9500, 0.98}};
+        s.crossAfter = 0; s.crossMix = 0.5; s.steep = 1.4; s.crackle = 0.85;
+        s.blown = Blown::Roots; s.boostBar = 1.55; s.whistle = 1.35;
+        s.inLevel = 0.66; s.mass = 2010; s.vmax = 330; s.gears = 8; s.spread = 5.4; s.shiftTime = 0.14;
+        s.grip = 1.08; s.pedalTime = 0.16; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Auto;
+        s.airHz = 6600; s.exNoise = 1.6; s.ductLen = 0.34; s.mechLevel = 0.24;
+    });
+
+    add("Supercharged 440", "7.2 L big-block Magnum, roots-blown street torque", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1, 1, 0, 1, 0, 0, 1}, {0.72, 0.88, 0.66, 0.95, 0.80, 0.70, 0.98, 0.76});
+        s.litres = 7.2; s.boreStroke = 1.12; s.compression = 9.0; s.idle = 650; s.redline = 6100; s.inertia = 0.48;
+        s.breath = 1.12; s.evo = 112; s.evc = 394; s.ivo = 330; s.ivc = 606; s.burnVar = 0.055;
+        s.headerDia = 0.052;
+        s.exhaust = {{0.90, 0.072, 9000, 0.98}, {0.45, 0.155, 3300, 0.94}, {0.50, 0.066, 9000, 0.98}};
+        s.crossAfter = 0; s.crossMix = 0.45; s.steep = 1.35; s.crackle = 0.45;
+        s.blown = Blown::Roots; s.boostBar = 0.85; s.whistle = 1.15;
+        s.inLevel = 0.55; s.mass = 1820; s.vmax = 265; s.gears = 4; s.spread = 3.3; s.shiftTime = 0.30;
+        s.grip = 0.95; s.pedalTime = 0.18;
+        s.gearbox = Gearbox::Manual;
+        s.airHz = 5400; s.exNoise = 1.4; s.ductLen = 0.40; s.mechLevel = 0.23;
+    });
+
     return list;
 }
 
