@@ -1257,8 +1257,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.litres = 6.6; s.boreStroke = 1.15; s.compression = 8.8; s.idle = 950; s.redline = 7200; s.inertia = 0.42;
         s.evo = 108; s.evc = 392; s.ivo = 328; s.ivc = 604; s.burnVar = 0.09;
         s.headerDia = 0.052;
-        s.exhaust = {{0.45, 0.089, 12000, 0.99}, {0.35, 0.089, 12000, 0.99}};
-        s.steep = 1.25; s.exNoise = 1.3; s.crackle = 0.55;
+        s.exhaust = {{0.90, 0.092, 9500, 0.99}, {0.50, 0.092, 9500, 0.99}};
+        s.steep = 1.18; s.exNoise = 1.2; s.crackle = 0.55;
         s.blown = Blown::Roots; s.boostBar = 0.8; s.inLevel = 0.5; s.whistle = 1.3;
         s.mass = 1450; s.vmax = 300; s.gears = 4; s.spread = 2.9; s.shiftTime = 0.16;
         s.grip = 1.30;                             // drag slicks

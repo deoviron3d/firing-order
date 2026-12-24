@@ -1,0 +1,31 @@
+#!/bin/sh
+# Build web/firing-order-core.wasm from the engine core (engine-core.hpp +
+# web/main.cpp) using wasi-sdk's clang++. wasi-sdk:
+#   https://github.com/WebAssembly/wasi-sdk/releases
+# Point WASI_SDK_PREFIX at its install folder if clang++ is not already the
+# wasm one, e.g.  WASI_SDK_PREFIX=/opt/wasi-sdk ./web/build-wasm.sh
+set -e
+cd "$(dirname "$0")/.."
+
+if [ -n "$WASI_SDK_PREFIX" ] && [ -x "$WASI_SDK_PREFIX/bin/clang++" ]; then
+  CXX="$WASI_SDK_PREFIX/bin/clang++"
+elif command -v clang++ >/dev/null 2>&1; then
+  CXX="$(command -v clang++)"
+else
+  echo "No clang++ found. Install wasi-sdk from" >&2
+  echo "  https://github.com/WebAssembly/wasi-sdk/releases" >&2
+  echo "then run: WASI_SDK_PREFIX=/path/to/wasi-sdk ./web/build-wasm.sh" >&2
+  exit 1
+fi
+
+EXPORTS="fo_count fo_name fo_redline fo_select fo_pedals fo_shift fo_ignite
+fo_set_auto fo_set_traction fo_set_volume fo_render fo_rpm fo_kmh fo_gear malloc free"
+EXP=""
+for s in $EXPORTS; do EXP="$EXP -Wl,--export=$s"; done
+
+echo "Building web/firing-order-core.wasm with $CXX ..."
+"$CXX" --target=wasm32-wasi -mexec-model=reactor -O2 -std=c++17 -Wall -Wextra \
+  $EXP -Wl,--export-memory \
+  web/main.cpp -o web/firing-order-core.wasm
+echo "Built web/firing-order-core.wasm — serve this folder and open index.html:"
+echo "  python3 -m http.server --directory web 8000"

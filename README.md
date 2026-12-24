@@ -61,6 +61,8 @@ cl /O2 /std:c++17 /EHsc /utf-8 firing-order.cpp
 
 CMake puts the program in `build/`, or in `build\Release\` with Visual Studio. The direct commands put it in the current folder.
 
+The direct commands need `engine-core.hpp` in the same folder as `firing-order.cpp`: the header holds the simulation (sections 1–7), the `.cpp` is the terminal and audio front-end.
+
 Keep optimisation on. An unoptimised build may be too slow for live sound.
 
 ## Drive
@@ -99,9 +101,13 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 ./firing-order --test                       # check every engine on this computer
 ```
 
+## In a browser (experimental)
+
+The simulation core also compiles to WebAssembly. The `web/` folder has a page with big touch pedals for phones: build the `.wasm` with `./web/build-wasm.sh` (needs wasi-sdk), serve the `web/` folder, and open it in your phone's browser. See [web/README.md](web/README.md).
+
 ## Add your own engine
 
-Copy an entry in `makeEngines()` in `firing-order.cpp` and change the numbers: firing order, displacement, pipe lengths, redline and so on. Loudness sets itself.
+Copy an entry in `makeEngines()` in `engine-core.hpp` and change the numbers: firing order, displacement, pipe lengths, redline and so on. Loudness sets itself.
 
 Want it in the project? See [CONTRIBUTING.md](CONTRIBUTING.md). What's planned next is in the [roadmap](ROADMAP.md).
 
