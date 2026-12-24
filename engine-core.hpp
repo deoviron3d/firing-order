@@ -380,8 +380,9 @@ private:
     struct Bank {
         std::vector<Pipe> pipes;
         std::vector<int>  heads;
-        OnePole tip, n1, n2, air;
+        OnePole tip, air, nL1, nL2, nR1, nR2, aL, aR;
         double fuel = 0, popEnv = 0, popTail = 0, popAmp = 0, popRise = 0, popTau = 0.002, panL = 0.7, panR = 0.7;
+        double burEnv = 0, burAmp = 0, burTau = 0.006;
         double pj = 0, fIn = 0;
     };
 
@@ -486,7 +487,7 @@ private:
             }
             const double rTip = spec.exhaust.back().dia / 2;
             bk.tip.set(clampd(0.18 * cEx / rTip, 800, 9000));
-            bk.n1.set(9000); bk.n2.set(260); bk.air.set(spec.airHz);   // turbulence hiss spans the jet-noise band, not just the midrange
+            bk.nL1.set(9000); bk.nL2.set(260); bk.nR1.set(9000); bk.nR2.set(260); bk.aL.set(spec.airHz); bk.aR.set(spec.airHz); bk.air.set(spec.airHz);   // turbulence hiss spans the jet-noise band, not just the midrange
             const double pan = nb == 1 ? 0 : (2.0 * b / (nb - 1) - 1) * 0.55;
             bk.panL = std::cos((pan + 1) * PI / 4); bk.panR = std::sin((pan + 1) * PI / 4);
         }
@@ -992,11 +993,16 @@ private:
                     const double back = -b.tip.lp(p.outF) * 0.88;
                     double rad = p.outF + back;
                     const double flow = std::fabs(p.outF - back);
-                    double nz = b.n1.lp(rng.bi()); nz -= b.n2.lp(nz);
-                    rad += nz * flow * 0.085 * spec.exNoise;   // jet hiss: a fifth of the tone at full flow, negligible at idle
                     p.send(b.fIn, back);
                     rad = b.air.lp(rad);
-                    exL += rad * b.panL; exR += rad * b.panR;
+                    // Jet hiss gets an independent noise realisation per ear: the tone is one pipe, but
+                    // tip turbulence is never heard identically from two ears, and sharing one noise
+                    // sample collapses the top end to a point inside the head.
+                    double nzL = b.nL1.lp(rng.bi()); nzL -= b.nL2.lp(nzL);
+                    double nzR = b.nR1.lp(rng.bi()); nzR -= b.nR2.lp(nzR);
+                    const double hs = flow * 0.085 * spec.exNoise;   // jet hiss: a fifth of the tone at full flow, negligible at idle
+                    exL += (rad + b.aL.lp(nzL * hs)) * b.panL;
+                    exR += (rad + b.aR.lp(nzR * hs)) * b.panR;
                 }
             }
         }
@@ -1006,6 +1012,20 @@ private:
     double afterfire(Bank& b) {
         b.fuel -= b.fuel * DT * 1.6;
         if (!crackleOn) return 0;   // crackle switched off: unburnt fuel may leave, but it never lights up
+        // Burble: the soft, irregular gurgle of a stock sport exhaust on the overrun. Not a bang -
+        // short, weak pockets of leftover fuel catching in the manifold, several times a second,
+        // never quite regular. A family car whispers it; a tuned car talks. Petrol only, hot only,
+        // and only while the fuel is actually cut - it dies away before idle, like the real thing.
+        double bur = 0;
+        if (!spec.diesel && fuelCut > 0.3 && heat > 0.15) {
+            const double bf = 0.15 + 0.85 * spec.crackle;
+            if (b.burEnv < 0.02 && rng.uni() < DT * 16.0 * bf * fuelCut) {
+                const double unit = Vd * 1.2;
+                b.burAmp = unit * 55000 * 0.07 * bf * (0.4 + 0.8 * rng.uni());
+                b.burEnv = 1; b.burTau = 0.004 + 0.006 * rng.uni();
+            }
+        }
+        if (b.burEnv > 1e-3) { b.burEnv -= b.burEnv * DT / b.burTau; bur = clampd(b.burAmp * b.burEnv, -0.05, 0.16) * (1 + 0.35 * rng.bi()); }
         if (b.popEnv < 0.02) {
             const double unit = Vd * 1.2;
             const double f = b.fuel / unit;
@@ -1015,14 +1035,14 @@ private:
                 b.fuel *= 0.35;
             }
         }
-        if (b.popTail <= 1e-4) return 0;
+        if (b.popTail <= 1e-4) return bur;
         b.popEnv  -= b.popEnv * DT / b.popTau;
         b.popTail -= b.popTail * DT / (b.popTau * 4);
         b.popRise += (1 - b.popRise) * DT / 0.00012;
         // The burning pocket swells, then shrinks again as it cools: a crack, not a thud.
         // Limited so it never exceeds a strong blowdown pulse.
         const double swell = (b.popEnv - 0.25 * b.popTail) * b.popRise;
-        return clampd(b.popAmp * 1.25 * swell, -0.25, 0.60) * (1 + 0.5 * rng.bi());
+        return clampd(b.popAmp * 1.25 * swell, -0.25, 0.60) * (1 + 0.5 * rng.bi()) + bur;
     }
 
     // ---- a loose flap ---------------------------------------------------------------------
