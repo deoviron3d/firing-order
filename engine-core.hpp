@@ -193,6 +193,8 @@ enum class Valve { None, BlowOff, Flutter };
 struct CylSpec  { double fireDeg; int bank; double headerLen; int header; }; // header -1 = its own
 struct PipeSpec { double len, dia, lossHz, gain; };                          // metres, metres, Hz, 0..1
 
+enum class Gearbox { Manual, Auto, DCT, Sequential };   // what kind of transmission the car has
+
 struct EngineSpec {
     std::string name, blurb;
     Kind   kind = Kind::FourStroke;
@@ -242,12 +244,22 @@ struct EngineSpec {
     double vtecAt = 0;                           // two-stage cam crossover rpm (0 = fixed cam)
     bool   deact = false;                        // cylinder deactivation at light cruise
     bool   converter = false;                    // torque converter instead of a friction clutch
+    Gearbox gearbox = Gearbox::Manual;           // transmission type (drives quick shifts and UI defaults)
     bool   launchCtl = false; double launchAt = 0.42;   // fraction of idle..redline held on launch
     double antilag = 0;                          // 0..1, off-throttle boost held by late burning
     bool   jake = false;                         // compression-release (Jake) engine brake
     std::vector<double> ratios;                  // optional real gear ratios, 1st..top
     double cdA = 0;                              // optional drag area, m^2 (0 = derived from vmax)
 };
+
+static const char* gearboxName(const EngineSpec& s) {
+    static thread_local char buf[48];
+    if (s.propeller) return "aircraft propeller";
+    const char* kind = s.gearbox == Gearbox::Auto ? "automatic" : s.gearbox == Gearbox::DCT ? "DCT"
+                     : s.gearbox == Gearbox::Sequential ? "sequential" : "manual";
+    std::snprintf(buf, sizeof buf, "%d-speed %s", s.gears, kind);
+    return buf;
+}
 
 // =============================================================================
 //  4. THE ENGINE SIMULATION
@@ -545,7 +557,7 @@ private:
     // ---- gearbox: what the driver's hand, foot and the gearbox do during a shift ----------
     void beginShift(int to) {
         shiftFrom = gear; shiftTo = to; shifting = true; swapped = false; shiftT = matchedT = 0;
-        quick = spec.shiftTime < 0.1 && gear > 0 && to > gear;
+        quick = (spec.shiftTime < 0.1 || spec.gearbox == Gearbox::DCT || spec.gearbox == Gearbox::Sequential) && gear > 0 && to > gear;   // DCT / sequential: spark-cut upshifts, foot down
         if (gear == 0) { bite = 0; locked = false; }
     }
     void swapGear() {
@@ -1268,6 +1280,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.crossAfter = 0; s.crossMix = 0.45; s.crackle = 0.35; s.steep = 0.9;
         s.mass = 1700; s.vmax = 285; s.gears = 6; s.inLevel = 0.30; s.deact = true;   // AFM-style deactivation
         s.grip = 0.80;
+        s.shiftTime = 0.28;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Supercharged V8", "6.6 L drag car, open headers, Roots blower", [](EngineSpec& s) {
@@ -1278,8 +1292,10 @@ static std::vector<EngineSpec> makeEngines() {
         s.exhaust = {{0.90, 0.092, 9500, 0.99}, {0.50, 0.092, 9500, 0.99}};
         s.steep = 1.18; s.exNoise = 1.2; s.crackle = 0.55;
         s.blown = Blown::Roots; s.boostBar = 0.8; s.inLevel = 0.5; s.whistle = 1.3;
-        s.mass = 1450; s.vmax = 300; s.gears = 4; s.spread = 2.9; s.shiftTime = 0.16;
+        s.mass = 1450; s.vmax = 300; s.gears = 4; s.spread = 2.9; s.shiftTime = 0.18;
         s.grip = 1.30;                             // drag slicks
+        s.converter = true;
+        s.gearbox = Gearbox::Auto;
     });
 
     add("Flat-plane V8", "4.5 L exotic, 9000 rpm scream", [](EngineSpec& s) {
@@ -1291,6 +1307,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.crossAfter = 0; s.crossMix = 0.25; s.steep = 1.15; s.crackle = 0.45;
         s.runnerLen = 0.24; s.inLevel = 0.42; s.mass = 1450; s.vmax = 325; s.gears = 7; s.shiftTime = 0.08;
         s.grip = 0.95; s.pedalTime = 0.16;
+        s.gearbox = Gearbox::DCT;
     });
 
     add("Exotic V10", "5.2 L, even-firing, two five-cylinder banks", [](EngineSpec& s) {
@@ -1302,6 +1319,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.crossAfter = 0; s.crossMix = 0.35; s.steep = 1.1; s.crackle = 0.6;
         s.inLevel = 0.42; s.mass = 1500; s.vmax = 325; s.gears = 7; s.shiftTime = 0.08;
         s.grip = 1.15; s.drive = Drive::All; s.pedalTime = 0.16;   // all-wheel drive
+        s.gearbox = Gearbox::DCT;
     });
 
     add("Grand Tourer V12", "6.5 L, silky, six cylinders per side", [](EngineSpec& s) {
@@ -1311,8 +1329,10 @@ static std::vector<EngineSpec> makeEngines() {
         s.headerDia = 0.042;
         s.exhaust = {{1.1, 0.066, 10000, 0.98}, {0.40, 0.130, 4500, 0.94}, {0.55, 0.060, 10000, 0.98}};
         s.crossAfter = 0; s.crossMix = 0.2; s.steep = 1.1; s.crackle = 0.4;
-        s.inLevel = 0.45; s.mass = 1600; s.vmax = 340; s.gears = 7; s.shiftTime = 0.10;
+        s.inLevel = 0.45; s.mass = 1600; s.vmax = 340; s.gears = 8; s.shiftTime = 0.3;
         s.grip = 0.95; s.pedalTime = 0.17;
+        s.converter = true;
+        s.gearbox = Gearbox::Auto;
     });
 
     add("Grand Prix V10", "3.0 L race engine, 18,500 rpm", [](EngineSpec& s) {
@@ -1325,6 +1345,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.40; s.mechLevel = 0.14; s.gearWhine = 0.9; s.mass = 620; s.vmax = 350; s.gears = 7; s.spread = 3.1; s.shiftTime = 0.045;
         s.block = {{1400, 2900, 5200}};
         s.grip = 1.60; s.pedalTime = 0.12;
+        s.gearbox = Gearbox::Sequential;
     });
 
     add("Air-cooled Flat-six", "3.6 L sports car, raspy, fan and valve clatter", [](EngineSpec& s) {
@@ -1334,9 +1355,10 @@ static std::vector<EngineSpec> makeEngines() {
         s.headerDia = 0.044;
         s.exhaust = {{0.55, 0.060, 9000, 0.97}, {0.32, 0.130, 3600, 0.93}, {0.35, 0.062, 9000, 0.97}};
         s.crossAfter = 1; s.crossMix = 0.6; s.steep = 1.1; s.crackle = 0.4;
-        s.inLevel = 0.45; s.mechLevel = 0.30; s.mass = 1370; s.vmax = 300; s.gears = 6; s.shiftTime = 0.18;
+        s.inLevel = 0.45; s.mechLevel = 0.30; s.mass = 1370; s.vmax = 300; s.gears = 6; s.shiftTime = 0.25;
         s.block = {{1100, 2400, 4300}};
         s.grip = 1.00;                             // engine over the driven wheels
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Turbo Straight-six", "3.0 L big single turbo, blow-off valve", [](EngineSpec& s) {
@@ -1348,6 +1370,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.blown = Blown::Turbo; s.boostBar = 1.4; s.spool = 1.35; s.bov = Valve::BlowOff; s.whistle = 1.2;
         s.inLevel = 0.40; s.mass = 1550; s.vmax = 300; s.gears = 6;
         s.grip = 0.85;
+        s.shiftTime = 0.28;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Rally Five-cylinder", "2.2 L turbo, offbeat warble, flutter, bangs", [](EngineSpec& s) {
@@ -1358,8 +1382,9 @@ static std::vector<EngineSpec> makeEngines() {
         s.exhaust = {{0.16, 0.055, 5000, 0.86}, {1.7, 0.080, 10000, 0.98}, {0.5, 0.076, 10000, 0.98}};
         s.steep = 1.25; s.crackle = 1.0; s.exNoise = 1.2;
         s.blown = Blown::Turbo; s.boostBar = 1.5; s.spool = 1.2; s.bov = Valve::Flutter; s.whistle = 1.2; s.antilag = 0.8;
-        s.inLevel = 0.45; s.gearWhine = 0.7; s.mass = 1150; s.vmax = 220; s.gears = 6; s.spread = 3.6; s.shiftTime = 0.12;
+        s.inLevel = 0.45; s.gearWhine = 0.7; s.mass = 1150; s.vmax = 220; s.gears = 5; s.spread = 3.6; s.shiftTime = 0.22;
         s.grip = 0.95; s.squeal = 0.2; s.pedalTime = 0.14;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Hot Hatch Four", "2.0 L naturally aspirated, 8400 rpm", [](EngineSpec& s) {
@@ -1370,6 +1395,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.exhaust = {{1.9, 0.060, 8000, 0.97}, {0.45, 0.150, 3000, 0.93}, {0.40, 0.056, 8000, 0.97}};
         s.steep = 1.0; s.crackle = 0.3; s.inLevel = 0.60; s.mass = 1250; s.vmax = 235; s.gears = 6;
         s.grip = 0.65; s.drive = Drive::Front;       // front-wheel drive
+        s.shiftTime = 0.25;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Boxer Four Turbo", "2.5 L, unequal headers, that off-beat rumble", [](EngineSpec& s) {
@@ -1382,6 +1409,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.blown = Blown::Turbo; s.boostBar = 1.0; s.spool = 0.9; s.bov = Valve::BlowOff;
         s.inLevel = 0.32; s.mass = 1450; s.vmax = 250; s.gears = 6;
         s.grip = 1.05; s.drive = Drive::All;        // all-wheel drive
+        s.shiftTime = 0.25;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Twin-rotor Rotary", "1.3 L peripheral port, brapping idle", [](EngineSpec& s) {
@@ -1397,6 +1426,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.steep = 1.4; s.crackle = 0.8; s.exNoise = 1.2; s.inLevel = 0.45; s.mechLevel = 0.08;
         s.mass = 1200; s.vmax = 260; s.gears = 5; s.spread = 3.6;
         s.grip = 0.85; s.pedalTime = 0.16;
+        s.shiftTime = 0.28;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Cruiser V-twin", "1.8 L, 45 degree, uneven potato-potato beat", [](EngineSpec& s) {
@@ -1410,6 +1441,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.runnerLen = 0.16; s.plenum = 0.7; s.mass = 400; s.vmax = 185; s.gears = 6; s.spread = 3.3;
         s.block = {{700, 1500, 3100}};
         s.grip = 0.85; s.squeal = 0.7;
+        s.shiftTime = 0.35;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Superbike Four", "1.0 L, 14,000 rpm, race can", [](EngineSpec& s) {
@@ -1422,6 +1455,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.55; s.mass = 270; s.vmax = 299; s.gears = 6; s.spread = 2.6; s.shiftTime = 0.055;
         s.block = {{1300, 2700, 4800}};
         s.grip = 1.00; s.squeal = 0.7; s.pedalTime = 0.13;
+        s.gearbox = Gearbox::Sequential;
     });
 
     add("Two-stroke Dirt Bike", "200 cc single with an expansion chamber", [](EngineSpec& s) {
@@ -1437,6 +1471,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.40; s.mechLevel = 0.20; s.mass = 180; s.vmax = 125; s.gears = 5; s.spread = 2.7; s.shiftTime = 0.09;
         s.block = {{1300, 2800, 5000}};
         s.grip = 0.60; s.squeal = 0; s.pedalTime = 0.12;
+        s.gearbox = Gearbox::Sequential;
     });
 
     add("Semi-truck Diesel", "13 L turbo six, clatter and whistle", [](EngineSpec& s) {
@@ -1447,9 +1482,10 @@ static std::vector<EngineSpec> makeEngines() {
         s.headerDia = 0.055;
         s.exhaust = {{0.25, 0.080, 2600, 0.85}, {2.2, 0.127, 5000, 0.97}, {0.9, 0.260, 2200, 0.93}, {1.6, 0.127, 5000, 0.97}};
         s.steep = 0.8; s.blown = Blown::Turbo; s.boostBar = 1.9; s.spool = 1.9; s.whistle = 1.8; s.plenum = 12;
-        s.inLevel = 0.30; s.mechLevel = 0.62; s.mass = 17000; s.vmax = 105; s.gears = 9; s.spread = 7.5; s.shiftTime = 0.45;
+        s.inLevel = 0.30; s.mechLevel = 0.62; s.mass = 17000; s.vmax = 105; s.gears = 12; s.spread = 7.5; s.shiftTime = 0.35;
         s.block = {{620, 1450, 2700}}; s.jake = true;   // compression-release brake
         s.grip = 0.35; s.pedalTime = 0.30;
+        s.gearbox = Gearbox::Sequential;
     });
 
     add("Radial Aircraft", "30 L nine-cylinder and a big propeller", [](EngineSpec& s) {
@@ -1463,6 +1499,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.2; s.mechLevel = 0.22; s.propeller = true; s.propGear = 0.5625; s.propBlades = 3; s.propLevel = 0.75;
         s.block = {{520, 1200, 2400}};
         s.pedalTime = 0.9;                            // a big lever, moved with care
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Fighter-plane V12", "27 L supercharged, twelve open stub exhausts", [](EngineSpec& s) {
@@ -1477,6 +1514,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.25; s.mechLevel = 0.20; s.propeller = true; s.propGear = 0.477; s.propBlades = 4; s.propLevel = 0.5;
         s.block = {{600, 1300, 2600}};
         s.pedalTime = 0.8;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Fart Engine", "100 cc natural gas single, one loose valve, no muffler", [](EngineSpec& s) {
@@ -1489,6 +1527,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.crackle = 0.4;
         s.runnerLen = 0.12; s.plenum = 0.6; s.ductLen = 0.25; s.inLevel = 0; s.mechLevel = 0;
         s.mass = 80; s.vmax = 40; s.gears = 3; s.spread = 3.4; s.shiftTime = 0.15; s.grip = 0.70; s.squeal = 0; s.pedalTime = 0.10;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("1.9 TDI", "1.9 L pump-injector diesel, clatter and early boost", [](EngineSpec& s) {
@@ -1500,9 +1539,10 @@ static std::vector<EngineSpec> makeEngines() {
         s.exhaust = {{0.15, 0.045, 2800, 0.84}, {1.9, 0.055, 5500, 0.97}, {0.50, 0.160, 2400, 0.93}, {0.60, 0.054, 6000, 0.97}};
         s.steep = 0.8; s.blown = Blown::Turbo; s.boostBar = 1.2; s.spool = 0.75; s.whistle = 1.4;
         s.inLevel = 0.32; s.mechLevel = 0.50;
-        s.mass = 1350; s.vmax = 255; s.gears = 6; s.spread = 5.6; s.shiftTime = 0.25;    // long gears: tops out near 200 km/h
+        s.mass = 1350; s.vmax = 255; s.gears = 6; s.spread = 5.6; s.shiftTime = 0.28;    // long gears: tops out near 200 km/h
         s.block = {{800, 1750, 3300}};
         s.grip = 0.65; s.drive = Drive::Front;       // front-wheel drive
+        s.gearbox = Gearbox::Manual;
     });
 
 
@@ -1516,6 +1556,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.45; s.mass = 1390; s.vmax = 295; s.gears = 6; s.shiftTime = 0.28; s.pedalTime = 0.18;
         s.ratios = {3.29, 2.16, 1.61, 1.27, 1.03, 0.85};
         s.grip = 0.95; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("2JZ-GTE Turbo", "3.0 L sequential twins, cast-iron six", [](EngineSpec& s) {
@@ -1529,6 +1570,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.40; s.mass = 1510; s.vmax = 280; s.gears = 6; s.grip = 0.90; s.cdA = 0.63;
         s.ratios = {3.27, 2.05, 1.43, 1.00, 0.79, 0.64};
         s.limitStyle = Limit::Fuel;
+        s.shiftTime = 0.25;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("RB26DETT", "2.6 L parallel twins, six throttle bodies, AWD", [](EngineSpec& s) {
@@ -1541,6 +1584,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.blown = Blown::Turbo; s.boostBar = 0.7; s.spool = 0.95; s.bov = Valve::BlowOff; s.whistle = 1.2;
         s.inLevel = 0.55; s.mechLevel = 0.25; s.mass = 1560; s.vmax = 265; s.gears = 6;
         s.grip = 1.25; s.drive = Drive::All; s.limitStyle = Limit::Fuel;
+        s.shiftTime = 0.25;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Honda F20C", "2.0 L, VTEC at 6000, the 9000-rpm S2000 four", [](EngineSpec& s) {
@@ -1553,6 +1598,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.mass = 1260; s.vmax = 242; s.gears = 6; s.grip = 0.95; s.pedalTime = 0.15;
         s.ratios = {3.209, 2.095, 1.535, 1.147, 0.972, 0.771};
         s.limitStyle = Limit::Fuel;
+        s.shiftTime = 0.25;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Yamaha R1 CP4", "1.0 L crossplane four, 270-180-90-180 firing", [](EngineSpec& s) {
@@ -1566,6 +1613,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.60; s.mass = 206; s.vmax = 299; s.gears = 6; s.spread = 2.6; s.shiftTime = 0.055;
         s.block = {{1400, 2900, 5200}};
         s.grip = 1.05; s.squeal = 0.7; s.pedalTime = 0.13;
+        s.gearbox = Gearbox::Sequential;
     });
 
     add("Triumph 765 Triple", "765 cc inline-three, 12,400 rpm", [](EngineSpec& s) {
@@ -1578,6 +1626,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.55; s.mass = 166; s.vmax = 225; s.gears = 6; s.spread = 2.7; s.shiftTime = 0.06;
         s.block = {{1200, 2500, 4600}};
         s.grip = 1.00; s.squeal = 0.7; s.pedalTime = 0.13;
+        s.gearbox = Gearbox::Sequential;
     });
 
     add("Aprilia RSV4", "1.1 L 65-degree V4, 11,000 rpm", [](EngineSpec& s) {
@@ -1590,6 +1639,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.55; s.mass = 202; s.vmax = 280; s.gears = 6; s.spread = 2.7; s.shiftTime = 0.06;
         s.block = {{1300, 2700, 4800}};
         s.grip = 1.05; s.squeal = 0.7; s.pedalTime = 0.13;
+        s.gearbox = Gearbox::Sequential;
     });
 
     add("Kawasaki H2 SC", "1.0 L, gear-driven centrifugal supercharger", [](EngineSpec& s) {
@@ -1603,6 +1653,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.mass = 238; s.vmax = 299; s.gears = 6; s.spread = 2.7; s.shiftTime = 0.055;
         s.block = {{1400, 3000, 5400}};
         s.grip = 1.10; s.squeal = 0.7; s.pedalTime = 0.13; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Sequential;
     });
 
     add("13B-REW Turbo", "1.3 L sequential-twin rotary, RX-7 FD", [](EngineSpec& s) {
@@ -1619,6 +1670,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.45; s.mechLevel = 0.10;
         s.mass = 1280; s.vmax = 250; s.gears = 5; s.spread = 3.8;
         s.grip = 0.85; s.pedalTime = 0.16; s.limitStyle = Limit::Fuel;
+        s.shiftTime = 0.28;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("20B Three-rotor", "2.0 L triple rotary, Cosmo elegance", [](EngineSpec& s) {
@@ -1635,6 +1688,9 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.45; s.mechLevel = 0.10;
         s.mass = 1600; s.vmax = 235; s.gears = 4; s.spread = 3.4;
         s.grip = 0.85; s.pedalTime = 0.18; s.limitStyle = Limit::Fuel;
+        s.shiftTime = 0.32;
+        s.converter = true;
+        s.gearbox = Gearbox::Auto;
     });
 
     add("LS7 Corvette V8", "7.0 L dry-sump small-block, hand-built", [](EngineSpec& s) {
@@ -1646,6 +1702,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.crossAfter = 0; s.crossMix = 0.4; s.steep = 1.0; s.crackle = 0.4;
         s.inLevel = 0.35; s.mass = 1422; s.vmax = 318; s.gears = 6; s.shiftTime = 0.25;
         s.grip = 1.05; s.pedalTime = 0.18; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Coyote 5.0 V8", "5.0 L quad-cam, twin independent VVT", [](EngineSpec& s) {
@@ -1657,6 +1714,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.crossAfter = 0; s.crossMix = 0.35; s.steep = 1.05; s.crackle = 0.45;
         s.inLevel = 0.45; s.mass = 1655; s.vmax = 250; s.gears = 6;
         s.grip = 0.90; s.pedalTime = 0.17; s.limitStyle = Limit::Fuel;
+        s.shiftTime = 0.25;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Hellcat HEMI SC", "6.2 L supercharged HEMI, eight-speed auto", [](EngineSpec& s) {
@@ -1672,6 +1731,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.launchCtl = true; s.launchAt = 0.38;
         s.mass = 2080; s.vmax = 327; s.gears = 8; s.spread = 5.2; s.shiftTime = 0.30;
         s.grip = 0.95; s.pedalTime = 0.20; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Auto;
     });
 
     add("AMG 6.2 V8", "6.2 L hand-built, throttle blips on shifts", [](EngineSpec& s) {
@@ -1683,6 +1743,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.crossAfter = 0; s.crossMix = 0.4; s.steep = 1.15; s.crackle = 0.6;
         s.inLevel = 0.50; s.mass = 1775; s.vmax = 280; s.gears = 7; s.shiftTime = 0.09;
         s.grip = 1.00; s.pedalTime = 0.17; s.launchCtl = true; s.launchAt = 0.40; s.limitStyle = Limit::Soft;
+        s.gearbox = Gearbox::DCT;
     });
 
     add("BMW S65 V8", "4.0 L flat-plane, 8400 rpm, titanium rods", [](EngineSpec& s) {
@@ -1694,6 +1755,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.crossAfter = 0; s.crossMix = 0.3; s.steep = 1.15; s.crackle = 0.5;
         s.inLevel = 0.45; s.mass = 1655; s.vmax = 250; s.gears = 7; s.shiftTime = 0.08;
         s.grip = 1.00; s.pedalTime = 0.16; s.launchCtl = true; s.launchAt = 0.42; s.limitStyle = Limit::Soft;
+        s.gearbox = Gearbox::DCT;
     });
 
     add("BMW S54 Six", "3.2 L naturally aspirated, VANOS six", [](EngineSpec& s) {
@@ -1705,6 +1767,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.steep = 1.05; s.crackle = 0.45;
         s.inLevel = 0.50; s.mechLevel = 0.25; s.mass = 1595; s.vmax = 250; s.gears = 6;
         s.grip = 0.95; s.limitStyle = Limit::Fuel;
+        s.shiftTime = 0.25;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("BMW N54 Turbo", "3.0 L twin-turbo, direct injection, recirculating valves", [](EngineSpec& s) {
@@ -1717,6 +1781,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.blown = Blown::Turbo; s.boostBar = 0.6; s.spool = 0.85; s.whistle = 1.1;
         s.inLevel = 0.40; s.mass = 1630; s.vmax = 250; s.gears = 6;
         s.grip = 0.90; s.limitStyle = Limit::Soft;
+        s.shiftTime = 0.25;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("VW VR6", "2.8 L narrow-angle, one-side exhaust growl", [](EngineSpec& s) {
@@ -1728,6 +1794,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.steep = 1.05; s.crackle = 0.5; s.inLevel = 0.50;
         s.mass = 1280; s.vmax = 235; s.gears = 5;
         s.grip = 0.65; s.drive = Drive::Front; s.limitStyle = Limit::Fuel;
+        s.shiftTime = 0.28;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("VW 2.0 TSI", "2.0 L direct-injection turbo, DSG shifts", [](EngineSpec& s) {
@@ -1740,6 +1808,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.blown = Blown::Turbo; s.boostBar = 1.1; s.spool = 0.8; s.whistle = 1.0;
         s.inLevel = 0.42; s.mass = 1350; s.vmax = 250; s.gears = 6; s.shiftTime = 0.09;
         s.grip = 0.70; s.drive = Drive::Front; s.launchCtl = true; s.launchAt = 0.35; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::DCT;
     });
 
     add("Ford Barra Turbo", "4.0 L big single turbo six, Aussie muscle", [](EngineSpec& s) {
@@ -1752,6 +1821,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.blown = Blown::Turbo; s.boostBar = 0.9; s.spool = 1.5; s.bov = Valve::BlowOff; s.whistle = 1.3;
         s.inLevel = 0.40; s.mass = 1700; s.vmax = 250; s.gears = 6;
         s.grip = 0.95; s.limitStyle = Limit::Fuel;
+        s.shiftTime = 0.28;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Cummins 5.9 Diesel", "5.9 L pickup six, exhaust brake bark", [](EngineSpec& s) {
@@ -1767,6 +1838,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.mass = 2600; s.vmax = 165; s.gears = 5; s.spread = 4.5; s.shiftTime = 0.35;
         s.block = {{600, 1400, 2600}};
         s.grip = 0.55; s.pedalTime = 0.25; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Power Stroke Diesel", "6.7 L V8 diesel, VGT turbo, crew cab", [](EngineSpec& s) {
@@ -1783,6 +1855,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.mass = 3600; s.vmax = 180; s.gears = 6; s.spread = 4.8; s.shiftTime = 0.30;
         s.block = {{550, 1300, 2500}};
         s.grip = 0.50; s.pedalTime = 0.28; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Auto;
     });
 
     add("Chevy 350 V8", "5.7 L carburettor small-block, lopey cam", [](EngineSpec& s) {
@@ -1795,6 +1868,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.45; s.mechLevel = 0.25;
         s.mass = 1500; s.vmax = 210; s.gears = 4; s.shiftTime = 0.30;
         s.grip = 0.85; s.pedalTime = 0.20;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Lexus 1UZ V8", "4.0 L quad-cam silk, automatic smoothness", [](EngineSpec& s) {
@@ -1808,6 +1882,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.50; s.mechLevel = 0.12;
         s.mass = 1750; s.vmax = 250; s.gears = 4; s.spread = 3.2; s.shiftTime = 0.35;
         s.grip = 0.85; s.limitStyle = Limit::Soft;
+        s.gearbox = Gearbox::Auto;
     });
 
     add("Nissan VQ35 V6", "3.5 L 60-degree V6, variable intake cam", [](EngineSpec& s) {
@@ -1819,6 +1894,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.crossAfter = 1; s.crossMix = 0.4; s.steep = 1.05; s.crackle = 0.4;
         s.inLevel = 0.50; s.mass = 1450; s.vmax = 250; s.gears = 6;
         s.grip = 0.95; s.limitStyle = Limit::Soft;
+        s.shiftTime = 0.25;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Honda NSX V6", "3.2 L VTEC V6, titanium rods, 8000 rpm", [](EngineSpec& s) {
@@ -1830,6 +1907,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.crossAfter = 1; s.crossMix = 0.4; s.steep = 1.1; s.crackle = 0.35;
         s.inLevel = 0.55; s.mass = 1400; s.vmax = 270; s.gears = 6;
         s.grip = 1.00; s.pedalTime = 0.16; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Alfa Busso V6", "3.0 L 60-degree, the singing Italian six", [](EngineSpec& s) {
@@ -1842,6 +1920,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.55; s.mechLevel = 0.25;
         s.mass = 1450; s.vmax = 250; s.gears = 5;
         s.grip = 0.90; s.pedalTime = 0.18;
+        s.shiftTime = 0.28;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Porsche GT3 Flat-6", "4.0 L naturally aspirated, 9000 rpm, ITBs", [](EngineSpec& s) {
@@ -1854,6 +1934,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.65; s.mechLevel = 0.30;
         s.mass = 1435; s.vmax = 318; s.gears = 7; s.shiftTime = 0.07; s.cdA = 0.72;
         s.grip = 1.25; s.pedalTime = 0.15; s.launchCtl = true; s.launchAt = 0.45; s.limitStyle = Limit::Soft;
+        s.gearbox = Gearbox::DCT;
     });
 
     add("Porsche 911 Turbo", "3.8 L twin-turbo flat-six, AWD launch", [](EngineSpec& s) {
@@ -1866,6 +1947,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.blown = Blown::Turbo; s.boostBar = 1.6; s.spool = 1.3; s.whistle = 1.3;
         s.inLevel = 0.42; s.mass = 1595; s.vmax = 330; s.gears = 7; s.shiftTime = 0.07;
         s.grip = 1.35; s.drive = Drive::All; s.launchCtl = true; s.launchAt = 0.40; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::DCT;
     });
 
     add("Jaguar XK Six", "3.8 L twin-cam straight six, 1950s", [](EngineSpec& s) {
@@ -1878,6 +1960,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.45; s.mechLevel = 0.30;
         s.mass = 1220; s.vmax = 240; s.gears = 4; s.shiftTime = 0.35;
         s.grip = 0.85; s.pedalTime = 0.22;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("BMW B58 Turbo", "3.0 L turbo six, torque-converter automatic", [](EngineSpec& s) {
@@ -1891,6 +1974,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.converter = true;
         s.inLevel = 0.42; s.mass = 1550; s.vmax = 250; s.gears = 8; s.spread = 5.0; s.shiftTime = 0.30;
         s.grip = 1.00; s.limitStyle = Limit::Soft;
+        s.gearbox = Gearbox::Auto;
     });
 
     add("AMG 2.0 Turbo Four", "2.0 L, the strongest series four, big turbo", [](EngineSpec& s) {
@@ -1903,6 +1987,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.blown = Blown::Turbo; s.boostBar = 1.8; s.spool = 1.5; s.bov = Valve::BlowOff; s.whistle = 1.4;
         s.inLevel = 0.45; s.mass = 1550; s.vmax = 270; s.gears = 8; s.shiftTime = 0.08;
         s.grip = 1.20; s.drive = Drive::All; s.launchCtl = true; s.launchAt = 0.38; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::DCT;
     });
 
     add("Mach IV Triple", "750 cc two-stroke triple, three silencers", [](EngineSpec& s) {
@@ -1915,9 +2000,10 @@ static std::vector<EngineSpec> makeEngines() {
                      {0.10, 0.060, 12000, 0.99}, {0.20, 0.028, 12000, 0.98}, {0.20, 0.040, 7500, 0.96}};
         s.steep = 1.3; s.crackle = 0.3; s.runnerLen = 0.13; s.plenum = 0.8; s.ductLen = 0.25;
         s.inLevel = 0.45; s.mechLevel = 0.25;
-        s.mass = 205; s.vmax = 200; s.gears = 5; s.spread = 3.0; s.shiftTime = 0.12;
+        s.mass = 205; s.vmax = 200; s.gears = 5; s.spread = 3.0; s.shiftTime = 0.2;
         s.block = {{1200, 2600, 4800}};
         s.grip = 0.80; s.squeal = 0.5; s.pedalTime = 0.12;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("GP250 Two-stroke", "250 cc Grand Prix twin, chambers at 11,500", [](EngineSpec& s) {
@@ -1933,6 +2019,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.mass = 110; s.vmax = 220; s.gears = 6; s.spread = 2.6; s.shiftTime = 0.07;
         s.block = {{1500, 3200, 6000}};
         s.grip = 0.90; s.squeal = 0.5; s.pedalTime = 0.11;
+        s.gearbox = Gearbox::Sequential;
     });
 
     add("Rotax Kart 125", "125 cc single-speed kart, 14,800 rpm ring-ding", [](EngineSpec& s) {
@@ -1948,6 +2035,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.mass = 85; s.vmax = 130; s.gears = 1; s.shiftTime = 0.1;
         s.block = {{1700, 3600, 7000}};
         s.grip = 0.70; s.squeal = 0.8; s.pedalTime = 0.11;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("BMW Boxer Twin", "1.17 L air-cooled flat twin, shaft drive", [](EngineSpec& s) {
@@ -1958,9 +2046,10 @@ static std::vector<EngineSpec> makeEngines() {
         s.exhaust = {{0.70, 0.055, 9000, 0.97}, {0.30, 0.110, 4000, 0.94}, {0.35, 0.050, 9000, 0.97}};
         s.steep = 1.2; s.crackle = 0.45;
         s.inLevel = 0.50; s.mechLevel = 0.30;
-        s.mass = 222; s.vmax = 200; s.gears = 6; s.spread = 3.2; s.shiftTime = 0.15;
+        s.mass = 222; s.vmax = 200; s.gears = 5; s.spread = 3.2; s.shiftTime = 0.28;
         s.block = {{900, 2000, 4000}};
         s.grip = 0.95; s.squeal = 0.7; s.pedalTime = 0.14;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Honda CB750 Four", "750 cc air-cooled four, 1969 superbike", [](EngineSpec& s) {
@@ -1971,9 +2060,10 @@ static std::vector<EngineSpec> makeEngines() {
         s.exhaust = {{0.75, 0.045, 11000, 0.98}, {0.30, 0.070, 6000, 0.96}, {0.08, 0.045, 11000, 0.99}};
         s.steep = 1.2; s.crackle = 0.3; s.runnerLen = 0.14; s.plenum = 1.2; s.ductLen = 0.25;
         s.inLevel = 0.50; s.mechLevel = 0.25;
-        s.mass = 249; s.vmax = 180; s.gears = 5; s.spread = 3.0; s.shiftTime = 0.15;
+        s.mass = 249; s.vmax = 180; s.gears = 5; s.spread = 3.0; s.shiftTime = 0.25;
         s.block = {{1100, 2400, 4500}};
         s.grip = 0.85; s.squeal = 0.6; s.pedalTime = 0.13;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Lycoming Flat-4", "5.9 L air-cooled aircraft four and prop", [](EngineSpec& s) {
@@ -1986,6 +2076,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.25; s.mechLevel = 0.25; s.propeller = true; s.propGear = 1.0; s.propBlades = 2; s.propLevel = 0.55;
         s.block = {{500, 1100, 2200}};
         s.pedalTime = 0.8;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Bugatti W16", "8.0 L quad-turbo, 420 km/h of sixteen", [](EngineSpec& s) {
@@ -2000,6 +2091,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.40; s.mechLevel = 0.20;
         s.mass = 1995; s.vmax = 420; s.gears = 7; s.shiftTime = 0.08; s.cdA = 0.75;
         s.grip = 1.30; s.drive = Drive::All; s.launchCtl = true; s.launchAt = 0.35; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::DCT;
     });
 
     add("GR Yaris Turbo", "1.6 L rally three, anti-lag pops on lift-off", [](EngineSpec& s) {
@@ -2012,6 +2104,8 @@ static std::vector<EngineSpec> makeEngines() {
         s.blown = Blown::Turbo; s.boostBar = 1.7; s.spool = 1.0; s.bov = Valve::BlowOff; s.whistle = 1.4;
         s.inLevel = 0.50; s.mass = 1280; s.vmax = 230; s.gears = 6;
         s.grip = 1.20; s.drive = Drive::All; s.launchCtl = true; s.launchAt = 0.40; s.limitStyle = Limit::Fuel;
+        s.shiftTime = 0.25;
+        s.gearbox = Gearbox::Manual;
     });
 
 
@@ -2025,6 +2119,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.blown = Blown::Roots; s.boostBar = 0.83; s.whistle = 0.55;
         s.inLevel = 0.50; s.mass = 1905; s.vmax = 290; s.gears = 7; s.shiftTime = 0.08; s.pedalTime = 0.18;
         s.grip = 1.05; s.launchCtl = true; s.launchAt = 0.38; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::DCT;
     });
 
     add("GT500 Trinity SC", "5.8 L supercharged, the 662 hp hammer, six-speed manual", [](EngineSpec& s) {
@@ -2037,6 +2132,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.blown = Blown::Roots; s.boostBar = 0.97; s.whistle = 0.85;
         s.inLevel = 0.48; s.mass = 1760; s.vmax = 322; s.gears = 6; s.shiftTime = 0.30; s.pedalTime = 0.19;
         s.grip = 1.0; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Terminator Cobra SC", "4.6 L supercharged, Eaton whine over a deep burble", [](EngineSpec& s) {
@@ -2049,6 +2145,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.blown = Blown::Roots; s.boostBar = 0.55; s.whistle = 1.25;
         s.inLevel = 0.45; s.mass = 1660; s.vmax = 278; s.gears = 6; s.shiftTime = 0.28; s.pedalTime = 0.18;
         s.grip = 0.95; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Corvette Z06 LT4", "6.2 L supercharged pushrod, NPP bark and lift-off pops", [](EngineSpec& s) {
@@ -2059,8 +2156,10 @@ static std::vector<EngineSpec> makeEngines() {
         s.exhaust = {{1.2, 0.062, 9000, 0.97}, {0.35, 0.110, 3600, 0.95}, {0.85, 0.068, 2300, 0.94}, {0.4, 0.060, 8500, 0.98}};
         s.crossAfter = 0; s.crossMix = 0.35; s.steep = 1.05; s.crackle = 0.85;
         s.blown = Blown::Roots; s.boostBar = 0.65; s.whistle = 0.9;
-        s.inLevel = 0.48; s.mass = 1598; s.vmax = 297; s.gears = 7; s.shiftTime = 0.20; s.pedalTime = 0.17;
+        s.inLevel = 0.48; s.mass = 1598; s.vmax = 297; s.gears = 8; s.shiftTime = 0.28; s.pedalTime = 0.17;
         s.grip = 1.15; s.launchCtl = true; s.launchAt = 0.35; s.limitStyle = Limit::Fuel;
+        s.converter = true;
+        s.gearbox = Gearbox::Auto;
     });
 
     add("Corvette C8 Z06", "5.5 L flat-plane, 8,600 rpm howl from corner mufflers", [](EngineSpec& s) {
@@ -2072,6 +2171,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.crossAfter = 1; s.crossMix = 0.15; s.steep = 1.25; s.crackle = 0.5;
         s.inLevel = 0.55; s.mass = 1566; s.vmax = 304; s.gears = 8; s.shiftTime = 0.08; s.pedalTime = 0.16;
         s.grip = 1.30; s.launchCtl = true; s.launchAt = 0.42; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::DCT;
     });
 
     add("BMW M4 S58", "3.0 L turbo six, unequal pipes, rasp and bangs", [](EngineSpec& s) {
@@ -2085,6 +2185,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.converter = true;
         s.inLevel = 0.42; s.mass = 1775; s.vmax = 290; s.gears = 8; s.spread = 5.2; s.shiftTime = 0.22; s.pedalTime = 0.16;
         s.grip = 1.15; s.drive = Drive::All; s.limitStyle = Limit::Soft;
+        s.gearbox = Gearbox::Auto;
     });
 
 
@@ -2096,8 +2197,9 @@ static std::vector<EngineSpec> makeEngines() {
         s.exhaust = {{0.15, 0.052, 3200, 0.82}, {1.7, 0.076, 7500, 0.97}, {0.45, 0.145, 2700, 0.94}, {0.5, 0.076, 7500, 0.97}};
         s.crossAfter = 1; s.crossMix = 0.35; s.steep = 1.05; s.crackle = 0.6;
         s.blown = Blown::Turbo; s.boostBar = 1.0; s.spool = 0.85; s.bov = Valve::BlowOff; s.whistle = 1.1;
-        s.inLevel = 0.42; s.mass = 1765; s.vmax = 315; s.gears = 6; s.shiftTime = 0.10; s.pedalTime = 0.16;
+        s.inLevel = 0.42; s.mass = 1765; s.vmax = 315; s.gears = 6; s.shiftTime = 0.08; s.pedalTime = 0.16;
         s.grip = 1.20; s.drive = Drive::All; s.launchCtl = true; s.launchAt = 0.38; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::DCT;
     });
 
     add("BMW M5 S85", "5.0 L V10, uneven split-pin firing, 8,250 rpm howl", [](EngineSpec& s) {
@@ -2112,6 +2214,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.crossAfter = 0; s.crossMix = 0.3; s.steep = 1.2; s.crackle = 0.55;
         s.inLevel = 0.55; s.mass = 1855; s.vmax = 305; s.gears = 7; s.shiftTime = 0.12; s.pedalTime = 0.16;
         s.grip = 1.0; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Sequential;
     });
 
     add("SLS AMG M159", "6.2 L NA V8, the last hand-built AMG hammer", [](EngineSpec& s) {
@@ -2123,6 +2226,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.crossAfter = 0; s.crossMix = 0.45; s.steep = 1.1; s.crackle = 0.55;
         s.inLevel = 0.50; s.mass = 1620; s.vmax = 317; s.gears = 7; s.shiftTime = 0.09; s.pedalTime = 0.17;
         s.grip = 1.05; s.launchCtl = true; s.launchAt = 0.40; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::DCT;
     });
 
     add("426 Hemi V8", "7.0 L big-cam hemi, solid lifters, cross-ram lope", [](EngineSpec& s) {
@@ -2134,6 +2238,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.crossAfter = 0; s.crossMix = 0.35; s.steep = 1.0; s.crackle = 0.3;
         s.inLevel = 0.45; s.mechLevel = 0.30; s.mass = 1740; s.vmax = 225; s.gears = 4; s.shiftTime = 0.35; s.pedalTime = 0.22;
         s.grip = 0.85;
+        s.gearbox = Gearbox::Manual;
     });
 
     add("Panigale V4", "1.1 L counter-rotating V4, 14,000 rpm wail", [](EngineSpec& s) {
@@ -2146,6 +2251,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.inLevel = 0.55; s.mass = 198; s.vmax = 299; s.gears = 6; s.spread = 2.7; s.shiftTime = 0.055;
         s.block = {{1500, 3100, 5600}};
         s.grip = 1.10; s.squeal = 0.7; s.pedalTime = 0.13; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Sequential;
     });
 
     add("McLaren F1 V12", "6.1 L, no catalysts, the 240 mph original", [](EngineSpec& s) {
@@ -2157,6 +2263,7 @@ static std::vector<EngineSpec> makeEngines() {
         s.crossAfter = 0; s.crossMix = 0.25; s.steep = 1.15; s.crackle = 0.5;
         s.inLevel = 0.50; s.mass = 1140; s.vmax = 386; s.gears = 6; s.shiftTime = 0.30; s.pedalTime = 0.17;
         s.grip = 1.0; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
     });
 
     return list;

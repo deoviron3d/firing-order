@@ -3,6 +3,11 @@
 // main thread through a ScriptProcessorNode, and wires up touch pedals.
 // ScriptProcessor is deprecated but works everywhere including mobile Safari;
 // moving the render loop to an AudioWorklet is a follow-up (see README.md).
+//
+// Touch: every control uses Pointer Events with capture, so several fingers
+// can hold GAS, BRAKE and the gear buttons at the same time. Holding a gear
+// button repeats the shift. Pedals track each pointer separately, so lifting
+// one finger does not cancel another finger still holding the same pedal.
 
 import { WASI, File, OpenFile, ConsoleStdout } from './vendor/wasi-shim/index.js';
 
@@ -11,14 +16,17 @@ const els = {
   engine: $('engine'), nowasm: $('nowasm'), rpmbar: $('rpmbar'), rpm: $('rpm'),
   speed: $('speed'), gear: $('gear'), autoBtn: $('autoBtn'), tracBtn: $('tracBtn'),
   ignBtn: $('ignBtn'), vol: $('vol'), startBtn: $('startBtn'),
+  prevEng: $('prevEng'), nextEng: $('nextEng'), gbLabel: $('gbLabel'), muteBtn: $('muteBtn'),
 };
 
 let ex = null;                 // wasm exports
 let actx = null;
 let redline = 6500;
 const pedals = { gas: 0, brake: 0, clutch: 0 };
-let autoOn = true, tracOn = true;
+const pedalPtrs = { gas: new Set(), brake: new Set(), clutch: new Set() };
+let autoOn = true, tracOn = true, muted = false;
 const pendingL = [], pendingR = [];   // rendered 48 kHz samples waiting to play
+const GB_NAMES = ['MANUAL', 'AUTOMATIC', 'DCT', 'SEQUENTIAL'];
 
 function readCString(ptr) {
   const mem = new Uint8Array(ex.memory.buffer);
@@ -50,10 +58,23 @@ async function initWasm() {
 
 function selectEngine(i) {
   ex.fo_select(i);
-  ex.fo_set_auto(autoOn ? 1 : 0);
+  const gb = ex.fo_gearbox ? ex.fo_gearbox() : 0;      // -1 propeller, 0 manual, 1 auto, 2 DCT, 3 sequential
+  const gears = ex.fo_gears ? ex.fo_gears() : 0;
+  setAuto(gb > 0);                                     // row it yourself only in the manual cars
   ex.fo_set_traction(tracOn ? 1 : 0);
   redline = ex.fo_redline() || 6500;
+  els.gbLabel.textContent = gb < 0 ? 'AIRCRAFT PROPELLER'
+    : gears === 1 ? 'SINGLE SPEED'
+    : `${gears}-SPEED ${GB_NAMES[gb] || 'MANUAL'}${gb === 0 ? ' — ROW IT YOURSELF' : ''}`;
   pendingL.length = 0; pendingR.length = 0;
+}
+
+function stepEngine(d) {
+  if (!ex) return;
+  const n = ex.fo_count();
+  const i = (Number(els.engine.value) + d + n) % n;
+  els.engine.value = i;
+  selectEngine(i);
 }
 
 function updateHud() {
@@ -69,7 +90,9 @@ function startAudio() {
   actx = new (window.AudioContext || window.webkitAudioContext)();
   const scratch = ex.malloc(2048 * 2 * 4);
   const ratio = 48000 / actx.sampleRate;       // the core renders at 48 kHz
-  const node = actx.createScriptProcessor(4096, 0, 2);
+  // 2048-sample blocks (not 4096) keep pedal-to-sound latency low on phones;
+  // the render-ahead loop below is unchanged.
+  const node = actx.createScriptProcessor(2048, 0, 2);
   let lastHud = 0;
   node.onaudioprocess = (ev) => {
     const outL = ev.outputBuffer.getChannelData(0);
@@ -96,31 +119,70 @@ function startAudio() {
   els.startBtn.disabled = true;
 }
 
+function resumeAudio() { if (actx && actx.state !== 'running') actx.resume().catch(() => {}); }
+document.addEventListener('pointerdown', resumeAudio, { capture: true });   // iOS interruptions etc.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) resumeAudio(); });
+
 // --- controls ---------------------------------------------------------------
 function bindPedal(id, key) {
   const el = $(id);
-  const on = (e) => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) {} pedals[key] = 1; el.classList.add('down'); };
-  const off = () => { pedals[key] = 0; el.classList.remove('down'); };
-  el.addEventListener('pointerdown', on);
-  el.addEventListener('pointerup', off);
-  el.addEventListener('pointercancel', off);
-  el.addEventListener('lostpointercapture', off);
+  const press = (e) => {
+    e.preventDefault();
+    try { el.setPointerCapture(e.pointerId); } catch (_) {}
+    pedalPtrs[key].add(e.pointerId);
+    pedals[key] = 1;
+    el.classList.add('down');
+    resumeAudio();
+  };
+  const release = (e) => {
+    pedalPtrs[key].delete(e.pointerId);
+    if (pedalPtrs[key].size === 0) { pedals[key] = 0; el.classList.remove('down'); }
+  };
+  el.addEventListener('pointerdown', press);
+  el.addEventListener('pointerup', release);
+  el.addEventListener('pointercancel', release);
+  el.addEventListener('lostpointercapture', release);
   el.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 bindPedal('pGas', 'gas');
 bindPedal('pBrake', 'brake');
 bindPedal('pClutch', 'clutch');
 
-$('shiftUp').addEventListener('pointerdown', (e) => { e.preventDefault(); if (ex) ex.fo_shift(1); });
-$('shiftDown').addEventListener('pointerdown', (e) => { e.preventDefault(); if (ex) ex.fo_shift(-1); });
+function bindShift(id, dir) {
+  const el = $(id);
+  let delay = null, repeat = null;
+  const stop = () => { clearTimeout(delay); clearInterval(repeat); delay = repeat = null; el.classList.remove('down'); };
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    try { el.setPointerCapture(e.pointerId); } catch (_) {}
+    stop();
+    el.classList.add('down');
+    if (navigator.vibrate) navigator.vibrate(8);
+    if (ex) ex.fo_shift(dir);
+    resumeAudio();
+    delay = setTimeout(() => { repeat = setInterval(() => { if (ex) ex.fo_shift(dir); }, 200); }, 380);   // hold to run through the gears
+  });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(t, stop);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+bindShift('shiftUp', 1);
+bindShift('shiftDown', -1);
 
 function setAuto(on) { autoOn = on; els.autoBtn.classList.toggle('on', on); if (ex) ex.fo_set_auto(on ? 1 : 0); }
 function setTrac(on) { tracOn = on; els.tracBtn.classList.toggle('on', on); if (ex) ex.fo_set_traction(on ? 1 : 0); }
 els.autoBtn.addEventListener('click', () => setAuto(!autoOn));
 els.tracBtn.addEventListener('click', () => setTrac(!tracOn));
 els.ignBtn.addEventListener('click', () => { if (ex) ex.fo_ignite(); });
-els.vol.addEventListener('input', () => { if (ex) ex.fo_set_volume((Number(els.vol.value) / 100) * 1.2); });
+els.muteBtn.addEventListener('click', () => {
+  muted = !muted;
+  els.muteBtn.classList.toggle('on', muted);
+  els.muteBtn.setAttribute('aria-pressed', String(muted));
+  if (ex) ex.fo_set_volume(muted ? 0 : (Number(els.vol.value) / 100) * 1.2);
+});
+els.vol.addEventListener('input', () => { if (ex && !muted) ex.fo_set_volume((Number(els.vol.value) / 100) * 1.2); });
 els.engine.addEventListener('change', () => { if (ex) selectEngine(Number(els.engine.value)); });
+els.prevEng.addEventListener('click', () => stepEngine(-1));
+els.nextEng.addEventListener('click', () => stepEngine(1));
 els.startBtn.addEventListener('click', () => { if (ex && !actx) { startAudio(); actx.resume(); } });
 
 const keyMap = { KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake', KeyV: 'clutch' };

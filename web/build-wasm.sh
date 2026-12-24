@@ -18,7 +18,7 @@ else
   exit 1
 fi
 
-EXPORTS="fo_count fo_name fo_redline fo_select fo_pedals fo_shift fo_ignite
+EXPORTS="fo_count fo_name fo_redline fo_gearbox fo_gears fo_select fo_pedals fo_shift fo_ignite
 fo_set_auto fo_set_traction fo_set_volume fo_render fo_rpm fo_kmh fo_gear malloc free"
 EXP=""
 for s in $EXPORTS; do EXP="$EXP -Wl,--export=$s"; done

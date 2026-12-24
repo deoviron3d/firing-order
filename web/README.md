@@ -17,8 +17,10 @@ python3 -m http.server --directory web 8000
 
 Tap **Start sound** (browsers require a gesture before audio), pick an engine,
 and hold **GAS**. Hold **BRAKE + GAS** together for launch control, then let
-go of **BRAKE**. The page defaults to the automatic gearbox; turn AUTO off to
-use the gear buttons (or `X`/`Z`).
+go of **BRAKE**. Every control works held down and with several fingers at
+once — hold +/− to run through the gears. The gearbox mode follows the car:
+automatics, DCTs and sequentials start in AUTO; manuals start with AUTO off
+so you row the gears yourself (toggle AUTO any time, or press `G`).
 
 ## How it fits together
 
@@ -35,7 +37,9 @@ use the gear buttons (or `X`/`Z`).
 - [x] Engine core split out and verified byte-identical to the single-file build
 - [x] Web host C++ API, proven by compiling and running it natively
 - [x] Touch dashboard page
-- [ ] Build the `.wasm` (needs wasi-sdk/Emscripten; CI can do this)
-- [ ] Move rendering to an AudioWorklet (lower latency, frees the main thread)
+- [x] Build the `.wasm` (wasi-sdk; the `wasm` GitHub workflow builds it,
+  smoke-tests it under Node WASI, and uploads it as an artifact)
+- [ ] Move rendering to an AudioWorklet (lower latency, frees the main thread;
+  interim: 2048-sample ScriptProcessor blocks keep touch latency low)
 - [ ] Race mode (`F` in the terminal version) for the web build
 - [ ] Host it online and link from the main README
