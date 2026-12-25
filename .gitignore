@@ -6,6 +6,7 @@
 *.o
 *.obj
 /firing-order
+/web/firing-order-core.wasm
 .vs/
 .vscode/
 .DS_Store

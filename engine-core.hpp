@@ -4,10 +4,9 @@
 // =============================================================================
 //
 //  Everything here is pure C++17 with no operating-system calls: the engine
-//  simulation, the 72 engine descriptions, the microphone/studio mixing and
-//  the auto-driver. The terminal program in firing-order.cpp includes this
-//  header, and so does the browser version in web/main.cpp (compiled to
-//  WebAssembly). If you add an engine, add it at the end of makeEngines() in
+//  simulation, the 92 engine descriptions, the microphone/studio mixing and
+//  the auto-driver. The terminal program and the WebAssembly host include this
+//  header. If you add an engine, add it at the end of makeEngines() in
 //  section 5 below; do not renumber the existing ones.
 
 #pragma once
@@ -252,7 +251,7 @@ struct EngineSpec {
     double cdA = 0;                              // optional drag area, m^2 (0 = derived from vmax)
 };
 
-static const char* gearboxName(const EngineSpec& s) {
+[[maybe_unused]] static const char* gearboxName(const EngineSpec& s) {
     static thread_local char buf[48];
     if (s.propeller) return "aircraft propeller";
     const char* kind = s.gearbox == Gearbox::Auto ? "automatic" : s.gearbox == Gearbox::DCT ? "DCT"
@@ -298,7 +297,9 @@ public:
     bool valveOpenNow() const { return valveMode == 1 || (valveMode == 2 && valveAutoOpen); }
     void setDragScale(double s) { dragScale = clampd(s, 0.3, 1.5); }   // slipstreaming: the car ahead punches a hole in the air
     void toggleIgnition()      { if (ignition) ignition = false; else start(); }
-    void start()               { ignition = true; starter = 5.0; catchT = 0.45 + 0.5 * rng.uni(); flarePending = true; startFlare = 0; }
+    void setCold(double c)     { cold = coldNow = clampd(c, 0, 1); }
+    void coldStart()           { neutral(); ignition = false; starter = 0; coolT = 0.4; }  // stops first, then restarts cold
+    void start()               { ignition = true; starter = 5.0; catchT = 0.45 + 0.5 * rng.uni(); flarePending = true; startFlare = 0; coolT = 0; }
     void warmStart()           { ignition = true; catchT = 0; flarePending = false; startFlare = 0; omega = spec.idle * 2 * PI / 60; }
 
     enum class Shift { Ok, AtEnd, TooFast };
@@ -416,7 +417,7 @@ private:
     double startFlare = 0; bool flarePending = false;   // revs jump when the engine catches, then settle
     bool   limiting = false, overrun = false, cutSpark = false;
     bool   fuelLimiting = false, deactOn = false, jakeOn = false, lagOn = false, vtecOn = false;
-    double cold = 1, coldNow = 1, softCut = 0, vvtNow = 0, vtecState = 0, deactT = 0, rootsBoost = 0, convMult = 1;
+    double cold = 1, coldNow = 1, coolT = 0, softCut = 0, vvtNow = 0, vtecState = 0, deactT = 0, rootsBoost = 0, convMult = 1;
     bool   holdRpm = false;
     // gearbox and clutch
     int    gear = 0, shiftFrom = 0, shiftTo = 0, queued = 0;
@@ -652,6 +653,7 @@ private:
         thrLP += (want > thrLP ? kOpen : kClose) * (want - thrLP);
 
         // Warm-up: a cold engine idles fast, drags more and burns rougher until it warms.
+        if (coolT > 0 && omega < 1 && (coolT -= DT) <= 0) { setCold(1); start(); }
         if (!ignition) cold += (1 - cold) * DT * 0.004;
         else cold = clampd(cold * (1 - DT * (0.16 + 0.55 * clampd(thrLP + 0.3 * r / red, 0, 1))), 0, 1);
         coldNow = cold;
@@ -2671,8 +2673,7 @@ static std::vector<EngineSpec> makeEngines() {
 enum class Mic { Outside = 0, EngineBay = 1, Cabin = 2 };
 [[maybe_unused]] static const char* micName(int m) { return m == 0 ? "Outside" : (m == 1 ? "Engine bay" : "Cabin"); }
 
-// On wasm (wasi-sdk, no threads) std::atomic<double> has no lock-free form and
-// the browser host is single-threaded, so plain values behind the same API.
+// The WASI reactor is single-threaded; use plain values where std::atomic<double> is not lock-free.
 #if defined(__wasm__)
 struct AtomicInt { int v = 0; AtomicInt(int x = 0) : v(x) {} int load() const { return v; } void store(int x) { v = x; } operator int() const { return v; } AtomicInt& operator=(int x) { v = x; return *this; } };
 struct AtomicDouble { double v = 0; AtomicDouble(double x = 0) : v(x) {} double load() const { return v; } void store(double x) { v = x; } operator double() const { return v; } AtomicDouble& operator=(double x) { v = x; return *this; } };

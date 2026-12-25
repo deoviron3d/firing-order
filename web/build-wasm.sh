@@ -27,5 +27,5 @@ echo "Building web/firing-order-core.wasm with $CXX ..."
 "$CXX" --target=wasm32-wasip1 -mexec-model=reactor -O2 -std=c++17 -fno-exceptions -Wall -Wextra \
   $EXP -Wl,--export-memory \
   web/main.cpp -o web/firing-order-core.wasm
-echo "Built web/firing-order-core.wasm — serve this folder and open index.html:"
-echo "  python3 -m http.server --directory web 8000"
+echo "Built web/firing-order-core.wasm. Smoke-test it with:"
+echo "  node --experimental-wasi-unstable-preview1 web/smoke-test.mjs"

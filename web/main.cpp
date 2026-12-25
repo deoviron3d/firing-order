@@ -1,11 +1,11 @@
 // =============================================================================
-//  FIRING ORDER  -  browser host (compiled to WebAssembly, see build-wasm.sh)
+//  FIRING ORDER  -  WebAssembly host (see build-wasm.sh)
 //  SPDX-License-Identifier: MIT
 // =============================================================================
 //
 //  A tiny C ABI over engine-core.hpp so the same simulation that drives the
-//  terminal program can render samples for a web page. The JavaScript host
-//  (app.js) owns the audio device and calls fo_render() for each block.
+//  terminal program can render samples for any host. The caller owns the
+//  audio device and calls fo_render() for each block.
 //
 //    int         fo_count()                  number of engines (92)
 //    const char* fo_name(int i)              engine i's name (0-based)
@@ -39,7 +39,7 @@
 //    clang++ --target=wasm32-wasip1 -mexec-model=reactor -O2 -std=c++17
 //        -Wl,--export=fo_count ... web/main.cpp -o web/firing-order-core.wasm
 //  web/build-wasm.sh does exactly this. The same file also compiles natively
-//  (g++ web/main.cpp) for testing the API without a browser.
+//  for testing the API in a native host.
 
 #include "../engine-core.hpp"
 

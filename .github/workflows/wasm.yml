@@ -1,9 +1,7 @@
 name: wasm
 
-# Builds the browser version's WebAssembly module (web/main.cpp +
-# engine-core.hpp) with wasi-sdk, smoke-tests it under Node's WASI, and
-# uploads it as an artifact. The playable page is web/index.html; it picks
-# up firing-order-core.wasm from the same folder when served.
+# Builds the headless WebAssembly module (web/main.cpp + engine-core.hpp)
+# with wasi-sdk, smoke-tests it under Node's WASI, and uploads it as an artifact.
 
 on:
   push:
@@ -16,7 +14,7 @@ permissions:
 
 jobs:
   wasm:
-    name: browser build (wasm)
+    name: WebAssembly core (wasm)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
