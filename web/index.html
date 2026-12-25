@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Firing Order — engine sound simulator</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+  html { overscroll-behavior: none; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #101114; color: #e8e8e8;
+    min-height: 100dvh; display: flex; flex-direction: column;
+    padding: calc(8px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom));
+    gap: 10px; overscroll-behavior: none;
+  }
+  header { display: flex; align-items: center; gap: 10px; }
+  h1 { font-size: 17px; margin: 0; letter-spacing: .12em; font-weight: 800; white-space: nowrap; }
+  h1 span { color: #ffb000; }
+  #engineBtn {
+    flex: 1; min-width: 0; font-size: 15px; padding: 9px 8px; border-radius: 8px; cursor: pointer;
+    background: #1c1e24; color: #fff; border: 1px solid #343845; font-family: inherit; text-align: left;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #nowasm {
+    background: #3a2a12; border: 1px solid #8a6414; border-radius: 10px;
+    padding: 12px 14px; font-size: 14px; line-height: 1.5;
+  }
+  #nowasm code { background: #00000055; padding: 1px 5px; border-radius: 4px; }
+  #dash { background: #1c1e24; border: 1px solid #343845; border-radius: 12px; padding: 8px 12px; }
+  #rpmwrap { position: relative; height: 14px; background: #0b0c0e; border-radius: 6px; overflow: hidden; }
+  #rpmbar { height: 100%; width: 0%; background: linear-gradient(90deg, #2fae5f, #ffb000 75%, #e5322d); transition: width 60ms linear; }
+  #redline { position: absolute; top: 0; bottom: 0; width: 3px; background: #fff; opacity: .85; }
+  #readouts { display: flex; justify-content: space-between; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  #readouts b { font-size: 17px; }
+  #readouts .lab { display: block; font-size: 10px; letter-spacing: .15em; color: #9aa0b0; }
+  #readouts .cell { text-align: center; }
+  #gear { color: #ffb000; }
+  #toggles { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; }
+  .tog {
+    flex: 1 1 auto; min-height: 42px; padding: 6px 8px; border-radius: 10px; cursor: pointer;
+    background: #262a33; color: #c9cedb; border: 1px solid #3c4252; font-size: 12px; font-weight: 700; letter-spacing: .06em;
+  }
+  .tog.on { background: #31452f; color: #b9f2c0; border-color: #4c7a4c; }
+  #racePanel { margin-top: 8px; }
+  #raceLights { display: flex; gap: 12px; justify-content: center; margin: 4px 0 6px; }
+  .lamp { width: 26px; height: 26px; border-radius: 50%; background: #232323; border: 2px solid #555; }
+  .lamp.on { background: #ffb300; border-color: #ffb300; box-shadow: 0 0 14px #ffb300; }
+  .lamp.green.on { background: #37e08b; border-color: #37e08b; box-shadow: 0 0 14px #37e08b; }
+  .lamp.red.on { background: #ff4040; border-color: #ff4040; box-shadow: 0 0 14px #ff4040; }
+  #raceInfo { text-align: center; min-height: 1.3em; font-size: 14px; color: #ddd; }
+  #raceBtns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 6px; }
+  #volwrap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #9aa0b0; padding: 0 2px; }
+  #vol { width: 90px; accent-color: #ffb000; }
+  #audioPanel { background: #1c1e24; border: 1px solid #343845; border-radius: 10px; padding: 8px; }
+  #audioPanel[hidden] { display: none; }
+  .audio-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+  .audio-row .label { color: #9aa0b0; font-size: 10px; letter-spacing: .12em; min-width: 44px; }
+  .audio-row .tog { min-height: 34px; padding: 4px 6px; font-size: 10px; }
+  #wetValue { min-width: 34px; text-align: center; font-size: 12px; }
+  #audioStatus, #recordStatus { margin: 4px 0 0; font-size: 10px; color: #9aa0b0; letter-spacing: .08em; }
+  #gearbtns { display: flex; gap: 8px; }
+  #gearbtns button {
+    flex: 1; min-height: 58px; border-radius: 10px; cursor: pointer; touch-action: none;
+    background: #262a33; color: #fff; border: 1px solid #3c4252; font-size: 16px; font-weight: 800;
+  }
+  #gearbtns button:active { background: #3a4152; }
+  #pedals { display: flex; gap: 10px; flex: 1; min-height: 190px; margin-top: auto; }
+  .pedal {
+    flex: 1; border-radius: 14px; border: 1px solid #3c4252; cursor: pointer; touch-action: none;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    background: #262a33; color: #fff; font-size: 18px; font-weight: 800; letter-spacing: .08em;
+  }
+  .pedal.small { flex: .6; font-size: 14px; }
+  .pedal.gas { flex: 1.5; background: #23402a; border-color: #3d6b48; }
+  .pedal.brake { background: #402323; border-color: #6b3d3d; }
+  .pedal.down { filter: brightness(1.7); }
+  #startBtn {
+    min-height: 46px; border-radius: 12px; border: 0; cursor: pointer;
+    background: #ffb000; color: #161310; font-size: 17px; font-weight: 800;
+  }
+  #startBtn:disabled { opacity: .4; cursor: default; }
+  .navbtn {
+    width: 48px; min-height: 44px; flex: none; border-radius: 10px; cursor: pointer; touch-action: none;
+    background: #262a33; color: #fff; border: 1px solid #3c4252; font-size: 22px; line-height: 1;
+  }
+  .navbtn:active { background: #3a4152; }
+  #gbLabel { font-size: 11px; letter-spacing: .14em; color: #ffb000; text-align: center; min-height: 14px; margin-top: -4px; }
+  #gearbtns button.down { background: #3a4152; }
+  @media (max-height: 520px) {
+    body { gap: 6px; }
+    .hint { display: none; }
+    #pedals { min-height: 104px; }
+    #dash { padding: 8px 12px; }
+    .tog { min-height: 42px; }
+    #gearbtns button { min-height: 44px; }
+  }
+  #picker {
+    position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; gap: 10px;
+    background: #101114;
+    padding: calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom));
+  }
+  #picker[hidden] { display: none; }
+  #pickerHead { display: flex; align-items: center; justify-content: space-between; }
+  #pickerTitle { font-weight: 800; letter-spacing: .12em; font-size: 14px; }
+  #pickerGrid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
+  @media (orientation: landscape) { #pickerGrid { grid-template-columns: repeat(3, 1fr); } }
+  .carbtn {
+    min-height: 52px; border-radius: 10px; cursor: pointer;
+    background: #1c1e24; color: #e8e8e8; border: 1px solid #343845; font-size: 13px; font-weight: 700; padding: 8px 10px; text-align: left;
+  }
+  .carbtn:active { background: #3a4152; }
+  .carbtn.sel { border-color: #ffb000; color: #ffb000; }
+  #pickerFoot { display: flex; align-items: center; justify-content: space-between; }
+  #pageInfo { font-variant-numeric: tabular-nums; color: #9aa0b0; font-size: 13px; }
+  .hint { margin: 0; font-size: 11px; color: #8b93a5; line-height: 1.45; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>FIRING<span>ORDER</span></h1>
+    <button id="prevEng" class="navbtn" aria-label="Previous engine">&#8249;</button>
+    <button id="engineBtn" aria-label="Choose engine"></button>
+    <button id="nextEng" class="navbtn" aria-label="Next engine">&#8250;</button>
+  </header>
+
+  <div id="gbLabel" aria-live="polite">&nbsp;</div>
+
+  <div id="picker" hidden>
+    <div id="pickerHead">
+      <span id="pickerTitle">ENGINES</span>
+      <button id="pickerClose" class="navbtn" aria-label="Close">&#10005;</button>
+    </div>
+    <div id="pickerGrid"></div>
+    <div id="pickerFoot">
+      <button id="pagePrev" class="navbtn" aria-label="Previous page">&#8249;</button>
+      <span id="pageInfo">1 / 1</span>
+      <button id="pageNext" class="navbtn" aria-label="Next page">&#8250;</button>
+    </div>
+  </div>
+
+  <div id="nowasm" hidden>
+    The WebAssembly engine (<code>firing-order-core.wasm</code>) hasn't been built yet.
+    Build it with <code>./web/build-wasm.sh</code> (needs wasi-sdk) next to this page,
+    then reload. See <code>web/README.md</code>.
+  </div>
+
+  <section id="dash">
+    <div id="rpmwrap"><div id="rpmbar"></div><div id="redline"></div></div>
+    <div id="readouts">
+      <div class="cell"><span id="rpm" class="v"><b>0</b></span><span class="lab">RPM</span></div>
+      <div class="cell"><span id="speed" class="v"><b>0</b></span><span class="lab">KM/H</span></div>
+      <div class="cell"><span id="gear" class="v"><b>N</b></span><span class="lab">GEAR</span></div>
+    </div>
+  </section>
+
+  <section id="toggles">
+    <button id="autoBtn" class="tog on">AUTO&nbsp;GEARBOX</button>
+    <button id="tracBtn" class="tog on">TRACTION</button>
+    <button id="crackleBtn" class="tog on">CRACKLE</button>
+    <button id="valveBtn" class="tog on">VALVE OPEN</button>
+    <button id="raceBtn" class="tog">RACE</button>
+    <button id="ignBtn" class="tog">IGNITION</button>
+    <button id="muteBtn" class="tog" aria-pressed="false">MUTE</button>
+    <button id="audioBtn" class="tog" aria-expanded="false">AUDIO</button>
+    <button id="recordBtn" class="tog">RECORD WAV</button>
+    <button id="drivebyBtn" class="tog">DRIVE-BY WAV</button>
+    <label id="volwrap">VOL <input id="vol" type="range" min="0" max="100" value="60"></label>
+  </section>
+
+  <section id="audioPanel" hidden>
+    <div class="audio-row"><span class="label">MIC</span>
+      <button class="tog on" data-mic="exhaust">EXHAUST</button><button class="tog" data-mic="intake">INTAKE</button><button class="tog" data-mic="cabin">CABIN</button><button class="tog" data-mic="roadside">ROADSIDE</button>
+    </div>
+    <div class="audio-row"><span class="label">SPACE</span>
+      <button class="tog" data-space="garage">GARAGE</button><button class="tog" data-space="tunnel">TUNNEL</button><button class="tog" data-space="underpass">UNDERPASS</button><button class="tog on" data-space="open">OPEN ROAD</button>
+    </div>
+    <div class="audio-row"><span class="label">WET</span><button id="wetDown" class="tog" aria-label="Less reverb">−</button><span id="wetValue">65%</span><button id="wetUp" class="tog" aria-label="More reverb">+</button></div>
+    <div class="audio-row"><span class="label">LAYERS</span>
+      <button class="tog on" data-layer="intake" data-label="INTAKE">INTAKE 100%</button><button class="tog on" data-layer="tick" data-label="TICK">TICK 100%</button><button class="tog on" data-layer="turbo" data-label="TURBO">TURBO 100%</button><button class="tog on" data-layer="supercharger" data-label="WHINE">WHINE 100%</button>
+    </div>
+    <p id="audioStatus" aria-live="polite">SYNTH ONLY</p><p id="recordStatus" aria-live="polite"></p>
+  </section>
+
+  <section id="gearbtns">
+    <button id="shiftDown" aria-label="Gear down">&#8722; GEAR</button>
+    <button id="shiftUp" aria-label="Gear up">+ GEAR</button>
+  </section>
+
+  <section id="racePanel" hidden>
+    <div id="raceLights"><span class="lamp"></span><span class="lamp"></span><span class="lamp"></span><span class="lamp green"></span></div>
+    <div id="raceInfo">Pick a distance and hit START RACE</div>
+    <div id="raceBtns">
+      <button class="tog rdist on" data-dist="402">402 m</button>
+      <button class="tog rdist" data-dist="805">805 m</button>
+      <button class="tog rdist" data-dist="1000">1000 m</button>
+      <button id="raceGo" class="tog">START RACE</button>
+      <button id="raceAgain" class="tog" hidden>REMATCH</button>
+      <button id="raceNew" class="tog" hidden>NEW RIVAL</button>
+      <button id="raceExit" class="tog">EXIT</button>
+    </div>
+  </section>
+
+  <section id="pedals">
+    <button id="pClutch" class="pedal small">CLUTCH</button>
+    <button id="pBrake" class="pedal brake">BRAKE</button>
+    <button id="pGas" class="pedal gas">GAS</button>
+  </section>
+
+  <button id="startBtn" disabled>&#9654; Start sound</button>
+  <p class="hint">
+    Hold GAS + BRAKE together for launch control, then release BRAKE.
+    Every control works held down and with several fingers at once — hold +/− to run through the gears.
+    Tap the engine name for the full list, or ‹ › to flick through them.
+    RACE puts a rival in 3D beside you; headphones recommended. AUDIO selects microphones, spaces and independent layers.
+  </p>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -107,7 +107,7 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 
 ## WebAssembly
 
-The same simulation is available as a headless WebAssembly module with a C ABI; no browser UI is included. See [web/README.md](web/README.md) for the build and Node smoke test.
+The same simulation is available as a WebAssembly module with a C ABI and a button-only browser host (AudioWorklet, microphones, reverb, HRTF rival and optional family textures). The headless ABI is still available. See [web/README.md](web/README.md) for build, preview and tests.
 
 ## Add your own engine
 

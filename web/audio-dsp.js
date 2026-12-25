@@ -1,0 +1,256 @@
+// Shared by the AudioWorklet, the ScriptProcessor fallback and offline WAVs.
+export const MICS = {
+  exhaust: { core: 0, low: 0, mid: 0.5, high: 0.8, wet: 1, intake: 0.55, tick: 0.8, blower: 0.65 },
+  intake: { core: 1, low: -2, mid: 2.5, high: 3.5, wet: 0.8, intake: 1.5, tick: 2.0, blower: 1.6 },
+  cabin: { core: 2, low: 5, mid: -2, high: -8, wet: 0.35, intake: 0.75, tick: 0.55, blower: 0.35 },
+  roadside: { core: 0, low: -1.5, mid: -1, high: -3, wet: 1.65, intake: 0.3, tick: 0.35, blower: 0.35 },
+};
+export const SPACES = {
+  garage: { duration: 1.15, decay: 3.8, wet: 0.17, early: 0.36, tone: 0.52, seed: 11 },
+  tunnel: { duration: 2.35, decay: 2.2, wet: 0.27, early: 0.55, tone: 0.72, seed: 23 },
+  underpass: { duration: 1.45, decay: 3.1, wet: 0.21, early: 0.58, tone: 0.42, seed: 37 },
+  open: { duration: 0.42, decay: 9, wet: 0.045, early: 0.16, tone: 0.25, seed: 53 },
+};
+export const LAYER_DEFAULTS = { intake: 1, tick: 1, turbo: 1, supercharger: 1 };
+export const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
+export const smooth = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
+
+export class LiftTracker {
+  constructor() { this.previous = 0; this.lift = 0; this.bov = 0; }
+  update(t, dt = 1 / 30) {
+    const throttle = clamp(t.throttle || 0), rpm = t.rpm || 0, red = t.redline || 6500;
+    const drop = this.previous - throttle;
+    if (drop > 0.055 && rpm > (t.idle || 750) * 1.4) this.lift = Math.max(this.lift, clamp(drop * 1.8));
+    this.lift *= Math.exp(-dt / 1.05);
+    if (drop > 0.12 && this.previous > 0.45 && (t.boost || 0) > 0.18 && t.blown === 1 && t.bov) this.bov = 1;
+    this.bov *= Math.exp(-dt / 0.32);
+    this.previous = throttle;
+    return { lift: this.lift * clamp(rpm / (red * 0.45)), bov: this.bov };
+  }
+}
+
+class Filter {
+  constructor() { this.z = 0; }
+  low(x, hz, rate = 48000) { const a = 1 - Math.exp(-2 * Math.PI * hz / rate); this.z += a * (x - this.z); return this.z; }
+  high(x, hz, rate = 48000) { return x - this.low(x, hz, rate); }
+}
+
+export class FoMixer {
+  constructor(rate = 48000) {
+    this.rate = rate; this.mic = 'exhaust'; this.gains = { ...LAYER_DEFAULTS }; this.crackle = true;
+    this.t = {}; this.lift = new LiftTracker(); this.liftValue = 0; this.bovValue = 0;
+    this.lowL = new Filter(); this.lowR = new Filter(); this.inFilter = new Filter(); this.mechFilter = new Filter();
+    this.blowerFilter = new Filter(); this.airLow = new Filter(); this.airHigh = new Filter(); this.bovFilter = new Filter();
+    this.delay = new Float32Array(32); this.delayPos = 0; this.phase = 0; this.tickPhase = 0; this.tick = 0; this.pop = 0;
+    this.seed = 0x6d2b79f5;
+  }
+  noise() { let x = this.seed; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed = x >>> 0; return (this.seed / 0x100000000) * 2 - 1; }
+  config(mic, gains, crackle) {
+    if (MICS[mic]) this.mic = mic;
+    if (gains) for (const k of Object.keys(LAYER_DEFAULTS)) if (Number.isFinite(gains[k])) this.gains[k] = clamp(gains[k], 0, 1.5);
+    if (typeof crackle === 'boolean') this.crackle = crackle;
+  }
+  telemetry(t, dt = 1 / 30) { this.t = t; const x = this.lift.update(t, dt); this.liftValue = x.lift; this.bovValue = x.bov; }
+  process(l, r, intake, mech, blower, out, i) {
+    const t = this.t, mic = MICS[this.mic], throttle = clamp(t.throttle || 0), rpm = Math.max(0, t.rpm || 0);
+    const idle = t.idle || 750, red = t.redline || 6500, n = clamp(rpm / red), boost = clamp((t.boost || 0) / (t.boostMax || 1.2));
+    const lowL = this.lowL.low(l, 2100, this.rate), lowR = this.lowR.low(r, 2100, this.rate);
+    const brightness = 0.08 + 0.48 * throttle + 0.13 * n - 0.16 * this.liftValue;
+    const pressure = 0.10 * throttle + 0.05 * boost;
+    l += (l - lowL) * brightness + lowL * pressure; r += (r - lowR) * brightness + lowR * pressure;
+    const enabled = t.running !== 0 && !t.propeller && !t.flap;
+    let air = 0, tick = 0, forced = 0;
+    if (enabled) {
+      const noise = this.noise();
+      const whoosh = this.airHigh.high(this.airLow.low(noise, 1600, this.rate), 170, this.rate);
+      air = this.inFilter.low(intake, 2400, this.rate) * mic.intake + whoosh * 0.024 * throttle * throttle * (0.3 + 0.7 * n);
+      const idleWeight = clamp((idle * 2.2 - rpm) / (idle * 1.2));
+      const tickRate = Math.max(8, rpm / 60 * Math.max(2, (t.cylinders || 4) / 2));
+      this.tickPhase += tickRate / this.rate;
+      if (this.tickPhase >= 1) { this.tickPhase -= 1; this.tick = 1; }
+      this.tick *= Math.exp(-1 / (this.rate * 0.006));
+      const tickNoise = this.mechFilter.high(noise, 650, this.rate);
+      tick = mech * mic.tick + tickNoise * this.tick * idleWeight * (1 - throttle * 0.75) * 0.026;
+      const rawBlower = this.blowerFilter.low(blower, 6500, this.rate) * mic.blower;
+      if (t.blown === 1) {
+        const freq = 320 + 1900 * Math.sqrt(boost);
+        this.phase = (this.phase + freq / this.rate) % 1;
+        const spool = (Math.sin(this.phase * 2 * Math.PI) + 0.25 * Math.sin(this.phase * 4 * Math.PI)) * 0.016 * boost * (0.35 + 0.65 * throttle);
+        const bov = this.bovFilter.high(noise, 850, this.rate) * this.bovValue * 0.045 * (t.bov === 2 ? 0.7 + 0.3 * Math.sin(this.phase * 35) : 1);
+        forced = (rawBlower + spool + bov) * this.gains.turbo;
+      } else if (t.blown === 2 || t.blown === 3) {
+        const freq = Math.min(11000, rpm / 60 * (t.blown === 3 ? 9.2 * 6 : 2.15 * 6));
+        this.phase = (this.phase + freq / this.rate) % 1;
+        const whine = (Math.sin(this.phase * 2 * Math.PI) + 0.38 * Math.sin(this.phase * 4 * Math.PI + 0.5)) * 0.014 * (0.15 + 0.85 * boost) * (0.25 + 0.75 * n);
+        forced = (rawBlower + whine) * this.gains.supercharger;
+      }
+      const tune = clamp(t.crackleTune || 0);
+      if (this.crackle && tune && this.liftValue > 0.08 && n > 0.18) {
+        const density = (2 + 13 * tune) * this.liftValue * n;
+        if (this.noise() > 1 - density / this.rate * 2) this.pop = 0.6 + 0.4 * Math.abs(this.noise());
+      }
+      this.pop *= Math.exp(-1 / (this.rate * 0.018));
+      const crackle = this.pop * this.noise() * 0.055 * tune * (this.mic === 'cabin' ? 0.4 : 1);
+      if (this.crackle) { l += crackle; r += crackle * 0.8; }
+    } else {
+      this.tick = 0; this.pop = 0;
+      if (!t.propeller && !t.flap) {
+        air = this.inFilter.low(intake, 2400, this.rate) * mic.intake; tick = mech * mic.tick;
+        if (t.blown === 1) forced = this.blowerFilter.low(blower, 6500, this.rate) * mic.blower * this.gains.turbo;
+        else if (t.blown === 2 || t.blown === 3) forced = this.blowerFilter.low(blower, 6500, this.rate) * mic.blower * this.gains.supercharger;
+      }
+    }
+    const mono = air * this.gains.intake + tick * this.gains.tick + forced;
+    this.delay[this.delayPos] = mono;
+    const delay = this.mic === 'cabin' ? 3 : this.mic === 'intake' ? 5 : 11;
+    const delayed = this.delay[(this.delayPos - delay + this.delay.length) % this.delay.length];
+    this.delayPos = (this.delayPos + 1) % this.delay.length;
+    out[0][i] = l + mono; out[1][i] = r + delayed;
+  }
+}
+
+export function telemetry(x, gap = 0) {
+  const get = (name, fallback = 0) => x[name] ? x[name]() : fallback;
+  return {
+    rpm: get('fo_rpm'), kmh: get('fo_kmh'), gear: get('fo_gear'), valve: get('fo_valve', 1),
+    throttle: get('fo_throttle'), pedal: get('fo_pedal'), boost: get('fo_boost'), boostMax: get('fo_boost_max'),
+    idle: get('fo_idle'), redline: get('fo_redline'), blown: get('fo_blown'), bov: get('fo_bov'),
+    cylinders: get('fo_cylinders'), kind: get('fo_kind'), diesel: get('fo_diesel'), propeller: get('fo_propeller'),
+    flap: get('fo_flap'), running: get('fo_running', 1), crackleTune: get('fo_crackle_tune'),
+    aiRpm: get('fo_ai_rpm'), aiKmh: get('fo_ai_kmh'), aiGear: get('fo_ai_gear'), aiRedline: get('fo_ai_redline'),
+    aiGears: get('fo_ai_gears'), raceActive: get('fo_race_active'), gap,
+  };
+}
+
+export class FoEngineRenderer {
+  constructor(x, sampleRate = 48000) {
+    this.x = x; this.rate = sampleRate; this.ratio = 48000 / sampleRate; this.mixer = new FoMixer(48000);
+    this.size = 8192; this.mask = this.size - 1; this.left = new Float32Array(this.size); this.right = new Float32Array(this.size); this.rival = new Float32Array(this.size);
+    this.readPos = 0; this.writePos = 0; this.gap = 0; this.block = 256;
+    this.player = x.malloc(this.block * 2 * 4); this.ai = x.malloc(this.block * 4); this.layers = x.malloc(this.block * 3 * 4);
+    this.mixed = [new Float32Array(1), new Float32Array(1)]; this.last = {};
+  }
+  config(mic, gains, crackle) { this.mixer.config(mic, gains, crackle); }
+  reset() { const mic = this.mixer.mic, gains = this.mixer.gains, crackle = this.mixer.crackle; this.mixer = new FoMixer(48000); this.mixer.config(mic, gains, crackle); this.readPos = this.writePos = 0; this.left.fill(0); this.right.fill(0); this.rival.fill(0); this.last = {}; }
+  setGap(gap) { this.gap = gap; }
+  telemetry() { return telemetry(this.x, this.gap); }
+  core() {
+    const x = this.x, n = this.block;
+    if (x.fo_render_split) x.fo_render_split(this.player, this.ai, this.layers, n);
+    else { x.fo_render(this.player, n); new Float32Array(x.memory.buffer, this.ai, n).fill(0); new Float32Array(x.memory.buffer, this.layers, n * 3).fill(0); }
+    const p = new Float32Array(x.memory.buffer, this.player, n * 2);
+    const a = new Float32Array(x.memory.buffer, this.ai, n), l = new Float32Array(x.memory.buffer, this.layers, n * 3);
+    this.last = this.telemetry(); this.mixer.telemetry(this.last, n / 48000);
+    for (let i = 0; i < n; i++) {
+      this.mixer.process(p[i * 2], p[i * 2 + 1], l[i * 3], l[i * 3 + 1], l[i * 3 + 2], this.mixed, 0);
+      const j = this.writePos++ & this.mask;
+      this.left[j] = this.mixed[0][0]; this.right[j] = this.mixed[1][0]; this.rival[j] = a[i];
+    }
+  }
+  render(l, r, rival, frames) {
+    while (this.writePos - this.readPos < Math.ceil(frames * this.ratio) + 2) this.core();
+    for (let n = 0; n < frames; n++) {
+      const j = Math.floor(this.readPos), f = this.readPos - j, a = j & this.mask, b = (j + 1) & this.mask;
+      l[n] = this.left[a] * (1 - f) + this.left[b] * f;
+      r[n] = this.right[a] * (1 - f) + this.right[b] * f;
+      if (rival) rival[n] = this.rival[a] * (1 - f) + this.rival[b] * f;
+      this.readPos += this.ratio;
+    }
+    if (this.readPos > 1e9) { const drop = Math.floor(this.readPos); this.readPos -= drop; this.writePos -= drop; }
+  }
+}
+
+export class FoMaster {
+  constructor(rate = 48000) {
+    this.rate = rate; this.env = 0; this.comp = 1; this.limit = 1; this.pos = 0;
+    this.delay = Math.max(1, Math.round(rate * 0.002)); this.l = new Float32Array(this.delay); this.r = new Float32Array(this.delay);
+    this.peak = 0; this.peakFrames = 0;
+  }
+  process(l, r, outL, outR) {
+    const n = l.length;
+    for (let i = 0; i < n; i++) {
+      const x = l[i] || 0, y = r[i] || 0, power = (x * x + y * y) * 0.5;
+      this.env += (power - this.env) * (power > this.env ? 1 - Math.exp(-1 / (this.rate * 0.012)) : 1 - Math.exp(-1 / (this.rate * 0.16)));
+      const rms = Math.sqrt(this.env), target = rms > 0.52 ? Math.pow(0.52 / rms, 1 - 1 / 2.2) : 1;
+      this.comp += (target - this.comp) * (target < this.comp ? 1 - Math.exp(-1 / (this.rate * 0.012)) : 1 - Math.exp(-1 / (this.rate * 0.16)));
+      const sat = (v) => v / (1 + 0.045 * Math.abs(v));
+      const a = sat(x * this.comp), b = sat(y * this.comp), j = this.pos % this.delay;
+      this.l[j] = a; this.r[j] = b; this.pos++;
+      let peak = 0;
+      for (let q = 0; q < this.delay; q++) { peak = Math.max(peak, Math.abs(this.l[q]), Math.abs(this.r[q])); }
+      const want = peak > 0.94 ? 0.94 / peak : 1;
+      this.limit += (want - this.limit) * (want < this.limit ? 0.45 : 1 - Math.exp(-1 / (this.rate * 0.12)));
+      const d = this.pos % this.delay, gl = this.l[d] * this.limit, gr = this.r[d] * this.limit;
+      outL[i] = Math.abs(gl) < 0.97 ? gl : Math.sign(gl) * (0.97 + 0.02 * Math.tanh((Math.abs(gl) - 0.97) / 0.02));
+      outR[i] = Math.abs(gr) < 0.97 ? gr : Math.sign(gr) * (0.97 + 0.02 * Math.tanh((Math.abs(gr) - 0.97) / 0.02));
+      this.peak = Math.max(this.peak, Math.abs(outL[i]), Math.abs(outR[i])); this.peakFrames++;
+    }
+  }
+}
+
+export function sampleWeights(rpm, throttle, idle = 800, redline = 6500, lift = 0) {
+  const f = clamp((rpm - idle) / Math.max(1, redline - idle)), t = clamp(throttle);
+  const tri = (p, x) => Math.max(0, 1 - Math.abs(p - x) / 0.24);
+  const weights = { idle: tri(0, f), low: tri(0.22, f), mid: tri(0.46, f), high: tri(0.70, f), full: 0, lift: 0 };
+  if (f < 0.04) { weights.idle = 1; weights.low = 0; }
+  weights.full = smooth((t - 0.40) / 0.50) * smooth((f - 0.18) / 0.36) * (0.35 + 0.65 * f);
+  weights.lift = smooth(lift) * (1 - t) * smooth((f - 0.10) / 0.28);
+  const sum = Object.values(weights).reduce((a, b) => a + b, 0) || 1;
+  for (const k of Object.keys(weights)) weights[k] /= sum;
+  return weights;
+}
+
+export function familyFor(name, t) {
+  if (t.flap || t.propeller) return null;
+  if (t.diesel) return 'diesel';
+  if (t.blown === 1) return 'turbo';
+  if (t.blown === 2 || t.blown === 3) return 'supercharged';
+  if (t.kind === 2) return 'rotary';
+  if (t.cylinders === 8) return 'v8';
+  if (/Honda/i.test(name) && t.cylinders === 4) return 'honda4';
+  if (t.cylinders <= 4 && t.kind !== 1) return 'four';
+  return t.cylinders > 4 ? 'multi' : null;
+}
+
+export function loopBuffer(ctx, decoded) {
+  const src = decoded.getChannelData(0), length = src.length, overlap = Math.min(Math.round(ctx.sampleRate * 0.08), Math.floor(length / 8));
+  if (overlap < 4) return decoded;
+  const out = ctx.createBuffer(1, length - overlap, ctx.sampleRate), dst = out.getChannelData(0);
+  dst.set(src.subarray(0, length - overlap));
+  for (let i = 0; i < overlap; i++) {
+    const a = i / (overlap - 1), fade = a * a * (3 - 2 * a);
+    dst[i] = src[i] * fade + src[length - overlap + i] * (1 - fade);
+  }
+  return out;
+}
+
+export function makeImpulse(ctx, space) {
+  const cfg = SPACES[space] || SPACES.garage, rate = ctx.sampleRate, frames = Math.ceil(rate * cfg.duration);
+  const b = ctx.createBuffer(2, frames, rate); let seed = cfg.seed;
+  const noise = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 0x100000000 * 2 - 1; };
+  const early = space === 'tunnel' ? [0.027, 0.061, 0.103, 0.161, 0.234, 0.32] : space === 'underpass' ? [0.011, 0.029, 0.052, 0.087, 0.14] : space === 'open' ? [0.008, 0.021] : [0.014, 0.031, 0.047, 0.072, 0.11];
+  for (let c = 0; c < 2; c++) {
+    const d = b.getChannelData(c); let z = 0;
+    for (let i = 0; i < frames; i++) {
+      const t = i / rate, n = noise(); z += (n - z) * (0.18 + cfg.tone * 0.35);
+      const onset = Math.min(1, t / 0.012), env = Math.exp(-t * cfg.decay) * onset;
+      d[i] = (n * 0.22 + z * 0.78) * env * 0.35;
+    }
+    for (let k = 0; k < early.length; k++) {
+      const i = Math.round((early[k] + (c ? 0.0027 * (k + 1) : 0)) * rate);
+      if (i < frames) d[i] += cfg.early * Math.pow(0.68, k) * (k % 2 ? -1 : 1);
+    }
+    const fade = Math.min(frames, Math.round(rate * 0.025));
+    for (let i = 0; i < fade; i++) d[frames - 1 - i] *= i / fade;
+  }
+  return b;
+}
+
+export function wavBlob(chunks, rate = 48000) {
+  const count = chunks.reduce((n, c) => n + c[0].length, 0), bytes = 44 + count * 4, out = new ArrayBuffer(bytes), v = new DataView(out);
+  const text = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  text(0, 'RIFF'); v.setUint32(4, bytes - 8, true); text(8, 'WAVE'); text(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); text(36, 'data'); v.setUint32(40, bytes - 44, true);
+  let p = 44;
+  for (const [l, r] of chunks) for (let i = 0; i < l.length; i++) { v.setInt16(p, clamp(l[i] || 0, -1, 1) * 32767, true); v.setInt16(p + 2, clamp(r[i] || 0, -1, 1) * 32767, true); p += 4; }
+  return new Blob([out], { type: 'audio/wav' });
+}

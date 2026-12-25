@@ -335,6 +335,7 @@ public:
     double rpm() const { return omega * 60 / (2 * PI); }
 
     double road = 0;             // tyres and wind, a fifth microphone signal written by step()
+    double layerBlower = 0;      // separately available to the web mixer; still included in intake
 
     // One simulation step. Fills the exhaust (stereo), intake and mechanical signals.
     void step(double& exL, double& exR, double& in, double& mech) {
@@ -367,7 +368,8 @@ public:
         road = roadSound();
 
         exL *= gEx * spec.exLevel; exR *= gEx * spec.exLevel;
-        in = in * gIn * spec.inLevel + blowerSound();
+        layerBlower = blowerSound();
+        in = in * gIn * spec.inLevel + layerBlower;
         if (spec.propeller) { double p = propSound(); exL += p; exR += p; }
     }
 
@@ -2686,6 +2688,7 @@ class Studio {
 public:
     AtomicInt mic{0};
     AtomicDouble volume{0.8};
+    bool separateLayers = false;  // web only; native and the legacy C ABI keep the original mix
 
     Studio() {
         const double len[4] = {0.0297, 0.0371, 0.0411, 0.0437};
@@ -2707,9 +2710,23 @@ public:
         for (double& h : fir) h /= sum;
     }
 
-    void render(Engine& e, float* out, int frames, double fade0 = 1, double fade1 = 1) {
+    void resetWeb() {
+        auto clearDelay = [](Delay& d) { std::fill(d.buf.begin(), d.buf.end(), 0.0f); d.w = 0; };
+        auto clearBiquad = [](Biquad& b) { b.z1 = b.z2 = 0; };
+        for (auto& d : fdn) clearDelay(d);
+        for (auto& d : ground) clearDelay(d);
+        clearDelay(centreDelay);
+        for (auto& f : fdLp) f.z = 0;
+        for (auto& f : dcOut) f.z = 0;
+        for (int c = 0; c < 2; ++c) { clearBiquad(boom[c]); clearBiquad(wall[c]); clearBiquad(exLp[c]); clearBiquad(exLpO[c]); clearBiquad(shelf[c]); clearBiquad(pres[c]); }
+        clearBiquad(inLp); clearBiquad(meLp); clearBiquad(inLpO); clearBiquad(meLpO);
+        std::memset(hist, 0, sizeof hist); pos = 0; env = 0; gain = 0.3; presDb = 0; limGain = 1; limPos = 0; std::memset(limHist, 0, sizeof limHist);
+    }
+
+    void render(Engine& e, float* out, int frames, double fade0 = 1, double fade1 = 1, float* layers = nullptr) {
         const int m = mic.load();
         const double vol = volume.load();
+        const bool withLayers = separateLayers || layers;
         {   // Tone follows load, not just pitch: presence under throttle, hollow on lift-off.
             const Telemetry tm = e.telemetry();
             const double rpmFrac = clampd(tm.rpm / e.spec.redline, 0, 1);
@@ -2720,18 +2737,27 @@ public:
             for (int k = 0; k < 2; ++k) {
                 double a, b, c, d; e.step(a, b, c, d);
                 hist[0][pos] = a; hist[1][pos] = b; hist[2][pos] = c; hist[3][pos] = d; hist[4][pos] = e.road;
+                if (withLayers) hist[5][pos] = e.layerBlower;
                 pos = (pos + 1) % TAPS;
             }
-            double s[5] = {0, 0, 0, 0, 0};
+            double s[6] = {0, 0, 0, 0, 0, 0};
             for (int i = 0; i < TAPS; ++i) {
                 int j = pos + i; if (j >= TAPS) j -= TAPS;
-                for (int q = 0; q < 5; ++q) s[q] += fir[i] * hist[q][j];
+                for (int q = 0; q < (withLayers ? 6 : 5); ++q) s[q] += fir[i] * hist[q][j];
             }
-            double L, R, wet, centre;
-            if (m == 0)      { centre = 0.55 * inLpO.run(s[2]) + 0.8 * meLpO.run(s[3]) + 0.6 * s[4]; L = 0.72 * exLpO[0].run(s[0]) + 0.30 * s[0] + centre; R = s[1] + centre; wet = 0.07; }
-            else if (m == 1) { centre = 1.5 * s[2] + 2.6 * s[3] + 0.3 * s[4]; L = 0.45 * exLp[0].run(s[0]) + centre; R = centre; wet = 0.10; }
-            else {
-                centre = 1.2 * inLp.run(s[2]) + 1.2 * meLp.run(s[3]) + 0.10 * s[2] + 0.8 * s[4];
+            const double intake = withLayers ? s[2] - s[5] : s[2];
+            double L, R, wet, centre, layerCentre;
+            if (m == 0) {
+                layerCentre = 0.55 * inLpO.run(s[2]) + 0.8 * meLpO.run(s[3]);
+                centre = separateLayers ? 0.6 * s[4] : layerCentre + 0.6 * s[4];
+                L = 0.72 * exLpO[0].run(s[0]) + 0.30 * s[0] + centre; R = s[1] + centre; wet = 0.07;
+            } else if (m == 1) {
+                layerCentre = 1.5 * s[2] + 2.6 * s[3];
+                centre = separateLayers ? 0.3 * s[4] : layerCentre + 0.3 * s[4];
+                L = 0.45 * exLp[0].run(s[0]) + centre; R = centre; wet = 0.10;
+            } else {
+                layerCentre = 1.2 * inLp.run(s[2]) + 1.2 * meLp.run(s[3]) + 0.10 * s[2];
+                centre = separateLayers ? 0.8 * s[4] : layerCentre + 0.8 * s[4];
                 L = wall[0].run(s[0]) * 0.85 + 0.05 * s[0] + centre; R = wall[1].run(s[1]) * 0.85 + 0.05 * s[1] + centre;
                 L += 0.9 * boom[0].run(L); R += 0.9 * boom[1].run(R); wet = 0.05;
             }
@@ -2761,6 +2787,12 @@ public:
             gain += (gTo < gain ? 0.004 : 0.0007) * (gTo - gain);
             const double fade = fade0 + (fade1 - fade0) * n / frames;
             L *= gain * vol * fade * 1.15; R *= gain * vol * fade * 1.15;
+            if (layers) {
+                const double scale = gain * vol * fade * 1.15;
+                layers[3 * n] = static_cast<float>(intake * scale);
+                layers[3 * n + 1] = static_cast<float>(s[3] * scale);
+                layers[3 * n + 2] = static_cast<float>(s[5] * scale);
+            }
             // Look-ahead limiter: samples wait 2 ms in a ring, so the gain can be pulled down
             // before a peak arrives instead of flattening it after the fact.
             limHist[0][limPos] = L; limHist[1][limPos] = R;
@@ -2781,7 +2813,7 @@ public:
 
 private:
     static constexpr int TAPS = 95;
-    double fir[TAPS]{}, hist[5][TAPS]{};
+    double fir[TAPS]{}, hist[6][TAPS]{};
     int pos = 0;
     Delay fdn[4], ground[2];
     double fl[4]{};
