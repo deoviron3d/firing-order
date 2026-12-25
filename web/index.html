@@ -83,7 +83,20 @@
   .lamp.on { background: #ffb300; border-color: #ffb300; box-shadow: 0 0 14px #ffb300; }
   .lamp.green.on { background: #37e08b; border-color: #37e08b; box-shadow: 0 0 14px #37e08b; }
   .lamp.red.on { background: #ff4040; border-color: #ff4040; box-shadow: 0 0 14px #ff4040; }
-  #raceInfo { text-align: center; min-height: 1.3em; font-size: 14px; color: #ddd; }
+  #raceActions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 4px 0; }
+  #raceActions .tog { flex: 1 1 80px; min-width: 0; min-height: 44px; }
+  #raceGo { background: #ffb000; color: #161310; border-color: #ffb000; }
+  #raceMatchup { display: flex; align-items: center; justify-content: center; gap: 8px; }
+  #raceInfo { flex: 1; text-align: center; min-height: 1.3em; font-size: 14px; color: #ddd; }
+  #raceRival { min-width: 72px; }
+  #raceProgress { display: grid; gap: 4px; margin: 6px 0; }
+  .race-track { display: grid; grid-template-columns: 38px minmax(0, 1fr) 34px; gap: 6px; align-items: center; color: #b9f2c0; font-size: 10px; font-weight: 700; letter-spacing: .04em; }
+  .race-track.rival { color: #ffb000; }
+  .race-track > span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .track { height: 7px; border-radius: 6px; overflow: hidden; background: #0b0c0e; }
+  .track i { display: block; height: 100%; width: 0; background: #58c77a; transition: width 100ms linear; }
+  .rival .track i { background: #ffb000; }
+  #racePanel[data-mode="roll40"] #beams, #racePanel[data-mode="roll60"] #beams, #racePanel[data-mode="roll130"] #beams, #racePanel[data-mode="sprint200"] #beams { display: none; }
   #raceBtns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 6px; }
   #volwrap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #9aa0b0; padding: 0 2px; }
   #vol { width: 90px; accent-color: #ffb000; }
@@ -131,6 +144,12 @@
   #picker[hidden] { display: none; }
   #pickerHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   #pickerTitle { font-weight: 800; letter-spacing: .12em; font-size: 14px; }
+  #pickerTools { display: flex; gap: 6px; }
+  #pickerSearch { flex: 1; min-width: 0; min-height: 44px; border: 1px solid #3c4252; border-radius: 8px; padding: 7px 10px; background: #1c1e24; color: #fff; font: inherit; font-size: 13px; }
+  #pickerSearch::placeholder { color: #8b93a5; }
+  #pickerRandom { flex: 0 0 auto; min-height: 44px; }
+  #pickerFilters { display: flex; flex-wrap: wrap; gap: 4px; }
+  #pickerFilters .tog { flex: 1 1 auto; min-width: 52px; min-height: 44px; padding: 4px 6px; font-size: 10px; }
   #pickerGrid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
   @media (orientation: landscape) { #pickerGrid { grid-template-columns: repeat(3, 1fr); } }
   .carbtn {
@@ -139,6 +158,10 @@
   }
   .carbtn:active { background: #3a4152; }
   .carbtn.sel { border-color: #ffb000; color: #ffb000; }
+  .carbtn .car-name { display: block; }
+  .carbtn .car-meta { display: block; margin-top: 3px; color: #9aa0b0; font-size: 9px; font-weight: 600; letter-spacing: .05em; }
+  .carbtn.sel .car-meta { color: #ffb000; }
+  .picker-empty { grid-column: 1 / -1; margin: 12px 0; color: #9aa0b0; font-size: 13px; }
   #pickerFoot { display: flex; align-items: center; justify-content: space-between; }
   #pageInfo { font-variant-numeric: tabular-nums; color: #9aa0b0; font-size: 13px; }
   .hint { margin: 0; font-size: 11px; color: #8b93a5; line-height: 1.45; order: 5; }
@@ -197,11 +220,13 @@
     .sound-row { grid-template-columns: 42px minmax(72px, 0.8fr) minmax(0, 1.6fr); } .feel-readout { font-size: 10px; }
     #streetReadout { margin-bottom: 2px; }
     #racePanel { padding: 6px 8px; }
-    #raceModes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 3px 0; }
+    #raceActions { margin: 2px 0 0; }
+    #raceModes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 2px 0 3px; }
+    #raceModes .tog { min-width: 0; font-size: 9px; line-height: 1.15; }
     #raceBtns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 4px; }
     #raceBtns .tog { min-width: 0; font-size: 9px; }
     #raceBtns .tog:not(.rdist) { grid-column: span 2; }
-    #raceGo, #raceStage, #raceHonk, #raceAgain { order: -3; } #raceExit, #raceNew { order: -2; }
+    #raceActions .tog { font-size: 10px; }
     #raceInfo { margin: 2px 0; }
     #drive { display: flex; flex: none; flex-direction: column; gap: 6px; min-width: 0; }
     #startBtn { order: -1; min-height: 44px; }
@@ -217,6 +242,9 @@
     #picker { padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); height: var(--app-height, 100dvh); }
     #pickerHead .tog { flex: 0 1 auto; min-width: 104px; }
     #pickerGrid { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+    #pickerSearch { font-size: 16px; }
+    #pickerFilters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    #pickerFilters .tog { min-width: 0; }
     html.zoomed, html.zoomed body { overflow: auto; }
     html.zoomed body { height: auto; min-height: 100dvh; }
     html.zoomed #workspace { overflow: visible; flex: none; }
@@ -234,6 +262,8 @@
     #pedals { flex: 1; height: auto; min-height: 70px; }
     .pedal { font-size: 15px; } .pedal.small { font-size: 11px; }
     .hint { display: none; }
+    #pickerFilters { display: flex; flex-wrap: nowrap; overflow-x: auto; }
+    #pickerFilters .tog { flex: 0 0 62px; }
   }
 </style>
 </head>
@@ -263,6 +293,8 @@
       <button id="buildToggle" class="tog" aria-pressed="false">STREET BUILDS</button>
       <button id="pickerClose" class="navbtn" aria-label="Close">&#10005;</button>
     </div>
+    <div id="pickerTools"><input id="pickerSearch" type="search" placeholder="Search cars or engines" aria-label="Search cars or engines" autocomplete="off"><button id="pickerRandom" class="tog" hidden>RANDOM RIVAL</button></div>
+    <div id="pickerFilters" aria-label="Build categories" hidden><button class="tog on" data-category="-1" aria-pressed="true">ALL</button><button class="tog" data-category="0" aria-pressed="false">JDM</button><button class="tog" data-category="1" aria-pressed="false">US</button><button class="tog" data-category="2" aria-pressed="false">EURO</button><button class="tog" data-category="3" aria-pressed="false">SLEEPER</button><button class="tog" data-category="4" aria-pressed="false">DIESEL</button><button class="tog" data-category="5" aria-pressed="false">AUS</button></div>
     <div id="pickerGrid"></div>
     <div id="pickerFoot">
       <button id="pagePrev" class="navbtn" aria-label="Previous page">&#8249;</button>
@@ -321,23 +353,20 @@
 
   <section id="racePanel" hidden data-mode="dig" aria-label="Race controls">
     <div class="panel-head"><span>RACE</span><button class="panel-close" data-close-panel="race" aria-label="Close race controls">×</button></div>
-    <div id="raceModes"><button class="tog rmode on" data-mode="dig" aria-pressed="true">DIG</button><button class="tog rmode" data-mode="roll40" aria-pressed="false">40 MPH ROLL</button><button class="tog rmode" data-mode="roll60" aria-pressed="false">60 MPH ROLL</button><button class="tog rmode" data-mode="roll130" aria-pressed="false">60–130 TIMER</button><button class="tog rmode" data-mode="burnout" aria-pressed="false">BURNOUT</button></div>
+    <div id="raceActions"><button id="raceGo" class="tog">START RACE</button><button id="raceStage" class="tog" hidden>STAGE</button><button id="raceHonk" class="tog" hidden>HONK</button><button id="raceAgain" class="tog" hidden>REMATCH</button><button id="raceNew" class="tog" hidden>NEW RIVAL</button><button id="raceRival" class="tog" hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="picker">RIVAL</button><button id="raceExit" class="tog">EXIT</button></div>
+    <div id="raceModes"><button class="tog rmode on" data-mode="dig" aria-pressed="true">DIG</button><button class="tog rmode" data-mode="roll40" aria-pressed="false">40 MPH ROLL</button><button class="tog rmode" data-mode="roll60" aria-pressed="false">60 MPH ROLL</button><button class="tog rmode" data-mode="roll130" aria-pressed="false" aria-label="60–130 mph timer" title="60–130 mph timer">60–130 TIMER</button><button class="tog rmode" data-mode="sprint" aria-pressed="false" aria-label="0–60 mph timer" title="0–60 mph timer">0–60 TIMER</button><button class="tog rmode" data-mode="sprint200" aria-pressed="false" aria-label="100–200 km/h timer" title="100–200 km/h timer">100–200 KM/H</button><button class="tog rmode" data-mode="burnout" aria-pressed="false">BURNOUT</button></div>
     <div id="beams"><span id="preBeam" class="beam">PRE-STAGE</span><span id="stageBeam" class="beam">STAGE</span></div>
     <div id="raceLights"><span class="lamp"></span><span class="lamp"></span><span class="lamp"></span><span class="lamp green"></span></div>
-    <div id="raceInfo">Pick a distance and hit START RACE</div>
+    <div id="raceMatchup"><div id="raceInfo">Pick a distance and hit START RACE</div></div>
     <div id="raceLive" class="sr-only" aria-live="polite"></div>
+    <div id="raceProgress" hidden aria-label="Race progress"><div class="race-track"><span>YOU</span><div class="track" role="progressbar" aria-label="Your race progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="racePlayerBar"></i></div><span id="racePlayerProgress">0%</span></div><div class="race-track rival"><span>RIVAL</span><div class="track" role="progressbar" aria-label="Rival race progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="raceAiBar"></i></div><span id="raceAiProgress">0%</span></div></div>
     <div id="raceSplits"></div>
     <div id="raceBtns">
       <button class="tog rdist on" data-dist="402.336" aria-pressed="true">1/4 MI · 402&nbsp;m</button>
       <button class="tog rdist" data-dist="201.168" aria-pressed="false">1/8 MI</button>
-      <button class="tog rdist" data-dist="805" aria-pressed="false">805 m</button>
+      <button class="tog rdist" data-dist="805" aria-pressed="false">1/2 MI · 805 m</button>
       <button class="tog rdist" data-dist="1000" aria-pressed="false">1000 m</button>
-      <button id="raceStage" class="tog" hidden>STAGE</button><button id="raceHonk" class="tog" hidden>HONK</button>
-      <button id="raceGo" class="tog">START RACE</button>
-      <button id="raceAgain" class="tog" hidden>REMATCH</button>
-      <button id="raceNew" class="tog" hidden>NEW RIVAL</button>
       <button id="raceChute" class="tog" hidden aria-pressed="false">PARACHUTE</button><button id="raceShutdown" class="tog" hidden>SHUTDOWN</button>
-      <button id="raceExit" class="tog">EXIT</button>
     </div>
   </section>
 
@@ -345,7 +374,7 @@
     Hold GAS + BRAKE for launch control; TWO-STEP arms an adjustable limiter. Release BRAKE at green.
     Every control works held down and with several fingers at once — hold +/− to run through the gears.
     Tap the engine name for 92 engines and street builds, or ‹ › to flick through them.
-    RACE adds dig, roll, burnout and callouts; STREET controls boost, tires and nitrous. Headphones recommended.
+    RACE adds dig, roll, speed timers, burnout and rival callouts; STREET controls boost, tires and nitrous. Headphones recommended.
   </p>
   </div>
 

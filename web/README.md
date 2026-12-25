@@ -59,15 +59,21 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
 - **TWO-STEP** is a mobile toggle: arm it, hold BRAKE + GAS in first gear,
   then release BRAKE. **STREET** exposes launch RPM, transbrake (autos), gear
   boost, off-throttle/rolling ALS, brake boost, tires, surface and nitrous.
-- **RACE** adds pre-stage/stage beams, a red-light foul, 1/8 and 1/4 mile digs,
-  60/330/660/1000 ft splits, trap speed, 40/60 mph rolls with three honks, a
-  60–130 timer and burnout. Rematch keeps the rival; NEW RIVAL advances the
-  callout ladder. Finish controls deploy the chute and apply shutdown braking.
-- The picker has a **STREET BUILDS** tab: 35 variants including Supra 2JZ,
-  R32/R34/R35/Alpha GT-R, K Civic, FD 13B/20B, Evo/STI, Foxbody LS, Hellcat/
-  Demon/Trackhawk, Corvette/Camaro, BMW/Audi, K swaps, turbo S2000, 240SX,
-  300ZX, DSM, UGR V10s, diesel and Ace’s sleeper J-series TL/Accord. The 92
-  original engines and their numbers are unchanged.
+- **RACE** adds pre-stage/stage beams, a red-light foul, 1/8, 1/4 and 1/2 mile
+  digs plus 1000 m, 60/330/660/1000 ft splits, trap speed, 40/60 mph rolls with three honks,
+  0–60 mph, 60–130 mph and 100–200 km/h head-to-head timers, and burnout.
+  Speed timers track each car independently and show live progress. **RIVAL**
+  opens the picker to call out a specific car; **RANDOM RIVAL** returns to the
+  pool. Rematch keeps the rival; **NEW RIVAL** advances a 12-car callout ladder.
+  Finish controls deploy the chute and apply shutdown braking.
+- The picker has a **STREET BUILDS** tab: 70 variants, including Supra 2JZ,
+  R32/R33/R34/R35/Alpha GT-R, K Civic, FD 13B/20B, Evo/STI, Foxbody LS,
+  Hellcat/Demon/Trackhawk, Corvette/Camaro, BMW/Audi, K swaps, turbo S2000,
+  240SX/Silvia/180SX, 300ZX/350Z, DSM, UGR V10s, Porsche, GT500/Cobra,
+  C8, GR Yaris, diesel, Aussie Barra/Commodore and Ace’s sleeper J-series
+  TL/Accord. Search and JDM/US/Euro/Sleeper/Diesel/Aus filters work in the
+  picker; build cards show class and driven wheels. The 92 original engines
+  and their numbers are unchanged.
 - Tire heat changes cold/hot grip and smoke; no-prep and wet surfaces add
   sideways wheelspin and lift-to-save. Asphalt, concrete and wet tire sound
   differ; corner scrub is available. Window-down buffeting and RPM-specific
@@ -98,10 +104,11 @@ The Node audio test checks all 92 engine selections, split/rival rendering,
 load timbre, lift-off/BOV, mastering, loop seams, WAV headers and all pack
 sizes. The browser test checks real AudioWorklet/HRTF, one convolver, lazy
 loading/cache, mid-load switching, a full race, real multitouch, WAV exports and
-synth fallback. The street tests cover builds, two-step, burnout, staging and
-fouls, launch, roll honks, brake/rolling ALS, nitrous, splits, rematch and
-threaded layers; the street browser test also checks offline reload, cylinder
-worker hits and haptic API calls. The audit test checks scalar/SIMD parity,
+synth fallback. The street tests cover build metadata and exhausts, two-step, burnout, staging
+and fouls, launch, roll honks, independent speed timers, brake/rolling ALS,
+nitrous, splits, rematch and threaded layers; the street browser test also
+checks search/categories, rival selection, live progress, offline reload,
+cylinder worker hits and haptic API calls. The audit test checks scalar/SIMD parity,
 cycles, pipe geometry, misfire, limiters, starter/flare, load history, budget,
 road and cabin layers, drive-by curves and PWA assets. The mobile browser test
 checks iPhone 15 portrait/Safari chrome and landscape, fixed pedals, scrollable
