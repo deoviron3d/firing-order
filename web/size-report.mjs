@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 
 const root = new URL('./', import.meta.url), base = process.env.FO_BASE || 'e5a78e5e02cb5eab2cd8398ec211489462a842a9';
-const runtime = ['index.html', 'app.js', 'worklet.js', 'audio-dsp.js', 'audio-graph.js', 'driveby.js', 'street.js', 'street-audio.js', 'street-threads.js', 'street-worker.js', 'cache.js', 'sw.js'];
+const runtime = ['index.html', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'app.js', 'worklet.js', 'audio-dsp.js', 'audio-graph.js', 'driveby.js', 'haptics.js', 'street.js', 'street-audio.js', 'street-threads.js', 'street-worker.js', 'cache.js', 'sw.js'];
 const vendor = (await readdir(new URL('vendor/wasi-shim/', root))).filter((f) => f.endsWith('.js')).map((f) => `vendor/wasi-shim/${f}`);
 const gzip = (b) => gzipSync(b, { level: 9 }).length;
 const size = (b) => ({ raw: b.length, gzip: gzip(b) });

@@ -1,4 +1,4 @@
-const CACHE = 'firing-order-v3';
+const CACHE = 'firing-order-v4';
 const key = (path) => new URL(path, typeof document === 'undefined' ? self.location.href : document.baseURI).href;
 export async function cachedFetch(path, options = {}) {
   const url = key(path); let cache = null;
@@ -15,8 +15,13 @@ export async function readImpulse(space, rate) {
   if (typeof caches === 'undefined') return null;
   try { const c = await caches.open(CACHE), r = await c.match(key(`ir/${space}-${rate}.pcm`)); return r ? new Float32Array(await r.arrayBuffer()) : null; } catch (_) { return null; }
 }
-export async function offlineReady() {
+export async function offlineReady(core) {
   if (!('serviceWorker' in navigator)) return false;
-  try { const reg = await navigator.serviceWorker.register(new URL('sw.js', document.baseURI), { scope: new URL('./', document.baseURI).pathname }); await navigator.serviceWorker.ready; return !!reg; } catch (_) { return false; }
+  try {
+    const reg = await navigator.serviceWorker.register(new URL('sw.js', document.baseURI), { scope: new URL('./', document.baseURI).pathname }); await navigator.serviceWorker.ready;
+    if (!reg.active || !('caches' in globalThis)) return false;
+    const cache = await caches.open(CACHE), shell = await cache.match(key('index.html')), selected = core ? await cache.match(key(core)) : null;
+    return !!shell && (!core || !!selected);
+  } catch (_) { return false; }
 }
 export { CACHE };

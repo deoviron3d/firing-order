@@ -14,7 +14,7 @@ for (let i = 0; i < x.fo_build_count(); i++) { const name = str(x.fo_build_name(
 assert.match(str(x.fo_build_name(0)), /Supra/); assert.match(str(x.fo_build_name(33)), /Ace/); assert.match(str(x.fo_build_name(34)), /Accord/);
 const ptr = x.malloc(128 * 8), ai = x.malloc(128 * 4), layers = x.malloc(128 * 12), wave = x.malloc(2048 * 4);
 const render = (n = 1) => { for (let i = 0; i < n; i++) x.fo_render_split(ptr, ai, layers, 128); };
-const reset = (i = 32, build = false) => { for (let k = 0; k <= 20; k++) x.fo_street_set(k, 0); x.fo_street_set(KEYS.mode, 1); if (build) x.fo_build_select(i); else x.fo_select(i); x.fo_set_auto(0); x.fo_set_traction(0); x.fo_set_volume(0.7); };
+const reset = (i = 32, build = false) => { for (let k = 0; k <= KEYS.misfire; k++) x.fo_street_set(k, 0); x.fo_street_set(KEYS.mode, 1); if (build) x.fo_build_select(i); else x.fo_select(i); x.fo_set_auto(0); x.fo_set_traction(0); x.fo_set_volume(0.7); };
 reset(0, true); x.fo_pulse_wave(wave, 2048); const w0 = new Float32Array(x.memory.buffer, wave, 2048).slice(); assert.ok(w0.some((v) => Math.abs(v) > 0.01));
 reset(13, true); x.fo_pulse_wave(wave, 2048); const w1 = new Float32Array(x.memory.buffer, wave, 2048).slice(); assert.ok(w0.some((v, i) => Math.abs(v - w1[i]) > 0.01));
 

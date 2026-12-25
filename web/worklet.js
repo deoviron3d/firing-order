@@ -5,7 +5,7 @@ import { FoEngineRenderer, FoMaster } from './audio-dsp.js';
 class FoProcessor extends AudioWorkletProcessor {
   constructor() {
     super({ numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [3] });
-    this.ready = false; this.ex = null; this.renderer = null; this.blocks = 0; this.processed = 0; this.gap = 0;
+    this.ready = false; this.ex = null; this.renderer = null; this.blocks = 0; this.processed = 0; this.gap = 0; this.lastFiringMessage = -Infinity;
     this.controls = { auto: 1, trac: 1, crackle: 1, valve: 1, volume: 0.72, mic: 'exhaust', gains: null };
     this.pedals = { g: 0, b: 0, c: 0 }; this.selected = null; this.street = {}; this.threads = null;
     this.port.onmessage = (e) => { try { this.onCtl(e.data); } catch (err) { this.port.postMessage({ t: 'error', message: err.stack || err.message }); } }; this.port.start(); this.port.postMessage({ t: 'init' });
@@ -62,6 +62,8 @@ class FoProcessor extends AudioWorkletProcessor {
     const clock = () => typeof performance !== 'undefined' ? performance.now() : Date.now(), t = clock(); this.processed++;
     try { this.renderer.render(out[0], out[1], out[2], out[0].length); this.renderer.setCost(clock() - t, out[0].length); }
     catch (e) { if (!this.failed) { this.failed = true; this.port.postMessage({ t: 'error', message: e.stack || e.message }); } return true; }
+    const now = clock(), t0 = this.renderer.last;
+    if (this.renderer.fired && now - this.lastFiringMessage >= 60 && t0.running && ((t0.launch && t0.limiter) || (t0.rpm < (t0.idle || 800) * 1.2 && (t0.pedal || 0) < 0.1))) { this.lastFiringMessage = now; this.port.postMessage({ t: 'firing', ...t0 }); }
     if (++this.blocks >= 12) { this.blocks = 0; this.telemetry(); }
     return true;
   }

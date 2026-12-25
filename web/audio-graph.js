@@ -68,7 +68,7 @@ export class SamplePlayer {
       n.src.playbackRate.setTargetAtTime(rate, now, 0.075); n.gain.gain.setTargetAtTime((weights[k] || 0) * n.level, now, 0.10);
     }
   }
-  budget(level) { if (this.current) this.current.out.gain.setTargetAtTime(this.current.gain * (level < 2 ? 0.35 : level < 3 ? 0.7 : 1), this.ctx.currentTime, 0.12); }
+  budget(level) { if (this.current) this.current.out.gain.setTargetAtTime(this.current.gain * [0, 0.35, 0.7, 1][Math.max(0, Math.min(3, level))], this.ctx.currentTime, 0.12); }
   stop() {
     const old = this.current; this.current = null; if (!old) return;
     old.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
@@ -130,7 +130,7 @@ export class FoGraph {
 }
 
 export function createFallbackMaster(ctx, onRecord, onStats, onDone = () => {}) {
-  const node = ctx.createScriptProcessor(512, 2, 2), master = new FoMaster(ctx.sampleRate);
+  const node = ctx.createScriptProcessor(256, 2, 2), master = new FoMaster(ctx.sampleRate);
   node.channelCount = 2; node.channelCountMode = 'explicit';
   let recording = false, chunksL = [], chunksR = [], count = 0, blocks = 0;
   node.port = { postMessage: (m) => { if (m.t === 'record') { recording = !!m.v; if (!recording) { flush(); onDone(); } } } };

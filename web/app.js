@@ -15,6 +15,7 @@ import { renderDriveby } from './driveby.js';
 import { cachedFetch, offlineReady } from './cache.js';
 import { StreetThreads, simdSupported } from './street-threads.js';
 import { StreetRace, KEYS, MODES, TIRES, SURFACES, ladderRival, raceName, formatSplits } from './street.js';
+import { FiringHaptics } from './haptics.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -26,7 +27,7 @@ const els = {
   raceGo: $('raceGo'), raceAgain: $('raceAgain'), raceNew: $('raceNew'), raceExit: $('raceExit'), raceChute: $('raceChute'), raceShutdown: $('raceShutdown'), raceStage: $('raceStage'), raceHonk: $('raceHonk'), raceSplits: $('raceSplits'), raceLive: $('raceLive'),
   streetBtn: $('streetBtn'), streetPanel: $('streetPanel'), twoStepBtn: $('twoStepBtn'), launchDown: $('launchDown'), launchUp: $('launchUp'), launchValue: $('launchValue'),
   transbrakeBtn: $('transbrakeBtn'), gearBoostBtn: $('gearBoostBtn'), alsBtn: $('alsBtn'), rollAlsBtn: $('rollAlsBtn'), rollRpmDown: $('rollRpmDown'), rollRpmUp: $('rollRpmUp'), rollRpmValue: $('rollRpmValue'), brakeBoostBtn: $('brakeBoostBtn'), windowBtn: $('windowBtn'),
-  tireBtn: $('tireBtn'), surfaceBtn: $('surfaceBtn'), cornerBtn: $('cornerBtn'), chuteBtn: $('chuteBtn'), nosArmBtn: $('nosArmBtn'), nosSprayBtn: $('nosSprayBtn'), nosPurgeBtn: $('nosPurgeBtn'), nosRefillBtn: $('nosRefillBtn'), streetReadout: $('streetReadout'),
+  tireBtn: $('tireBtn'), surfaceBtn: $('surfaceBtn'), cornerBtn: $('cornerBtn'), chuteBtn: $('chuteBtn'), nosArmBtn: $('nosArmBtn'), nosSprayBtn: $('nosSprayBtn'), nosPurgeBtn: $('nosPurgeBtn'), nosRefillBtn: $('nosRefillBtn'), misfireBtn: $('misfireBtn'), feelReadout: $('feelReadout'), streetReadout: $('streetReadout'),
   buildToggle: $('buildToggle'), pickerTitle: $('pickerTitle'), preBeam: $('preBeam'), stageBeam: $('stageBeam'), flame: $('twoStepFlame'),
   prevEng: $('prevEng'), nextEng: $('nextEng'), gbLabel: $('gbLabel'), muteBtn: $('muteBtn'), valveBtn: $('valveBtn'),
   audioBtn: $('audioBtn'), audioPanel: $('audioPanel'), wetValue: $('wetValue'), wetDown: $('wetDown'), wetUp: $('wetUp'),
@@ -41,8 +42,9 @@ const pedalPtrs = { gas: new Set(), brake: new Set(), clutch: new Set() };
 let autoOn = true, tracOn = true, muted = false, crackleOn = true;
 let race = null, forceBrake = false;   // head-to-head race state (see raceTick below)
 let workletNode = null, workletOk = false, uiTimer = null, threads = null;
-const street = { mode: 1, two: 0, launch: 3500, als: 0, rollAls: 0, rollRpm: 3500, brakeBoost: 0, transbrake: 0, gearBoost: 0, nosArm: 0, nosSpray: 0, nosPurge: 0, surface: 0, tire: 0, chute: 0, window: 0, burnout: 0, corner: 0 };
-let pickerBuilds = false, builds = [], ladder = 0, raceMode = 'dig', raceDistance = 402.336, lastHaptic = 0, lastRpm = 0;
+const street = { mode: 1, two: 0, launch: 3500, als: 0, rollAls: 0, rollRpm: 3500, brakeBoost: 0, transbrake: 0, gearBoost: 0, nosArm: 0, nosSpray: 0, nosPurge: 0, surface: 0, tire: 0, chute: 0, window: 0, burnout: 0, corner: 0, misfire: 0 };
+let pickerBuilds = false, builds = [], ladder = 0, raceMode = 'dig', raceDistance = 402.336;
+const haptics = new FiringHaptics(typeof navigator.vibrate === 'function' ? navigator.vibrate.bind(navigator) : null);
 let telem = { rpm: 0, kmh: 0, gear: 0, aiRpm: 0, aiKmh: 0, aiGear: 0, aiRedline: 0, aiGears: 0, valve: 1 };
 let valveMode = 1;   // exhaust valve: 0 shut, 1 open, 2 automatic
 let mic = 'exhaust', space = 'open', wet = 0.65, layerGains = { ...LAYER_DEFAULTS };
@@ -98,8 +100,8 @@ const aiGearsNow = () => workletOk ? telem.aiGears : (ex ? ex.fo_ai_gears() : 0)
 const aiRedlineNow = () => workletOk ? telem.aiRedline : (ex ? ex.fo_ai_redline() : 0);
 
 async function initWasm() {
-  const path = simdSupported() ? 'firing-order-core-simd.wasm' : 'firing-order-core.wasm';
-  let res = await cachedFetch(path); if (!res.ok && path.includes('simd')) res = await cachedFetch('firing-order-core.wasm');
+  let path = simdSupported() ? 'firing-order-core-simd.wasm' : 'firing-order-core.wasm';
+  let res = await cachedFetch(path); if (!res.ok && path.includes('simd')) { path = 'firing-order-core.wasm'; res = await cachedFetch(path); }
   if (!res.ok) throw new Error('firing-order-core.wasm not found');
   wasmBytes = await res.arrayBuffer();
   const wasi = new WASI([], [], [new OpenFile(new File([])), new ConsoleStdout(), new ConsoleStdout()]);
@@ -112,11 +114,11 @@ async function initWasm() {
   if (ex.fo_build_count) for (let i = 0; i < ex.fo_build_count(); i++) builds.push(readCString(ex.fo_build_name(i)));
   for (const [k, v] of Object.entries(street)) ctlStreet(KEYS[k], v);
   selectEngine(count > 32 ? 32 : 0);      // start on the Hellcat
-  els.startBtn.disabled = false; offlineReady().then((ok) => { els.audioStatus.dataset.offline = String(ok); });
+  els.startBtn.disabled = false; offlineReady(path).then((ok) => { els.audioStatus.dataset.offline = String(ok); });
 }
 
 function selectEngine(i) {
-  currentIdx = i;
+  currentIdx = i; haptics.reset();
   const title = i < 0 ? builds[-i - 1] : names[i];
   els.engineBtn.textContent = i < 0 ? `STREET · ${title || ''}` : `${i + 1}. ${title || ''}`;
   els.engineBtn.title = title || ''; els.engineBtn.setAttribute('aria-label', `Choose engine: ${title || ''}`);
@@ -140,6 +142,7 @@ function selectEngine(i) {
   els.gbLabel.textContent = gb < 0 ? 'AIRCRAFT PROPELLER'
     : gears === 1 ? 'SINGLE SPEED'
     : `${gears}-SPEED ${GB_NAMES[gb] || 'MANUAL'}${gb === 0 ? ' — ROW IT YOURSELF' : ''}`;
+  if (threads) { threads.configure(ex.fo_cylinders()); threads.setTelemetry(telemetry(ex)); }
   if (samples) samples.select(i < 0 ? ex.fo_build_base(-i - 1) : i, title, telemetry(ex));
 }
 
@@ -163,14 +166,13 @@ function updateHud() {
   $('dash').dataset.heat = (t.heat || 0).toFixed(3); $('dash').dataset.grip = (t.grip || 0).toFixed(3); $('dash').dataset.smoke = (t.smoke || 0).toFixed(3); $('dash').dataset.slip = (t.slip || 0).toFixed(3);
   $('dash').dataset.launch = String(!!t.launch); $('dash').dataset.limiter = String(!!t.limiter); $('dash').dataset.flame = (t.flame || 0).toFixed(3); $('dash').dataset.rolling = String(!!t.rolling); $('dash').dataset.pressure = (t.pressure || 0).toFixed(3); $('dash').dataset.wheelie = (t.wheelie || 0).toFixed(3); $('dash').dataset.weight = (t.weight || 0).toFixed(3); $('dash').dataset.als = String(!!t.als); $('dash').dataset.spray = String(!!t.spray); $('dash').dataset.purge = String(!!t.purge); $('dash').dataset.deact = String(!!t.deact); $('dash').dataset.starter = String(!!t.starter);
   els.flame.classList.toggle('on', (t.flame || 0) > 0.08 && crackleOn); els.streetReadout.textContent = `HEAT ${Math.round((t.heat || 0) * 100)}% · GRIP ${(t.grip || 0).toFixed(2)} · SMOKE ${Math.round((t.smoke || 0) * 100)}% · N₂O ${Math.round((t.pressure || 0) * 100)}%${t.sideways > 0.2 ? ' · SIDEWAYS' : ''}${t.wheelie > 0.15 ? ' · WHEELIE' : ''}`;
-  els.audioStatus.dataset.cpu = (t.cpu || 0).toFixed(3); els.audioStatus.dataset.budget = String(t.budget ?? 0); els.audioStatus.dataset.simd = String(t.simd || 0); els.audioStatus.dataset.block = String(t.block || 0); els.audioStatus.dataset.threadHits = String(t.threadHits || 0); if (workletOk) els.audioStatus.dataset.processed = String(t.processed || 0);
-  els.perfStatus.textContent = `${t.simd ? 'SIMD' : 'SCALAR'} · ${els.audioStatus.dataset.threads || 'THREADS OFF'} · ${t.block || 128}f · CPU ${(t.cpu || 0).toFixed(2)} ms · BUDGET ${t.budget ?? 3}/3 · ${els.audioStatus.dataset.offline === 'true' ? 'OFFLINE READY' : 'ONLINE'}`;
+  els.audioStatus.dataset.cpu = (t.cpu || 0).toFixed(3); els.audioStatus.dataset.budget = String(t.budget ?? 0); els.audioStatus.dataset.simd = String(t.simd || 0); els.audioStatus.dataset.block = String(t.block || 0); els.audioStatus.dataset.threadHits = String(t.threadHits || 0); els.audioStatus.dataset.cylinderHits = String(t.cylinderHits || 0); els.audioStatus.dataset.firing = String(t.firing || 0); els.audioStatus.dataset.haptics = String(!!haptics.vibrate); if (workletOk) els.audioStatus.dataset.processed = String(t.processed || 0);
+  els.perfStatus.textContent = `${t.simd ? 'SIMD' : 'SCALAR'} · ${els.audioStatus.dataset.threads || 'THREADS OFF'} · ${t.block || 64}f · CPU ${(t.cpu || 0).toFixed(2)} ms · BUDGET ${t.budget ?? 3}/3 · ${els.audioStatus.dataset.offline === 'true' ? 'OFFLINE READY' : 'ONLINE'}`;
+  els.feelReadout.textContent = `THROTTLE ${(t.curve || 0) > 0.03 ? 'PROGRESSIVE' : (t.curve || 0) < -0.03 ? 'DIRECT' : 'LINEAR'} · HANG ${Math.round((t.revHang || 0) * 100)}% · FLY ${Number(t.inertia || 0).toFixed(2)}`;
   const ignition = !!(t.running || t.starter); els.ignBtn.classList.toggle('on', ignition); els.ignBtn.setAttribute('aria-pressed', String(ignition));
   if (samples) samples.budget(t.budget ?? 3);
   if (threads) threads.setTelemetry(t);
-  const now = performance.now();
-  if (navigator.vibrate && now - lastHaptic > 700 && ((t.launch && t.limiter) || (rpm > 0 && rpm < (t.idle || 800) * 1.2 && (t.pedal || 0) < 0.1 && Math.abs(rpm - lastRpm) > 35))) { navigator.vibrate(t.limiter ? 14 : 5); lastHaptic = now; }
-  lastRpm = rpm; valveLabel();
+  valveLabel();
 }
 
 async function startAudio() {
@@ -192,6 +194,7 @@ async function startAudio() {
             if (e.data.t === 'init') { const copy = wasmBytes.slice(0); node.port.postMessage({ t: 'module', bytes: copy }, [copy]); }
             if (e.data.t === 'ready') { clearTimeout(to); res(true); }
             else if (e.data.t === 'telemetry') { const { t: _t, ...rest } = e.data; telem = { ...telem, ...rest }; if (graph) graph.setRival(telem.gap || 0); }
+            else if (e.data.t === 'firing') haptics.handle(e.data);
             else if (e.data.t === 'error') { clearTimeout(to); console.warn('AudioWorklet core:', e.data.message || 'failed'); els.audioStatus.dataset.error = e.data.message || 'failed'; res(false); }
           };
           node.port.start();
@@ -212,8 +215,8 @@ async function startAudio() {
     els.audioStatus.dataset.mode = workletOk ? 'worklet' : 'fallback';
     if (!source) {
       fallbackRenderer = new FoEngineRenderer(ex, actx.sampleRate); fallbackRenderer.config(mic, layerGains, crackleOn);
-      try { source = actx.createScriptProcessor(512, 0, 3); } catch (_) { source = actx.createScriptProcessor(512, 0, 2); }
-      source.onaudioprocess = (ev) => { const out = ev.outputBuffer, t = performance.now(); fallbackRenderer.render(out.getChannelData(0), out.getChannelData(1), out.numberOfChannels > 2 ? out.getChannelData(2) : null, out.length); fallbackRenderer.setCost(performance.now() - t, out.length); };
+      try { source = actx.createScriptProcessor(256, 0, 3); } catch (_) { source = actx.createScriptProcessor(256, 0, 2); }
+      source.onaudioprocess = (ev) => { const out = ev.outputBuffer, t = performance.now(); fallbackRenderer.render(out.getChannelData(0), out.getChannelData(1), out.numberOfChannels > 2 ? out.getChannelData(2) : null, out.length); fallbackRenderer.setCost(performance.now() - t, out.length); if (fallbackRenderer.fired) haptics.handle(fallbackRenderer.telemetry()); };
       masterNode = createFallbackMaster(actx, recordChunk, (peak) => { els.audioStatus.dataset.peak = peak.toFixed(3); }, finishRecord);
     }
     graph = new FoGraph(actx, source, masterNode); graph.setMic(mic); graph.setSpace(space); graph.setWet(wet);
@@ -223,7 +226,7 @@ async function startAudio() {
       ctlSet('volume', muted ? 0 : (Number(els.vol.value) / 100) * 1.2); ctlSet('mic', mic); ctlSet('layers', layerGains);
       for (const [k, v] of Object.entries(street)) ctlStreet(KEYS[k], v);
     }
-    threads = new StreetThreads((s) => { els.audioStatus.dataset.threads = s; });
+    threads = new StreetThreads((s) => { els.audioStatus.dataset.threads = s; }); threads.configure(ex.fo_cylinders()); threads.setTelemetry(telemetry(ex));
     threads.init().then((ok) => { if (ok && threads.memory) { if (workletOk) ctl({ t: 'threads', memory: threads.memory }); else if (fallbackRenderer) fallbackRenderer.setThreads(threads.memory); } });
     samples.select(currentIdx < 0 ? ex.fo_build_base(-currentIdx - 1) : currentIdx, raceName(currentIdx, names, builds), telemetry(ex));
     uiTimer = setInterval(() => {
@@ -311,7 +314,7 @@ els.launchDown.addEventListener('click', () => launchChange(-100)); els.launchUp
 function rollChange(d) { street.rollRpm = Math.max(1500, Math.min(redline * 0.95, street.rollRpm + d)); ctlStreet(KEYS.rollRpm, street.rollRpm); els.rollRpmValue.textContent = `${Math.round(street.rollRpm)} RPM`; }
 els.rollRpmDown.addEventListener('click', () => rollChange(-100)); els.rollRpmUp.addEventListener('click', () => rollChange(100));
 els.streetBtn.addEventListener('click', () => setPanel(els.streetBtn, els.streetPanel, els.streetPanel.hidden));
-for (const [k, el] of [['als', els.alsBtn], ['rollAls', els.rollAlsBtn], ['brakeBoost', els.brakeBoostBtn], ['transbrake', els.transbrakeBtn], ['gearBoost', els.gearBoostBtn], ['window', els.windowBtn], ['chute', els.chuteBtn], ['nosArm', els.nosArmBtn]]) el.addEventListener('click', () => streetToggle(k, el));
+for (const [k, el] of [['als', els.alsBtn], ['rollAls', els.rollAlsBtn], ['brakeBoost', els.brakeBoostBtn], ['transbrake', els.transbrakeBtn], ['gearBoost', els.gearBoostBtn], ['window', els.windowBtn], ['chute', els.chuteBtn], ['nosArm', els.nosArmBtn], ['misfire', els.misfireBtn]]) el.addEventListener('click', () => streetToggle(k, el));
 function momentary(el, k) {
   const held = new Set();
   const press = (e) => { if (e.button !== undefined && e.button !== 0) return; e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) {} held.add(e.pointerId); street[k] = 1; ctlStreet(KEYS[k], 1); el.classList.add('on'); el.setAttribute('aria-pressed', 'true'); };

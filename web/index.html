@@ -3,6 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101114">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <title>Firing Order — engine sound simulator</title>
 <style>
   :root { color-scheme: dark; }
@@ -66,6 +72,7 @@
   .street-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
   .street-row .label { color: #9aa0b0; font-size: 10px; letter-spacing: .12em; min-width: 50px; }
   .street-row .tog { min-height: 36px; padding: 4px 6px; font-size: 10px; }
+  .sound-row { flex-wrap: nowrap; } .feel-readout { color: #9aa0b0; font-size: 11px; line-height: 1.3; }
   .stepper { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; }
   .stepper span { white-space: nowrap; text-align: center; }
   #streetReadout { color: #b9f2c0; font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -187,6 +194,7 @@
     .grip-row .label { grid-column: 1; grid-row: 1; } #tireBtn { grid-column: 2; grid-row: 1; } #surfaceBtn { grid-column: 3; grid-row: 1; } #cornerBtn { grid-column: 1 / 3; grid-row: 2; } #chuteBtn { grid-column: 3; grid-row: 2; }
     .nitrous-row { grid-template-columns: 42px repeat(4, minmax(0, 1fr)); }
     .nitrous-row .label { grid-column: 1; } #nosArmBtn { grid-column: 2; } #nosSprayBtn { grid-column: 3; } #nosPurgeBtn { grid-column: 4; } #nosRefillBtn { grid-column: 5; }
+    .sound-row { grid-template-columns: 42px minmax(72px, 0.8fr) minmax(0, 1.6fr); } .feel-readout { font-size: 10px; }
     #streetReadout { margin-bottom: 2px; }
     #racePanel { padding: 6px 8px; }
     #raceModes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 3px 0; }
@@ -305,8 +313,9 @@
     <div class="panel-head"><span>STREET</span><button class="panel-close" data-close-panel="street" aria-label="Close street controls">×</button></div>
     <div class="street-row launch-row"><span class="label">LAUNCH</span><div class="stepper"><button id="launchDown" class="tog" aria-label="Lower launch RPM">−</button><span id="launchValue">3500 RPM</span><button id="launchUp" class="tog" aria-label="Raise launch RPM">+</button></div><button id="transbrakeBtn" class="tog" aria-pressed="false">TRANSBRAKE</button><button id="gearBoostBtn" class="tog" aria-pressed="false">GEAR BOOST</button></div>
     <div class="street-row boost-row"><span class="label">BOOST</span><button id="alsBtn" class="tog" aria-pressed="false">OFF-THROTTLE ALS</button><button id="rollAlsBtn" class="tog" aria-pressed="false">ROLLING ALS</button><div class="stepper"><button id="rollRpmDown" class="tog" aria-label="Lower rolling RPM">−</button><span id="rollRpmValue">3500 RPM</span><button id="rollRpmUp" class="tog" aria-label="Raise rolling RPM">+</button></div><button id="brakeBoostBtn" class="tog" aria-pressed="false">BRAKE BOOST</button><button id="windowBtn" class="tog" aria-pressed="false">WINDOW DOWN</button></div>
-    <div class="street-row grip-row"><span class="label">GRIP</span><button id="tireBtn" class="tog">TIRES: STREET</button><button id="surfaceBtn" class="tog">SURFACE: STREET</button><button id="cornerBtn" class="tog" aria-pressed="false">HOLD CORNER</button><button id="chuteBtn" class="tog" aria-pressed="false">PARACHUTE</button></div>
+    <div class="street-row grip-row"><span class="label">GRIP</span><button id="tireBtn" class="tog">TIRES: STREET</button><button id="surfaceBtn" class="tog">SURFACE: ASPHALT</button><button id="cornerBtn" class="tog" aria-pressed="false">HOLD CORNER</button><button id="chuteBtn" class="tog" aria-pressed="false">PARACHUTE</button></div>
     <div class="street-row nitrous-row"><span class="label">NITROUS</span><button id="nosArmBtn" class="tog" aria-pressed="false">ARM</button><button id="nosSprayBtn" class="tog" aria-pressed="false">HOLD SPRAY</button><button id="nosPurgeBtn" class="tog" aria-pressed="false">HOLD PURGE</button><button id="nosRefillBtn" class="tog">REFILL</button></div>
+    <div class="street-row sound-row"><span class="label">SOUND</span><button id="misfireBtn" class="tog" aria-pressed="false">MISFIRE</button><span id="feelReadout" class="feel-readout">THROTTLE / REV HANG / FLYWHEEL</span></div>
     <p id="streetReadout">HEAT 0% · GRIP 1.00 · N₂O 100%</p>
   </section>
 

@@ -33,7 +33,7 @@ try {
   await page.emulate(iphone); await load(page);
   await layout(page, 393, 659); assert.ok(visible(await rect(page, '#startBtn'), 393, 659)); assert.ok((await rect(page, '#engineBtn')).width >= 250); assert.match(await page.$eval('#engineBtn', (e) => e.textContent), /Hellcat/); assert.equal(await page.$eval('#ignBtn', (e) => e.getAttribute('aria-pressed')), 'true');
   await page.click('#raceBtn'); assert.ok(visible(await rect(page, '#raceGo'), 393, 659), 'race start hidden before audio'); await closePanel(page, 'race');
-  await start(page); await page.waitForFunction(() => document.querySelector('#audioStatus').dataset.mode === 'worklet');
+  await start(page); await page.waitForFunction(() => document.querySelector('#audioStatus').dataset.mode === 'worklet'); await page.waitForFunction(() => [64, 128].includes(Number(document.querySelector('#audioStatus').dataset.block)));
   const pedals = await rect(page, '#pedals');
   await page.click('#streetBtn'); assert.equal(await page.$eval('#streetBtn', (e) => e.getAttribute('aria-expanded')), 'true'); assert.ok(Math.abs((await rect(page, '#streetPanel')).y - (await rect(page, '#workspace')).y) < 2); assert.deepEqual(await rect(page, '#pedals'), pedals); await layout(page, 393, 659);
   const grouped = await page.evaluate(() => [...document.querySelectorAll('.stepper')].map((e) => { const r = [...e.children].map((x) => x.getBoundingClientRect()); return { top: Math.abs(r[0].top - r[2].top), width: e.getBoundingClientRect().width, buttons: r.filter((_, i) => i !== 1).map((x) => x.width) }; }));

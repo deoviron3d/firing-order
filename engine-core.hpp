@@ -283,7 +283,8 @@ public:
         double load = 0, lift = 0, weight = 0, wheelie = 0, smoke = 0, grip = 1, sideways = 0;
         double spray = 0, purge = 0, flame = 0, rolling = 0, boost = 0, lastPedal = 0, rollSpeed = 0;
         int mode = 0, two = 0, als = 0, rollAls = 0, brakeBoost = 0, transbrake = 0, gearBoost = 0;
-        int nosArm = 0, nosSpray = 0, nosPurge = 0, surface = 0, tire = 0, chute = 0, window = 0, burnout = 0, corner = 0;
+        int nosArm = 0, nosSpray = 0, nosPurge = 0, surface = 0, tire = 0, chute = 0, window = 0, burnout = 0, corner = 0, misfire = 0, budget = 3;
+        int missed = 0, lash = 0;
     } web;
 
     explicit Engine(const EngineSpec& s, bool calibrate = true) : spec(s) {
@@ -340,6 +341,10 @@ public:
         return t;
     }
     double rpm() const { return omega * 60 / (2 * PI); }
+    double firingPhase() const { return thetaDeg / cycle; }
+    int firingEvents() const { return firings; }
+    double crankCycle() const { return cycle; }
+    void webBudget(int v) { web.budget = static_cast<int>(clampd(v, 0, 3)); }
     void webSet(int k, double v) {
         switch (k) {
             case 0: web.mode = v > 0; break; case 1: web.two = v > 0; break;
@@ -349,11 +354,12 @@ public:
             case 6: web.brakeBoost = v > 0; break; case 7: web.transbrake = v > 0; break;
             case 8: web.gearBoost = v > 0; break; case 9: web.nosArm = v > 0; break;
             case 10: web.nosSpray = v > 0; break; case 11: web.nosPurge = v > 0; break;
-            case 12: web.surface = static_cast<int>(clampd(v, 0, 2)); break;
+            case 12: web.surface = static_cast<int>(clampd(v, 0, 4)); break;
             case 13: web.tire = static_cast<int>(clampd(v, 0, 2)); break;
             case 14: web.chute = v > 0; break; case 15: web.window = v > 0; break;
             case 16: web.curve = clampd(v, -0.65, 0.65); break; case 17: web.revHang = clampd(v, 0, 1); break;
             case 18: if (v > 0) web.pressure = 1; break; case 19: web.burnout = v > 0; break; case 20: web.corner = v > 0; break;
+            case 21: web.misfire = v > 0; break;
         }
     }
     double webGet(int k) const {
@@ -365,6 +371,9 @@ public:
             case 16: return starter > 0 ? 1 : 0; case 17: return startFlare; case 18: return deactOn;
             case 19: return web.boost; case 20: return lagOn; case 21: return slip; case 22: return web.window;
             case 23: return web.surface; case 24: return web.tire; case 25: return web.burnout; case 26: return web.corner;
+            case 27: return web.misfire; case 28: return web.missed; case 29: return web.lash; case 30: return spec.gearWhine;
+            case 31: return static_cast<int>(spec.limitStyle); case 32: return web.curve; case 33: return web.revHang; case 34: return spec.inertia;
+            case 35: return spec.deact; case 36: return spec.burnVar;
         }
         return 0;
     }
@@ -427,7 +436,7 @@ private:
         double V = 0, P = PATM, T = 400, m = 0, mf = 0;   // volume, pressure, temp, mass, fresh mass
         double back = 0;                                   // burnt gas pushed back into the intake
         double Q = 0, xb = 0, burnStart = 0, burnDur = 50; // heat release
-        bool   armed = true, burning = false;
+        bool   armed = true, burning = false, firing = false;
         double Ux = 0;                                     // last exhaust flow
         double trim = 1;                                   // each cylinder is a little different
         int    idx = 0; bool dead = false;                   // firing index; dead = deactivated
@@ -456,7 +465,7 @@ private:
     double Vd = 0, Vc = 0, crankR = 0, rodL = 0, pistonA = 0;
     double Aex = 0, Ain = 0, Athr = 0, Vpl = 0;
 
-    double omega = 0, thetaDeg = 0;
+    double omega = 0, thetaDeg = 0; int firings = 0;
     double pedal = 0, thr = 0, thrLP = 0, idleTrim = 0.02, idleAir = 0, idleSpark = 1, rateLP = 0, lastRpm = 0, brake = 0, rpmFast = 0;
     double gasTarget = 0, brakeTarget = 0, clutchTarget = 0, clutchPedal = 0, want = 0, alpha = 0, lastOmega = 0;
     double pPlenum = PATM, boost = 0, turbo = 0, exFlow = 0, exFlowRef = 1, throttleFlow = 0;
@@ -841,6 +850,7 @@ private:
     // ---- combustion ------------------------------------------------------------
     // Called once per cycle: decides how much heat this charge will release and when.
     void armCombustion(Cylinder& c) {
+        c.firing = false;
         if (c.dead) { c.burning = false; return; }            // lifters collapsed: no fuel, no spark, no breath
         const double n = clampd(rpm() / spec.redline, 0, 1);
         const double fresh = clampd(c.mf / std::max(c.m, 1e-9), 0, 1), residual = 1 - fresh;
@@ -852,12 +862,13 @@ private:
         if (spec.diesel) {
             if (!ignition || catchT > 0 || fuelLimiting || jakeOn) return;
             if (spec.limitStyle != Limit::Soft && limiting) return;
+            if (web.mode && web.misfire && rng.uni() < 0.07 * (1 - 0.6 * pedal)) { ++web.missed; return; }
             double full = c.mf * 1.75e6;
             c.Q = full * std::min(1.0, thr) * (1 + spec.burnVar * (1 + 0.8 * coldNow) * rng.gauss()) * c.trim;
             if (softCut > 0) c.Q *= 1 - 0.92 * softCut;
             if (rpm() > spec.redline * 0.97) c.Q *= clampd((spec.redline * 1.03 - rpm()) / (spec.redline * 0.06), 0, 1);
             c.burnStart = -9 - 7 * n; c.burnDur = 62;
-            c.burning = c.Q > 0; c.xb = 0;
+            c.burning = c.Q > 0; c.firing = c.burning; c.xb = 0;
             c.mf *= 1 - 0.9 * clampd(c.Q / std::max(full, 1e-9), 0, 1);      // oxygen used up
             return;
         }
@@ -869,6 +880,7 @@ private:
         eff *= 1 - 0.08 * coldNow;                            // a cold charge burns weakly and unevenly
         if (softCut > 0) eff *= 1 - 0.92 * softCut;           // soft limiter: weaker and later, never a bang
         bool fire = spark && !fuelLimiting && !(rng.uni() < (dil - 0.62) * 0.9) && !(rng.uni() < tcCut * 0.5);
+        if (web.mode && web.misfire && fire && !spec.flap && rng.uni() < 0.09 * (1 - 0.6 * pedal)) { fire = false; ++web.missed; }
         if (lagOn && fire) { late = 38 + 20 * spec.antilag * rng.uni(); eff *= 0.55; }   // burn in the exhaust, spool the turbo
 
         double crack = crackleOn ? spec.crackle : 0.0;   // the driver's crackle switch
@@ -889,7 +901,7 @@ private:
         if (lagOn) adv -= 18 * spec.antilag;
         c.burnStart = -adv + late;
         c.burnDur = spec.burnDur * (1 + 0.55 * dil) * (1 + 0.08 * steady * rng.gauss());
-        c.burning = true; c.xb = 0;
+        c.burning = c.firing = true; c.xb = 0;
         c.mf *= 0.02;                                                    // burnt: no longer fresh mixture
     }
 
@@ -961,6 +973,7 @@ private:
         const double a = sh * norm;                                      // 0..720, 0 = firing TDC
         const double ph = a > 360 ? a - 720 : a;
         c.dead = deactOn && (c.idx % 2 == 1);                 // every second firing, so the rest stay even
+        if (c.lastPh < 0 && ph >= 0 && ignition && catchT <= 0 && !c.dead && c.firing) ++firings;
         if (c.lastPh < -75 && ph >= -75) armCombustion(c);
         valveTicks(c, a);
         c.lastPh = ph;
@@ -1007,6 +1020,7 @@ private:
         double a = thetaDeg - c.s.fireDeg;
         if (a < 0) a += 360;
         const double ph = a > 180 ? a - 360 : a;
+        if (c.lastPh < 0 && ph >= 0 && ignition && catchT <= 0 && !c.dead && c.firing) ++firings;
         if (c.lastPh < -75 && ph >= -75) armCombustion(c);
         c.lastPh = ph;
 
@@ -1120,7 +1134,8 @@ private:
         // and only while the fuel is actually cut - it dies away before idle, like the real thing.
         double bur = 0;
         if (!spec.diesel && fuelCut > 0.3 && heat > 0.15) {
-            const double bf = 0.15 + 0.85 * spec.crackle;
+            const double history = web.mode ? 0.30 + 0.70 * web.load : 1;
+            const double bf = (0.15 + 0.85 * spec.crackle) * history;
             if (b.burEnv < 0.02 && rng.uni() < DT * 16.0 * bf * fuelCut) {
                 const double unit = Vd * 1.2;
                 b.burAmp = unit * 55000 * 0.07 * bf * (0.4 + 0.8 * rng.uni());
@@ -1130,8 +1145,8 @@ private:
         if (b.burEnv > 1e-3) { b.burEnv -= b.burEnv * DT / b.burTau; bur = clampd(b.burAmp * b.burEnv, -0.05, 0.16) * (1 + 0.35 * rng.bi()); }
         if (b.popEnv < 0.02) {
             const double unit = Vd * 1.2;
-            const double f = b.fuel / unit;
-            if (f > 0.15 && heat > 0.12 && rng.uni() < DT * std::min(f, 6.0) * 7.0 * (0.03 + 1.25 * spec.crackle * spec.crackle)) {   // only a tuned car bangs easily
+            const double f = b.fuel / unit, history = web.mode ? 0.30 + 0.70 * web.load : 1;
+            if (f > 0.15 && heat > 0.12 && rng.uni() < DT * std::min(f, 6.0) * 7.0 * (0.03 + 1.25 * spec.crackle * spec.crackle) * history) {   // only a tuned car bangs easily
                 b.popAmp = std::min(f, 4.0) * (0.25 + rng.uni()) * (0.45 + 0.55 * spec.crackle) * unit * 55000;
                 b.popEnv = b.popTail = 1; b.popRise = 0; b.popTau = 0.0010 + 0.0022 * rng.uni();
                 b.fuel *= 0.35;
@@ -1265,13 +1280,13 @@ private:
             const double hot = std::max(0.0, web.heat - 0.72) / 0.28;
             const double tire = web.tire == 2 ? 1.28 : web.tire == 1 ? 1.13 : 1.0;
             const double cold = web.tire == 0 ? 0.83 + 0.17 * smooth01(web.heat / 0.35) : 0.72 + 0.28 * smooth01(web.heat / 0.35);
-            const double surface = web.surface == 1 ? 0.57 : web.surface == 2 ? 1.10 : 1.0;
+            const double surface = web.surface == 1 ? 0.57 : web.surface == 2 ? 1.10 : web.surface == 3 ? 0.98 : web.surface == 4 ? 0.62 : 1.0;
             const double wheelTarget = spec.drive == Drive::Rear && gear == 1 && pedal > 0.8 ? clampd((std::fabs(accel) - 4.5) / 7.0, 0, 0.65) : 0;
             web.weight += (clampd(accel / 9.81, -1, 1) - web.weight) * DT * 3.0;
             web.wheelie += (wheelTarget - web.wheelie) * DT * (wheelTarget > web.wheelie ? 3 : 7);
             web.heat = clampd(web.heat + DT * (spinning * (0.025 + 0.085 * clampd(std::fabs(wheel - vel) / 18.0, 0, 1)) - 0.006 * (0.25 + web.heat) * (1 - spinning * 0.6)), 0, 1);
             web.smoke = clampd(spinning * (0.2 + 0.8 * web.heat) * (web.tire == 2 ? 1.25 : 1), 0, 1);
-            const double sideTarget = spinning > 0.35 && web.surface == 1 ? clampd((spinning - 0.35) * 1.5, 0, 1) : 0;
+            const double sideTarget = spinning > 0.35 && (web.surface == 1 || web.surface == 4) ? clampd((spinning - 0.35) * 1.5, 0, 1) : 0;
             web.sideways += (sideTarget - web.sideways) * DT * (sideTarget > web.sideways ? 1.5 : 5);
             if (pedal < 0.35) web.sideways *= 1 - DT * 3;
             dynGrip *= tire * cold * surface * (1 - hot * (web.tire == 2 ? 0.48 : 0.32)) * (1 - web.wheelie * 0.45) * (1 - web.sideways * 0.24) * (web.corner ? 0.92 : 1);
@@ -1294,7 +1309,7 @@ private:
 
     // ---- valve train, block, starter, gears -----------------------------------------------
     void valveTicks(Cylinder& c, double a) {
-        if (c.dead) return;
+        if (c.dead || web.budget < 2) return;
         const double prev = c.lastPh < 0 ? c.lastPh + 720 : c.lastPh;
         if (spec.kind != Kind::FourStroke) return;
         const double n = 0.25 + rpm() / spec.redline;
@@ -1306,7 +1321,7 @@ private:
             if ((prevShaftT < 0 && shaftT >= 0) || (prevShaftT > 0 && shaftT <= 0)) lashT = 0.22;
             if (lashT > 0) {
                 lashT -= DT;
-                if (std::fabs(shaftT) > 0.12 * peakTorque) { clunk = std::max(clunk, 4.5 + 9.0 * clampd(std::fabs(shaftT) / (0.5 * peakTorque), 0, 1)); lashT = 0; }
+                if (std::fabs(shaftT) > 0.12 * peakTorque) { clunk = std::max(clunk, 4.5 + 9.0 * clampd(std::fabs(shaftT) / (0.5 * peakTorque), 0, 1)); if (web.mode) ++web.lash; lashT = 0; }
             }
         }
         prevShaftT = shaftT;
