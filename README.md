@@ -1,6 +1,6 @@
 # Firing Order
 
-Seventy-two engines you can drive from your terminal. Every sound is simulated live in C++, with no audio samples and no third-party libraries.
+Eighty-two engines you can drive from your terminal. Every sound is simulated live in C++, with no audio samples and no third-party libraries.
 
 ![The dashboard with the Exotic V10 at 8,400 rpm](media/screenshot.png)
 
@@ -79,6 +79,7 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 | `0`-`9` | Hold a throttle position | `R` | Record to a WAV file |
 | `E` | Ignition | `+` `-` / `Q` | Volume / quit |
 | `F` | Race a rival car | `M` | Race mode |
+| `Y` | Traffic: the cars around you | `Q` | Quit |
 | `Esc` | Abandon the race |  |  |
 
 **Launch control:** in first gear, hold the brake and the gas together, then let go of the brake. Most of the cars and bikes have it.
@@ -88,6 +89,18 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 **The g-meter** fills to the right when the car speeds up and to the left when it brakes.
 
 **On Linux and macOS**, use a terminal that reports key releases, such as kitty, Ghostty or foot. WezTerm can too, once you set [`config.enable_kitty_keyboard = true`](https://wezterm.org/config/lua/config/enable_kitty_keyboard.html). Others work, but the pedals are less precise and you can't hold two at once, so there is no launch control.
+
+## Traffic
+
+Press `Y` to swap the dashboard for a road seen from above. You drive in the middle lane; the other cars are around you, in all three lanes. Everything else still works: the gas, brake and gears, the engine sound, `F` to race. Press `Y` again to go back.
+
+- **Cars** have their own character. Commuters are most of the road; trucks keep right and never pass; sport cars pass on the left and sound sharper, even when they are only cruising.
+- **Following:** cars keep their distance from the car in front, brake for you, and change lane when held up, only when the gap is safe on both sides.
+- **Random races:** now and then a sport or commuter car in the next lane rolls up beside you. Three seconds to GO, then both cars race 400 m. The same car is never picked twice in a row, and the next race comes after a random wait.
+- **Police:** stay over 100 km/h for a few seconds and a police car may come up behind you with its lights and siren. Stop for three seconds within 25 seconds and it gives you a warning; keep going and you get a fine.
+- **Sound:** each car's engine note comes from its own cylinders and rev range and bends as it passes (the Doppler shift). You hear tyre hiss, the police siren, and the thud of a crash.
+
+The traffic runs on the same simulation core as the engines (`engine-core.hpp`, section 8), so the web version does the same. The cars' engines are tone models, not the full simulation: sixteen full engines would take more processing than the one you drive. The engine you drive is still the full simulation.
 
 ## Write sound files
 

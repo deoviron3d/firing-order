@@ -33,7 +33,7 @@ so you row the gears yourself (toggle AUTO any time, or press `G`).
 
 | File | What |
 |---|---|
-| `../engine-core.hpp` | Sections 1–7 of the original single file: simulation, 72 engine descriptions, microphone/Mastering mixing, auto-driver. Pure C++17, no OS calls. |
+| `../engine-core.hpp` | Sections 1–8: simulation, engine descriptions, microphone/Mastering mixing, auto-driver, and the traffic around you (cars, lanes, crashes, their engine sound). Pure C++17, no OS calls. |
 | `main.cpp` | A small C ABI (`fo_render`, `fo_pedals`, …) over the core. Also compiles natively for testing. |
 | `gauges.js` | The instrument cluster: two 270° analog dials (tach + speedo) drawn as SVG, the 15-LED shift-light strip that flashes at the limiter, and the numbered gear ladder. Plain maths and attribute writes, no library, no canvas — it stays crisp at any DPI. |
 | `index.html` / `app.js` | Touch dashboard: instrument cluster, pedals with travel bars, gear buttons, engine picker as a bottom sheet. The screen is a fixed flex column — only the middle (toggles, hint) scrolls, so the readouts stay at the top and the pedals plus gear buttons stay under your thumbs on any phone height. Renders on the main thread through a `ScriptProcessorNode` (deprecated but works everywhere, including mobile Safari) with a 48 kHz → device-rate resample. |
@@ -51,5 +51,6 @@ so you row the gears yourself (toggle AUTO any time, or press `G`).
   smoke-tests it under Node WASI, and uploads it as an artifact)
 - [ ] Move rendering to an AudioWorklet (lower latency, frees the main thread;
   interim: 2048-sample ScriptProcessor blocks keep touch latency low)
+- [x] Traffic around you (the `TRAFFIC` button): a road seen from above, the cars' engine sounds with Doppler, and crashes. The same model as the terminal's `Y` view.
 - [ ] Race mode (`F` in the terminal version) for the web build
 - [ ] Host it online and link from the main README

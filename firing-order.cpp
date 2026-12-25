@@ -86,7 +86,7 @@
 #include "engine-core.hpp"      // sections 1-7: simulation, engines, mixing (shared with the browser version in web/)
 
 // =============================================================================
-//  8. WAV FILES
+//  9. WAV FILES
 // =============================================================================
 
 class WavWriter {
@@ -150,7 +150,7 @@ static bool renderFile(const EngineSpec& spec, const std::string& path, double s
 }
 
 // =============================================================================
-//  9. LIVE AUDIO OUTPUT: talks straight to the operating system
+//  10. LIVE AUDIO OUTPUT: talks straight to the operating system
 // =============================================================================
 
 // A roadside recording: the car launches from up the road, passes a fixed microphone
@@ -319,7 +319,7 @@ private:
 #endif
 
 // =============================================================================
-//  10. KEYBOARD AND SCREEN
+//  11. KEYBOARD AND SCREEN
 // =============================================================================
 
 // Send a UTF-8 string to the terminal in one go.
@@ -531,10 +531,115 @@ static std::string engineGroup(const EngineSpec& s) {
 }
 
 // =============================================================================
-//  11. THE INTERACTIVE PROGRAM
+//  12. THE INTERACTIVE PROGRAM
 // =============================================================================
 
 static std::atomic<bool> g_quit{false};
+
+// Small helper for the traffic view's gauges.
+static std::string trafBar(double f, int width) {
+    const int n = static_cast<int>(std::lround(clampd(f, 0, 1) * width));
+    return "[" + std::string(static_cast<size_t>(n), '#') + std::string(static_cast<size_t>(width - n), '-') + "]";
+}
+
+// The traffic view (key Y): the road from above, you in the middle lane and the cars
+// around you. It replaces the dashboard; the engine keeps running underneath.
+static std::string trafficScreen(const Traffic& tr, const Telemetry& t, const std::string& raceNote) {
+    constexpr int ROWS = 14, COLS = 36;                 // 3 lanes x 12 columns
+    constexpr double ROW_M = 10.0, TOP_M = 100.0;       // row 0 is 100 m ahead; row 10 is level with you
+    static const char* const CODE[] = {"\x1b[0m", "\x1b[38;5;240m", "\x1b[38;5;250m", "\x1b[1;38;5;196m", "\x1b[1;38;5;78m",
+                                       "\x1b[1;38;5;208m", "\x1b[1;38;5;33m"};
+    char ch[ROWS][COLS]; int kind[ROWS][COLS];         // kind: 0 empty, 1 lane line, 2 car, 3 braking, 4 you, 5 racer, 6 police
+    for (int r = 0; r < ROWS; ++r)
+        for (int c = 0; c < COLS; ++c) {
+            ch[r][c] = ' '; kind[r][c] = 0;
+            if ((c == 12 || c == 24) && r % 2 == 0) { ch[r][c] = ':'; kind[r][c] = 1; }
+        }
+    auto draw = [&](const TrafficCar& c, const char* sprite, int k) {
+        const int row = static_cast<int>(std::lround((TOP_M - (c.x - tr.meX)) / ROW_M));
+        if (row < 0 || row >= ROWS) return;
+        const int col0 = static_cast<int>(std::lround(c.lat * 12)) + 4;
+        for (int i = 0; i < 4; ++i) {
+            const int cc = col0 + i;
+            if (cc >= 0 && cc < COLS) { ch[row][cc] = sprite[i]; kind[row][cc] = k; }
+        }
+    };
+    for (const TrafficCar& c : tr.cars) {
+        if (c.kind == CAR_POLICE) draw(c, "[PO]", 6);
+        else if (c.racer) draw(c, "[RR]", 5);
+        else draw(c, "[##]", c.braking() ? 3 : 2);
+    }
+    TrafficCar me; me.x = tr.meX; me.lat = TR_ME_LANE;
+    draw(me, "[ME]", 4);
+
+    const Traffic::Ahead a = tr.ahead(TR_ME_LANE, tr.meX, -1, false);
+    const double closing = tr.meV - a.v;
+    char b[128];
+    std::string info[ROWS];
+    std::snprintf(b, sizeof b, "SPEED  %4.0f km/h", t.kmh); info[0] = b;
+    std::snprintf(b, sizeof b, "GEAR   %s%s", t.gear == 0 ? "N" : std::to_string(t.gear).c_str(), t.running ? "" : "  engine off");
+    info[1] = b;
+    std::snprintf(b, sizeof b, "RPM    %5.0f", t.rpm); info[2] = b;
+    info[3] = "GAS    " + trafBar(t.throttle, 12);
+    info[4] = "BRAKE  " + trafBar(t.brake / 0.85, 12);
+    if (a.found) {
+        std::snprintf(b, sizeof b, "AHEAD  %.1f m", std::max(0.0, a.gap)); info[6] = b;
+        if (tr.meV > 1) std::snprintf(b, sizeof b, "GAP    %.1f s", std::max(0.0, a.gap) / tr.meV);
+        else            std::snprintf(b, sizeof b, "GAP    -");
+        info[7] = b;
+    } else {
+        info[6] = "AHEAD  clear road";
+        info[7] = "GAP    -";
+    }
+    std::snprintf(b, sizeof b, "CARS   %zu around you", tr.cars.size()); info[8] = b;
+    std::snprintf(b, sizeof b, "TRIP   %.2f km", tr.trip / 1000.0); info[9] = b;
+    std::snprintf(b, sizeof b, "CRASHES %d", tr.crashes); info[10] = b;
+
+    const TrafficStatus& ts = tr.st;
+    if (ts.race == 1) std::snprintf(b, sizeof b, "RACE   staging, GO in %.0f", std::ceil(ts.raceGo));
+    else if (ts.race == 2) std::snprintf(b, sizeof b, "RACE   you %.0f m  rival %.0f m", ts.raceMe, ts.raceThem);
+    else if (ts.race == 3) std::snprintf(b, sizeof b, "RACE   %s", ts.raceWon == 1 ? "you won" : ts.raceWon == 2 ? "you lost" : "called off");
+    else std::snprintf(b, sizeof b, "RACE   none");
+    info[11] = b;
+    if (ts.police == 1) std::snprintf(b, sizeof b, "POLICE  behind you, closing in");
+    else if (ts.police == 2) std::snprintf(b, sizeof b, "POLICE  pulled you over, stop");
+    else if (ts.police == 3) std::snprintf(b, sizeof b, "POLICE  leaving, fines %d", ts.fines);
+    else std::snprintf(b, sizeof b, "POLICE  none, fines %d", ts.fines);
+    info[12] = b;
+
+    std::string alert;
+    if (tr.touching || tr.flash > 0) alert = "\x1b[1;38;5;196m  CRASH: you have hit the car in front\x1b[0m";
+    else if (ts.police == 2) alert = "\x1b[1;38;5;33m  PULL OVER: a police car has you, stop the car\x1b[0m";
+    else if (a.found && closing > 0.5 && a.gap / closing < 2.5) {
+        std::snprintf(b, sizeof b, "  \x1b[1;38;5;214mBRAKE: closing on the car ahead, %.1f s to contact\x1b[0m", std::max(0.0, a.gap) / closing);
+        alert = b;
+    }
+
+    std::string o = "\x1b[H";
+    auto put = [&](const std::string& x) { o += x + "\x1b[K\r\n"; };
+    put("\x1b[1m  TRAFFIC\x1b[0m\x1b[38;5;245m   the cars around you - the engine sets your speed\x1b[0m");
+    put("");
+    put("");
+    for (int r = 0; r < ROWS; ++r) {
+        char lab[12];
+        if (r % 2 == 0) std::snprintf(lab, sizeof lab, "%4.0fm", TOP_M - r * ROW_M);
+        else            std::snprintf(lab, sizeof lab, "     ");
+        std::string line = std::string("\x1b[38;5;245m") + lab + " |\x1b[0m";
+        int prev = -1;
+        for (int c = 0; c < COLS; ++c) {
+            if (kind[r][c] != prev) { line += CODE[kind[r][c]]; prev = kind[r][c]; }
+            line += ch[r][c];
+        }
+        line += "\x1b[0m\x1b[38;5;245m|\x1b[0m  " + info[r];
+        put(line);
+    }
+    put("");
+    put(alert);
+    put("  \x1b[1;38;5;78m[ME]\x1b[0m you  \x1b[38;5;250m[##]\x1b[0m traffic  \x1b[1;38;5;208m[RR]\x1b[0m racer  \x1b[1;38;5;33m[PO]\x1b[0m police");
+    put(raceNote.empty() ? "  Cars change lane, race you now and then, and police pull up if you speed." : "  " + raceNote);
+    o += "  \x1b[1mY\x1b[0m dashboard   \x1b[1mQ\x1b[0m quit   every engine key still works\x1b[K\x1b[J";
+    return o;
+}
 
 static int runInteractive(int startEngine = 0) {
     int termCols = 80, termRows = 24;
@@ -552,6 +657,12 @@ static int runInteractive(int startEngine = 0) {
     std::unique_ptr<Engine> incoming, outgoing;
     int cmdShift = 0; bool cmdIgnition = false, cmdAuto = false;
     Telemetry shown; std::vector<float> recorded; bool recording = false;
+    // Traffic: the screen thread moves the cars and hands the nearby ones to the audio thread under mx.
+    Traffic traffic; bool trafficOn = false;               // screen thread only
+    std::vector<TrafficVoice> voicesWork;                   // screen thread only
+    std::vector<TrafficVoice> voicesShared, voicesAudio;    // shared under mx; voicesAudio is audio thread only
+    std::atomic<bool> crashPending{false};
+    TrafficSound trafficSound;                              // audio thread only
     std::atomic<double> thrCmd{0}, brakeCmd{0}, clutchCmd{0}, cpu{0};
     std::atomic<bool> autoOn{false}, autoGear{false}, traction{true}, tooFast{false}, crackleOn{true};
 
@@ -609,6 +720,7 @@ static int runInteractive(int startEngine = 0) {
             if (incoming && !outgoing) next = std::move(incoming);
             if (cmdShift) { if (running->userShift(cmdShift) == Engine::Shift::TooFast) tooFast = true; cmdShift = 0; }
             if (cmdIgnition) { running->toggleIgnition(); cmdIgnition = false; }
+            voicesAudio.assign(voicesShared.begin(), voicesShared.end());
             if (cmdAuto) { cmdAuto = false; driver.reset(); if (!autoOn) running->neutral(); }
             if (cmdRaceStart && !next) {
                 cmdRaceStart = false; aiSpecIdx = aiCmd; aiModeIdx = cmdRaceMode;
@@ -762,6 +874,8 @@ static int runInteractive(int startEngine = 0) {
                 }
             }
         }
+        if (crashPending.exchange(false)) trafficSound.crash();
+        trafficSound.render(voicesAudio, out, frames);
         const double used = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         cpu = cpu * 0.95 + 0.05 * used / (frames / static_cast<double>(RATE));
         std::lock_guard<std::mutex> l(mx);
@@ -836,6 +950,16 @@ static int runInteractive(int startEngine = 0) {
             else if (k == 'g') { autoGear = !autoGear; say(autoGear ? "Automatic gearbox: just use the gas and brake" : "Manual gearbox: X shifts up, Z shifts down"); }
             else if (k == 't') { traction = !traction; say(traction ? "Traction control on" : "Traction control off: expect wheelspin"); }
             else if (k == 'k') { crackleOn = !crackleOn; say(crackleOn ? "Crackle pops on" : "Crackle pops off: just the exhaust note"); }
+            else if (k == 'y') {
+                trafficOn = !trafficOn;
+                if (trafficOn) {
+                    traffic.reset(static_cast<unsigned>(std::chrono::steady_clock::now().time_since_epoch().count()));
+                    say("Traffic on: the cars follow your speed");
+                } else {
+                    std::lock_guard<std::mutex> l(mx); voicesShared.clear();
+                    say("Dashboard");
+                }
+            }
             else if (k == 'c') studio.mic = (studio.mic + 1) % 3;
             else if (k == '+' || k == '=') studio.volume = std::min(1.5, studio.volume + 0.1);
             else if (k == '-') studio.volume = std::max(0.0, studio.volume - 0.1);
@@ -865,12 +989,27 @@ static int runInteractive(int startEngine = 0) {
         { std::lock_guard<std::mutex> l(mx); t = shown; rec.swap(recorded); dead = std::move(outgoing); isRec = recording; }
         dead.reset();
         if (wav.active() && !rec.empty()) wav.write(rec.data(), rec.size());
+        if (trafficOn) {                                    // the road moves at the speed the engine is doing
+            if (traffic.step(dt, t.kmh)) crashPending = true;
+            traffic.voices(voicesWork);
+            std::lock_guard<std::mutex> l(mx); voicesShared.swap(voicesWork);
+        }
 
         std::this_thread::sleep_for(std::chrono::milliseconds(8));          // read keys often, draw less often
         if (++frame % 4) continue;
 
         // ---- draw ------------------------------------------------------------
         const EngineSpec& s = specs[current];
+        if (trafficOn) {
+            std::string rn;
+            const int rp = racePhase.load();
+            char rb[120];
+            if (rp == 1) rn = "RACE: staging - floor the gas, GO launches you (F abandons)";
+            else if (rp == 2) { std::snprintf(rb, sizeof rb, "RACE on: rival %+0.0f m, %.2f s", raceDistA.load() - raceDistP.load(), raceClock.load()); rn = rb; }
+            else if (rp == 3 && !raceFalse.load()) rn = "Race over - F races again";
+            screenWrite(trafficScreen(traffic, t, rn));
+            continue;
+        }
         termSize(termCols, termRows);
         const int barW = std::max(24, std::min(termCols - 26, 96));
         const double scale = s.redline * 1.08;
@@ -956,8 +1095,8 @@ static int runInteractive(int startEngine = 0) {
         put(line);
         put("");
         put("  \x1b[1mW\x1b[0m/\u2191 gas  \x1b[1mS\x1b[0m/\u2193 brake  \x1b[1mV\x1b[0m clutch  \x1b[1mSpace\x1b[0m blip  \x1b[1m0-9\x1b[0m hold throttle  \x1b[1mX\x1b[0m/\x1b[1mZ\x1b[0m gear up/down");
-        put("  \x1b[1mG\x1b[0m automatic gearbox  \x1b[1mT\x1b[0m traction control  \x1b[1mE\x1b[0m ignition  \x1b[1mA\x1b[0m auto-drive  \x1b[1mF\x1b[0m race  \x1b[1mM\x1b[0m race mode  \x1b[1mK\x1b[0m crackle");
-        put("  \x1b[1m\u2190 \u2192\x1b[0m engine  \x1b[1m[\x1b[0m \x1b[1m]\x1b[0m page  \x1b[1mC\x1b[0m mic  \x1b[1mR\x1b[0m record  \x1b[1m+/-\x1b[0m volume  \x1b[1mQ\x1b[0m quit");
+        put("  \x1b[1mG\x1b[0m auto  \x1b[1mT\x1b[0m traction  \x1b[1mE\x1b[0m ignition  \x1b[1mA\x1b[0m auto-drive  \x1b[1mF\x1b[0m race  \x1b[1mM\x1b[0m race mode  \x1b[1mK\x1b[0m crackle");
+        put("  \x1b[1m\u2190 \u2192\x1b[0m engine  \x1b[1m[\x1b[0m \x1b[1m]\x1b[0m page  \x1b[1mC\x1b[0m mic  \x1b[1mR\x1b[0m record  \x1b[1m+/-\x1b[0m volume  \x1b[1mY\x1b[0m traffic  \x1b[1mQ\x1b[0m quit");
         std::string warn = cpu > 0.9 ? "This computer cannot keep up; build with optimisation (-O2)" : "";
         o += "  \x1b[38;5;214m" + (T < noteUntil ? note : warn) + "\x1b[0m\x1b[K\x1b[J";
         screenWrite(o);
@@ -968,7 +1107,7 @@ static int runInteractive(int startEngine = 0) {
 }
 
 // =============================================================================
-//  12. MAIN
+//  13. MAIN
 // =============================================================================
 
 // The exhaust note must peak near the firing frequency its layout predicts, so a wrong
@@ -1016,6 +1155,111 @@ static double firePeakHz(const std::vector<float>& x, double sr, double fExpect,
     probe(2 * fExpect, f2, p2);                    // a strong second harmonic counts too (radials, twins)
     ok = p1 >= 3.0 || p2 >= 3.0;
     return f1;
+}
+
+// Checks the traffic model: cars never drive through each other, the numbers stay finite,
+// cars stop for you, running into one counts as a crash, and the sound stays in range.
+static bool trafficSelfTest() {
+    bool ok = true;
+    auto check = [&](bool cond, const char* what) { if (!cond) { std::printf("FAIL traffic: %s\n", what); ok = false; } };
+    auto overlaps = [](const Traffic& tr) {
+        for (size_t i = 0; i < tr.cars.size(); ++i) {
+            const Traffic::Ahead a = tr.ahead(tr.cars[i].lane, tr.cars[i].x, static_cast<int>(i), true);
+            if (a.found && a.gap < -0.05) return true;
+        }
+        return false;
+    };
+    const double dt = 1.0 / 60;
+
+    // 1. four minutes at a changing speed, 10 to 110 km/h
+    {
+        Traffic tr; tr.reset(12345);
+        TrafficSound snd;
+        std::vector<TrafficVoice> vs;
+        std::vector<float> buf(2 * 512);
+        bool finite = true, over = false;
+        size_t minCars = 99;
+        double energy = 0, peak = 0; long samples = 0;
+        for (int i = 0; i < 4 * 60 * 60; ++i) {
+            const double kmh = 60 + 50 * std::sin(i * dt / 9.0);
+            tr.step(dt, kmh);
+            if (!std::isfinite(tr.meX) || !std::isfinite(tr.meV)) finite = false;
+            for (const TrafficCar& c : tr.cars) if (!std::isfinite(c.x) || !std::isfinite(c.v)) finite = false;
+            if (i % 6 == 0 && overlaps(tr)) over = true;
+            if (i > 600) minCars = std::min(minCars, tr.cars.size());
+            if (i % 30 == 0) {
+                tr.voices(vs);
+                std::fill(buf.begin(), buf.end(), 0.0f);
+                snd.render(vs, buf.data(), 512);
+                for (float x : buf) {
+                    if (!std::isfinite(x)) finite = false;
+                    energy += static_cast<double>(x) * x; peak = std::max(peak, static_cast<double>(std::fabs(x)));
+                }
+                samples += 1024;
+            }
+        }
+        const double rms = std::sqrt(energy / std::max(1L, samples));
+        check(finite, "the numbers stay finite");
+        check(!over, "no car drives through another");
+        check(minCars >= 10, "the road stays populated");
+        check(peak <= 1.0 && rms > 0.001 && rms < 0.4, "the traffic sound is audible and in range");
+        std::printf("traffic: 4 min drive, %zu cars at the end, %d crashes, sound rms %.4f peak %.3f\n",
+                    tr.cars.size(), tr.crashes, rms, peak);
+    }
+
+    // 2. a car stopped in your lane: run into it at 100 km/h
+    {
+        Traffic w; w.reset(99); w.cars.clear();
+        TrafficCar blocker; blocker.id = 900; blocker.lane = TR_ME_LANE; blocker.lat = TR_ME_LANE;
+        blocker.x = 80; blocker.v = 0; blocker.v0 = 1.0;
+        w.cars.push_back(blocker);
+        int newCrashes = 0;
+        for (int i = 0; i < 12 * 60; ++i) if (w.step(dt, 100)) ++newCrashes;
+        check(newCrashes == 1, "running into a stopped car counts one crash");
+        check(!w.cars.empty() && w.meX <= w.cars[0].x - TR_CAR_LEN + 0.01, "you stop against the car");
+    }
+
+    // 3. a car behind you, you stop: it slows down and does not hit you
+    {
+        Traffic b; b.reset(5); b.cars.clear();
+        TrafficCar follower; follower.id = 901; follower.lane = TR_ME_LANE; follower.lat = TR_ME_LANE;
+        follower.x = -80; follower.v = 27; follower.v0 = 27;
+        b.cars.push_back(follower);
+        for (int i = 0; i < 25 * 60; ++i) b.step(dt, 0);
+        const TrafficCar& f = b.cars[0];
+        check(f.lane != TR_ME_LANE || (f.v < 0.5 && b.meX - f.x - TR_CAR_LEN > 0.0), "a car behind slows down for you");
+        check(b.crashes == 0, "nothing hits you from behind");
+    }
+
+    // 4. ten minutes of ordinary driving: races and police come up, trucks keep right,
+    //    and no car races the same rival twice in a row
+    {
+        Traffic tr; tr.reset(777);
+        int races = 0, polices = 0, prevState = 0, prevPolice = 0, lastRacer = -1;
+        bool truckLeft = false, repeat = false;
+        for (int i = 0; i < 10 * 60 * 60; ++i) {
+            const double t = i * dt;
+            double kmh = 60 + 50 * (0.5 + 0.5 * std::sin(t / 23.0));   // up to 110 km/h, over the limit
+            if (static_cast<int>(t / 45.0) % 9 == 8) kmh = 0;          // stop now and then
+            tr.step(dt, kmh);
+            if (tr.st.race == 1 && prevState != 1) {
+                ++races;
+                for (const TrafficCar& c : tr.cars) if (c.racer) { if (c.id == lastRacer) repeat = true; lastRacer = c.id; }
+            }
+            prevState = tr.st.race;
+            if (tr.st.police == 1 && prevPolice == 0) ++polices;
+            prevPolice = tr.st.police;
+            for (const TrafficCar& c : tr.cars) if (c.kind == CAR_TRUCK && c.lane == 0) truckLeft = true;
+        }
+        check(races >= 1, "a random race comes up while cruising");
+        check(polices >= 1, "a police car comes up when you speed");
+        check(!repeat, "a car does not race you twice in a row");
+        check(!truckLeft, "trucks keep right");
+        std::printf("traffic: 10 min drive, %d races, %d police\n", races, polices);
+    }
+
+    std::printf(ok ? "traffic: all checks passed\n" : "traffic: checks FAILED\n");
+    return ok;
 }
 
 // Runs every engine through a start, an idle and full throttle, and checks the results.
@@ -1184,7 +1428,9 @@ int main(int argc, char** argv) {
     }
     if (cmd == "--test") {
         if (argc >= 3) { const int idx = findEngine(specs, argv[2]); if (idx < 0) return 1; return selfTest(specs, idx); }
-        return selfTest(specs);
+        const int rc = selfTest(specs);
+        const bool trafficOk = trafficSelfTest();
+        return rc == 0 && trafficOk ? 0 : 1;
     }
     if (cmd == "--version") { std::puts("firing-order 1.3.0"); return 0; }
     return usage(cmd == "--help" || cmd == "-h" ? 0 : 1);

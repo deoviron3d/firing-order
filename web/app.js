@@ -28,6 +28,7 @@ const els = {
   prevEng: $('prevEng'), nextEng: $('nextEng'), gbLabel: $('gbLabel'), muteBtn: $('muteBtn'),
   pickerBack: $('pickerBack'), pickerHandle: $('pickerHandle'),
   raceTrack: $('raceTrack'), trackYou: $('trackYou'), trackRival: $('trackRival'),
+  trafficBtn: $('trafficBtn'), trafficPanel: $('trafficPanel'), road: $('road'), trafficInfo: $('trafficInfo'),
 };
 const cluster = createCluster(els.dash);
 
@@ -40,6 +41,7 @@ const pedalEls = { gas: $('pGas'), brake: $('pBrake'), clutch: $('pClutch') };
 const shown = { gas: 0, brake: 0, clutch: 0 };   // eased pedal travel for the UI
 let autoOn = true, tracOn = true, muted = false, crackleOn = true;
 let race = null, forceBrake = false;   // head-to-head race state (see raceTick below)
+let trafficOn = false, trafBuf = 0, trafStats = 0, trafStatus = 0, trafInfoAt = 0;   // traffic around you (see paintTraffic)
 const pendingL = [], pendingR = [];   // rendered 48 kHz samples waiting to play
 const GB_NAMES = ['MANUAL', 'AUTOMATIC', 'DCT', 'SEQUENTIAL'];
 let names = [], currentIdx = 32, pickerPage = 0;
@@ -60,6 +62,9 @@ async function initWasm() {
   const { instance } = await WebAssembly.instantiate(bytes, { wasi_snapshot_preview1: wasi.wasiImport });
   wasi.initialize(instance);
   ex = instance.exports;
+  trafBuf = ex.malloc(9 * 4 * 64);            // room for 64 cars, 9 floats each
+  trafStats = ex.malloc(4 * 4);
+  trafStatus = ex.malloc(8 * 4);
 
   const count = ex.fo_count();
   for (let i = 0; i < count; i++) names.push(readCString(ex.fo_name(i)));
@@ -130,6 +135,7 @@ function frame(now) {
   if (ex) {
     pumpSim(dt);
     raceTick();
+    if (trafficOn) paintTraffic(now, dt);
     cluster.update({
       now, rpm: ex.fo_rpm(), kmh: ex.fo_kmh(), gear: ex.fo_gear(),
       limiter: ex.fo_rpm() >= redline * 0.985,
@@ -419,5 +425,94 @@ els.raceGo.addEventListener('click', () => { if (race && race.phase === 'setup')
 els.raceAgain.addEventListener('click', () => { if (race) raceBegin(); });
 els.raceNew.addEventListener('click', () => { if (race) { race.aiIdx = pickRival(); raceBegin(); } });
 els.raceExit.addEventListener('click', raceExit);
+
+// --- traffic around you -----------------------------------------------------
+// The cars come from the same C++ model as the terminal (engine-core.hpp, section 8):
+// fo_traffic_step() moves them at your current speed and mixes their engines into
+// the sound. This only paints the road from above and keeps the readout up to date.
+const roadCtx = els.road.getContext('2d');
+const CAR_COL = '#9aa8bd', TRUCK_COL = '#7d8f6a', SPORT_COL = '#d4dcea', BRAKE_COL = '#ff5a52';
+const RACE_COL = '#ff8a1e', POLICE_COL = '#3d7bff', YOU_COL = '#ffb000';
+
+function setTraffic(on) {
+  if (!ex) return;
+  trafficOn = on;
+  els.trafficBtn.classList.toggle('on', on);
+  els.trafficBtn.setAttribute('aria-pressed', String(on));
+  els.trafficPanel.hidden = !on;
+  ex.fo_traffic_on(on ? 1 : 0, Math.floor(Math.random() * 0x7fffffff));   // a new road each time
+}
+els.trafficBtn.addEventListener('click', () => setTraffic(!trafficOn));
+
+function fitRoad() {                                  // match the canvas to its box, sharp on phones
+  const d = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.max(1, Math.round(els.road.clientWidth * d));
+  const h = Math.max(1, Math.round(els.road.clientHeight * d));
+  if (els.road.width !== w || els.road.height !== h) { els.road.width = w; els.road.height = h; }
+  return { w, h };
+}
+
+function paintTraffic(now, dt) {
+  ex.fo_traffic_step(dt);
+  const { w, h } = fitRoad(), c = roadCtx;
+  const yMe = h * 0.74, px = h * 0.62 / 100;          // 100 m ahead reaches the top, 40 m behind the bottom
+  const yOf = (m) => yMe - m * px;
+  const laneW = w / 3, carW = laneW * 0.52, carH = Math.max(12, h * 0.085);
+  const box = (cx, cy, col) => { c.fillStyle = col; c.fillRect(cx - carW / 2, cy - carH / 2, carW, carH); };
+
+  c.fillStyle = '#0a0e13'; c.fillRect(0, 0, w, h);
+  c.setLineDash([h * 0.04, h * 0.04]);
+  c.strokeStyle = 'rgba(200, 215, 235, .28)'; c.lineWidth = Math.max(1, h * 0.006);
+  for (const x of [laneW, 2 * laneW]) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, h); c.stroke(); }
+  c.setLineDash([]);
+  c.strokeStyle = 'rgba(255, 255, 255, .35)'; c.lineWidth = Math.max(2, h * 0.01);
+  c.strokeRect(1, 1, w - 2, h - 2);
+
+  const n = ex.fo_traffic_count();
+  const flashOn = Math.floor(now / 250) % 2 === 0;    // police bar flips red and blue
+  for (let i = 0; i < n; i++) {
+    ex.fo_traffic_car(i, trafBuf);
+    // lane, lat, metres, km/h, accel, cyl, braking, kind (0 car, 1 truck, 2 sport, 3 police), flags (1 racing you, 2 lights)
+    const f = new Float32Array(ex.memory.buffer, trafBuf, 9);
+    if (f[2] < -40 || f[2] > 110) continue;
+    const cx = (f[1] + 0.5) * laneW, cy = yOf(f[2]), kind = f[7], racing = (f[8] & 1) !== 0, lights = (f[8] & 2) !== 0;
+    let col = f[6] ? BRAKE_COL : kind === 1 ? TRUCK_COL : kind === 2 ? SPORT_COL : CAR_COL;
+    if (kind === 3) col = POLICE_COL;
+    if (racing) col = RACE_COL;
+    box(cx, cy, col);
+    if (lights) {                                     // light bar across the roof
+      c.fillStyle = flashOn ? '#ff3b30' : '#3d7bff';
+      c.fillRect(cx - carW / 2, cy - carH / 2, carW, Math.max(2, carH * 0.18));
+    }
+  }
+  box(1.5 * laneW, yOf(0), YOU_COL);                  // you, in the middle lane
+
+  ex.fo_traffic_stats(trafStats);
+  const st = new Float32Array(ex.memory.buffer, trafStats, 4);   // crashes, metres driven, your km/h, CRASH seconds left
+  ex.fo_traffic_status(trafStatus);
+  const ss = new Float32Array(ex.memory.buffer, trafStatus, 8);  // race, result, metres me, metres rival, GO, police, stopped, fines
+  c.textAlign = 'center';
+  if (st[3] > 0) {
+    c.fillStyle = '#ff5a52';
+    c.font = `800 ${Math.round(h * 0.075)}px system-ui, sans-serif`;
+    c.fillText('CRASH', w / 2, h * 0.14);
+  }
+  if (ss[5] === 2) {                                  // pulled over: stop the car
+    c.fillStyle = POLICE_COL;
+    c.font = `800 ${Math.round(h * 0.06)}px system-ui, sans-serif`;
+    c.fillText('PULL OVER', w / 2, h * 0.14);
+  }
+  if (now - trafInfoAt > 200) {
+    trafInfoAt = now;
+    const crashes = Math.round(st[0]), fines = Math.round(ss[7]);
+    const race = ss[0] === 1 ? `RACE: GO in ${Math.ceil(ss[4])}`
+      : ss[0] === 2 ? `RACE: you ${Math.round(ss[2])} m, rival ${Math.round(ss[3])} m`
+      : ss[0] === 3 ? `RACE: ${ss[1] === 1 ? 'you won' : ss[1] === 2 ? 'you lost' : 'called off'}` : '';
+    const police = ['', 'POLICE: behind you', 'POLICE: pulled you over', 'POLICE: leaving'][ss[5]] || '';
+    els.trafficInfo.textContent = [`${Math.round(st[2])} km/h · ${n} cars · ${crashes} crash${crashes === 1 ? '' : 'es'}`
+      + ` · ${(st[1] / 1000).toFixed(2)} km · ${fines} fine${fines === 1 ? '' : 's'}`, race, police]
+      .filter(Boolean).join('   ');
+  }
+}
 
 initWasm().catch(() => { els.nowasm.hidden = false; });

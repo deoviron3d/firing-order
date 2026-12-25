@@ -197,6 +197,15 @@
   #vol { width: 82px; accent-color: var(--amber); }
 
   #racePanel { flex: none; }
+  #trafficPanel { flex: none; }
+  #trafficPanel:not([hidden]) {
+    display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: var(--radius);
+    background: linear-gradient(180deg, #161e28, #0e141c); border: 1px solid #26313f;
+    box-shadow: inset 0 1px 0 var(--edge-hi), 0 8px 20px rgba(0, 0, 0, .45);
+  }
+  #trafficPanel[hidden] { display: none; }
+  #road { display: block; width: 100%; height: clamp(150px, 30dvh, 260px); border-radius: 10px; background: #0a0e13; }
+  #trafficInfo { text-align: center; font-size: 12px; font-weight: 700; letter-spacing: .03em; color: var(--txt-dim); min-height: 1.2em; font-variant-numeric: tabular-nums; }
   /* the race strip is one recessed panel: rail, tree, gap readout, keys */
   #racePanel:not([hidden]) {
     padding: 9px 10px 10px; border-radius: var(--radius);
@@ -484,12 +493,18 @@
     </div>
   </section>
 
+  <section id="trafficPanel" hidden>
+    <canvas id="road" role="img" aria-label="Traffic around you"></canvas>
+    <div id="trafficInfo"></div>
+  </section>
+
   <div id="scroll">
     <section id="toggles">
       <button id="autoBtn" class="tog on">AUTO&nbsp;GEARBOX</button>
       <button id="tracBtn" class="tog on">TRACTION</button>
       <button id="crackleBtn" class="tog on">CRACKLE</button>
       <button id="raceBtn" class="tog">RACE</button>
+      <button id="trafficBtn" class="tog" aria-pressed="false">TRAFFIC</button>
       <button id="ignBtn" class="tog">IGNITION</button>
       <button id="muteBtn" class="tog" aria-pressed="false">MUTE</button>
       <label id="volwrap">VOL <input id="vol" type="range" min="0" max="100" value="60"></label>
