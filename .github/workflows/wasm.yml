@@ -1,7 +1,7 @@
 name: wasm
 
-# Builds the headless WebAssembly module (web/main.cpp + engine-core.hpp)
-# with wasi-sdk, smoke-tests it under Node's WASI, and uploads it as an artifact.
+# Builds the WebAssembly module (web/main.cpp + engine-core.hpp) with wasi-sdk,
+# tests the legacy ABI and web audio DSP, and uploads the module as an artifact.
 
 on:
   push:
@@ -32,6 +32,8 @@ jobs:
           node-version: 22
       - name: Smoke-test the wasm in Node (WASI)
         run: node --experimental-wasi-unstable-preview1 web/smoke-test.mjs
+      - name: Test web audio and optional packs
+        run: node --experimental-wasi-unstable-preview1 web/audio-test.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: firing-order-core-wasm

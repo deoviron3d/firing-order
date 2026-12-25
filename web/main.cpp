@@ -34,6 +34,12 @@
 //    void        fo_render(float* out, int)  interleaved stereo float samples
 //    float       fo_rpm() / fo_kmh()         dashboard readouts
 //    int         fo_gear()                   0 = neutral, else the gear
+//    float       fo_throttle() / fo_boost()  live load and boost (bar)
+//    int         fo_blown() / fo_cylinders() / fo_diesel() / fo_kind() / fo_propeller()
+//    float       fo_idle() / fo_crackle_tune()  engine characteristics
+//    void        fo_set_mic(int)             0 outside, 1 engine bay, 2 cabin
+//    int         fo_race_active()            rival present
+//    void        fo_render_split(float*, float*, float*, int)  player stereo, rival mono, layers (intake/tick/blower)
 //
 //  Build (wasi-sdk clang++):
 //    clang++ --target=wasm32-wasip1 -mexec-model=reactor -O2 -std=c++17
@@ -55,7 +61,7 @@ const std::vector<EngineSpec>& specs() {
     return s;
 }
 std::unique_ptr<Engine> eng;
-Studio studio;
+Studio studio, splitStudio;
 float pedalGas = 0, pedalBrake = 0, pedalClutch = 0;
 bool autoGear = true, tractionOn = true, crackleOn = true;
 int valveMode = 1;
@@ -65,14 +71,55 @@ int selected = -1;
 std::unique_ptr<Engine> aiEng;
 Studio aiStudio;
 float aiGas = 0, aiBrake = 0, aiClutch = 0, raceGap = 0;
-std::vector<float> aiBuf, aiRingL, aiRingR;              // rival Doppler delay line
+std::vector<float> aiBuf, aiRingL, aiRingR, aiSplitRing;  // rival Doppler delay lines
+std::vector<float> aiMono;
 double aiWritePos = 0, aiReadPos = 0, aiRate = 1;
-OnePole aiAirL, aiAirR, whooshA, whooshB;
+double splitWritePos = 0, splitReadPos = 0, splitRate = 1;
+OnePole aiAirL, aiAirR, splitAir, whooshA, whooshB;
 float beepT = 0, beepF = 0, beepPhase = 0, thumpEnv = 0, thumpPhase = 0, whooshT = 0;
 Rng fxRng;
 double clampLive(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
 float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+
+void setEngineControls() {
+    eng->setThrottle(pedalGas); eng->setBrake(pedalBrake); eng->setClutch(pedalClutch);
+    eng->setAutomatic(autoGear); eng->setTraction(tractionOn);
+    eng->setCrackle(crackleOn); eng->setValveMode(valveMode);
+}
+void setRivalControls() {
+    aiEng->setThrottle(aiGas); aiEng->setBrake(aiBrake); aiEng->setClutch(aiClutch);
+    aiEng->setAutomatic(false); aiEng->setTraction(tractionOn);
+    aiEng->setCrackle(crackleOn); aiEng->setValveMode(2);
+}
+void splitEffects(float* out, int frames) {
+    const double dt = frames / 48000.0;
+    if (beepT > 0) {
+        beepT -= static_cast<float>(dt);
+        const float env = static_cast<float>(clampLive(beepT * 6.0, 0, 1));
+        for (int n = 0; n < frames; ++n) {
+            beepPhase += 2 * PI * beepF / RATE;
+            const float s = static_cast<float>(std::sin(beepPhase) * 0.10 * env);
+            out[2 * n] += s; out[2 * n + 1] += s;
+        }
+    }
+    if (thumpEnv > 0.001f) {
+        thumpEnv *= static_cast<float>(std::exp(-dt * 8.0));
+        for (int n = 0; n < frames; ++n) {
+            thumpPhase += 2 * PI * 55.0 / RATE;
+            const float s = static_cast<float>(std::sin(thumpPhase) * thumpEnv);
+            out[2 * n] += s; out[2 * n + 1] += s;
+        }
+    }
+    if (whooshT > 0) {
+        whooshT -= static_cast<float>(dt);
+        const double e = whooshT > 0 ? std::sin(PI * (0.5 - whooshT) / 0.5) * 0.16 : 0;
+        if (e > 0) for (int n = 0; n < frames; ++n) {
+            double w = whooshA.lp(fxRng.bi()); w -= whooshB.lp(w);
+            out[2 * n] += static_cast<float>(w * e); out[2 * n + 1] += static_cast<float>(w * e);
+        }
+    }
+}
 }  // namespace
 
 extern "C" {
@@ -96,9 +143,10 @@ void fo_select(int i) {
     if (i < 0 || i >= static_cast<int>(specs().size())) return;
     selected = i;
     eng = std::make_unique<Engine>(specs()[i]);
-    eng->start();
+    eng->start(); eng->setValveMode(valveMode);
     studio.mic = 0;                 // outside microphone, like the terminal default
     studio.volume = 0.85;
+    splitStudio.resetWeb(); splitStudio.mic = 0; splitStudio.volume = 0.85; splitStudio.separateLayers = true;
     pedalGas = pedalBrake = pedalClutch = 0;
 }
 
@@ -116,11 +164,28 @@ void fo_set_traction(int on) { tractionOn = on != 0; }
 
 void fo_set_crackle(int on) { crackleOn = on != 0; }
 
-void fo_set_valve(int mode) { valveMode = (mode < 0 || mode > 2) ? 1 : mode; }
+void fo_set_valve(int mode) { valveMode = (mode < 0 || mode > 2) ? 1 : mode; if (eng) eng->setValveMode(valveMode); }
 int fo_valve() { return (eng && !eng->valveOpenNow()) ? 0 : 1; }
 int fo_valve_mode() { return valveMode; }
 
-void fo_set_volume(float v) { studio.volume = v < 0 ? 0 : (v > 1.5f ? 1.5 : v); }
+void fo_set_volume(float v) { const float x = v < 0 ? 0 : (v > 1.5f ? 1.5 : v); studio.volume = x; splitStudio.volume = x; }
+void fo_set_mic(int m) { const int x = m < 0 || m > 2 ? 0 : m; studio.mic = x; splitStudio.mic = x; }
+
+float fo_throttle() { return eng ? static_cast<float>(eng->telemetry().throttle) : 0; }
+float fo_pedal() { return eng ? static_cast<float>(eng->telemetry().pedal) : 0; }
+float fo_boost() { return eng ? static_cast<float>(eng->telemetry().boost) : 0; }
+float fo_boost_max() { return selected >= 0 ? static_cast<float>(specs()[selected].boostBar) : 0; }
+int fo_bov() { return selected >= 0 ? static_cast<int>(specs()[selected].bov) : 0; }
+float fo_idle() { return selected >= 0 ? static_cast<float>(specs()[selected].idle) : 0; }
+float fo_crackle_tune() { return selected >= 0 ? static_cast<float>(specs()[selected].crackle) : 0; }
+int fo_blown() { return selected >= 0 ? static_cast<int>(specs()[selected].blown) : 0; }
+int fo_cylinders() { return selected >= 0 ? static_cast<int>(specs()[selected].cyl.size()) : 0; }
+int fo_diesel() { return selected >= 0 && specs()[selected].diesel ? 1 : 0; }
+int fo_kind() { return selected >= 0 ? static_cast<int>(specs()[selected].kind) : 0; }
+int fo_propeller() { return selected >= 0 && specs()[selected].propeller ? 1 : 0; }
+int fo_flap() { return selected >= 0 && specs()[selected].flap ? 1 : 0; }
+int fo_running() { return eng && eng->telemetry().running ? 1 : 0; }
+int fo_race_active() { return aiEng ? 1 : 0; }
 
 void fo_render(float* out, int frames) {
     if (!eng) { std::memset(out, 0, sizeof(float) * 2 * frames); return; }
@@ -201,6 +266,47 @@ void fo_render(float* out, int frames) {
     }
 }
 
+void fo_render_split(float* player, float* rival, float* layers, int frames) {
+    if (!eng) {
+        std::memset(player, 0, sizeof(float) * 2 * frames);
+        std::memset(rival, 0, sizeof(float) * frames);
+        std::memset(layers, 0, sizeof(float) * 3 * frames);
+        return;
+    }
+    setEngineControls();
+    splitStudio.separateLayers = true;
+    splitStudio.render(*eng, player, frames, 1, 1, layers);
+    if (aiEng) {
+        setRivalControls();
+        if (static_cast<int>(aiMono.size()) < frames) aiMono.resize(frames);
+        for (int n = 0; n < frames; ++n) {
+            double sum = 0;
+            for (int k = 0; k < 2; ++k) {
+                double a, b, c, d; aiEng->step(a, b, c, d);
+                sum += 0.5 * (a + b) + 0.5 * c + 0.6 * d + 0.25 * aiEng->road;
+            }
+            aiMono[n] = static_cast<float>(sum * 0.11);
+        }
+        const double gap = raceGap, dist = std::sqrt(gap * gap + 16.0);
+        double g = dist > 400 ? clampLive((600.0 - dist) / 200.0, 0, 1) : 1.0;
+        const double fc = clampLive(14000.0 * std::pow(6.0 / dist, 0.45), 1200, 12000) * (gap < 0 ? 0.85 : 1.0);
+        splitAir.set(fc);
+        const double relV = (aiEng->telemetry().kmh - eng->telemetry().kmh) / 3.6 * (gap / dist);
+        splitRate += (clampLive(1.0 - relV / 343.0, 0.8, 1.3) - splitRate) * 0.1;
+        for (int n = 0; n < frames; ++n) {
+            aiSplitRing[static_cast<size_t>(splitWritePos) & 65535] = aiMono[n];
+            ++splitWritePos;
+            if (splitWritePos - splitReadPos < 64) splitReadPos = splitWritePos - 64;
+            const long long i0 = static_cast<long long>(std::floor(splitReadPos));
+            const double fr = splitReadPos - i0;
+            const double s = aiSplitRing[i0 & 65535] * (1 - fr) + aiSplitRing[(i0 + 1) & 65535] * fr;
+            splitReadPos += splitRate;
+            rival[n] = static_cast<float>(splitAir.lp(s) * g);
+        }
+    } else std::memset(rival, 0, sizeof(float) * frames);
+    splitEffects(player, frames);
+}
+
 float fo_rpm() { return eng ? static_cast<float>(eng->telemetry().rpm) : 0; }
 float fo_kmh() { return eng ? static_cast<float>(eng->telemetry().kmh) : 0; }
 int fo_gear() { return eng ? eng->telemetry().gear : 0; }
@@ -215,8 +321,9 @@ void fo_race_start(int aiIdx) {
     aiEng->setCrackle(crackleOn); aiEng->setValveMode(2);   // the rival's valve works for a living
     aiStudio.mic = 0; aiStudio.volume = 0.85;
     aiGas = aiBrake = aiClutch = 0; raceGap = 0;
-    aiRingL.assign(65536, 0.0f); aiRingR.assign(65536, 0.0f);
+    aiRingL.assign(65536, 0.0f); aiRingR.assign(65536, 0.0f); aiSplitRing.assign(65536, 0.0f);
     aiWritePos = 40000; aiReadPos = 40000 - 560; aiRate = 1;
+    splitWritePos = 40000; splitReadPos = 40000 - 560; splitRate = 1;
     whooshA.set(2400); whooshB.set(300);
 }
 
