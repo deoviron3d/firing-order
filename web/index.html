@@ -43,7 +43,7 @@
   #nowasm code { background: #00000055; padding: 1px 5px; border-radius: 4px; }
   #dash { background: #1c1e24; border: 1px solid #343845; border-radius: 12px; padding: 8px 12px; }
   #rpmwrap { position: relative; height: 14px; background: #0b0c0e; border-radius: 6px; overflow: hidden; }
-  #rpmbar { height: 100%; width: 0%; background: linear-gradient(90deg, #2fae5f, #ffb000 75%, #e5322d); transition: width 60ms linear; }
+  #rpmbar { height: 100%; width: 100%; transform: scaleX(0); transform-origin: left; will-change: transform; background: linear-gradient(90deg, #2fae5f, #ffb000 75%, #e5322d); }
   #redline { position: absolute; top: 0; bottom: 0; width: 3px; background: #fff; opacity: .85; }
   #readouts { display: flex; justify-content: space-between; margin-top: 8px; font-variant-numeric: tabular-nums; }
   #readouts b { font-size: 17px; }
