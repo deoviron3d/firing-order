@@ -33,8 +33,11 @@ files as well. `lift` is driven by a recent throttle drop at elevated RPM.
 ## Replace or extend
 
 `manifest.json` is the existing hook. `families` are shared; `engines` may map
-a 0-based index to a family name or to a per-engine object. The original
-`idle`/`load` format is also accepted (`load` is an alias for `full`).
+a 0-based engine index to a family name or to a per-engine object, and `builds`
+may do the same for a 0-based street-build index. A build override takes
+precedence over its base engine and the automatic family; an override with its
+own states or gain has a separate cache key. The original `idle`/`load` format
+is also accepted (`load` is an alias for `full`).
 
 ```json
 {
@@ -43,7 +46,8 @@ a 0-based index to a family name or to a per-engine object. The original
     "idle": { "file": "packs/v8/idle.ogg", "ref": 850 },
     "full": { "file": "packs/v8/full.ogg", "ref": 5200 }
   }}},
-  "engines": { "32": { "family": "supercharged" } }
+  "engines": { "32": { "family": "supercharged" } },
+  "builds": { "0": { "family": "turbo", "gain": 0.10 } }
 }
 ```
 

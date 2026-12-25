@@ -1,6 +1,6 @@
 # Firing Order
 
-Ninety-two engines you can drive from your terminal. Every sound is simulated live in C++, with no audio samples and no third-party libraries.
+114 engines you can drive from your terminal. Every sound is simulated live in C++, with no audio samples and no third-party libraries.
 
 ![The terminal dashboard while driving the Grand Prix V10](media/screenshot.png)
 
@@ -107,7 +107,7 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 
 ## WebAssembly
 
-The same simulation is available as a WebAssembly module with a C ABI and a button-only browser host (AudioWorklet, microphones, reverb, HRTF rival and optional family textures). The web-only street expansion adds 70 searchable builds, rival callouts, two-step, burnout, dig/roll races, 0–60/60–130/100–200 timers, ALS, nitrous and offline caching; the terminal stays unchanged and existing ABI calls remain compatible. See [web/README.md](web/README.md) for build, preview and tests.
+The same simulation is available as a WebAssembly module with a C ABI and a button-only browser host (AudioWorklet, microphones, reverb, HRTF rival and optional family textures). The web-only street expansion adds 70 searchable builds, rival callouts, two-step, burnout, dig/roll races, 0–60/60–130/100–200 timers, ALS, nitrous and offline caching; the terminal’s original controls and 92 engine IDs are unchanged and existing ABI calls remain compatible. See [web/README.md](web/README.md) for build, preview and tests.
 
 ## Add your own engine
 

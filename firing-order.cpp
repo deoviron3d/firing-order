@@ -901,7 +901,7 @@ static int runInteractive(int startEngine = 0) {
         }
         put("");
         put("  \x1b[38;5;245m" + s.blurb + "\x1b[0m");
-        const bool shiftNow = t.gear > 0 && t.gear < s.gears && t.rpm > s.redline * 0.93;
+        const bool shiftNow = t.gear > 0 && t.gear < s.gears && t.rpm > s.redline * (s.physical ? s.shiftUp - 0.04 : 0.93);
         std::snprintf(line, sizeof line, "  \x1b[1m%6.0f\x1b[0m rpm  ", t.rpm);
         put(line + bar(t.rpm / scale, 54, 1 / 1.08 - 0.03) +
             (t.limiter ? " \x1b[1;38;5;196mLIMIT\x1b[0m" : shiftNow ? " \x1b[1;38;5;78m\u25B2 SHIFT\x1b[0m" : ""));
@@ -1103,8 +1103,25 @@ static void printSpec(const EngineSpec& s) {
     if (s.vtecAt > 0) std::printf("  two-stage cam above %.0f rpm\n", s.vtecAt);
     if (s.deact) std::printf("  cylinder deactivation at light cruise\n");
     if (s.converter) std::printf("  torque converter with lock-up\n");
-    if (s.launchCtl) std::printf("  launch control at %.0f%% of the rev range\n", s.launchAt * 100);
+    if (s.launchCtl && s.physical && s.launchTarget > 0) std::printf("  launch control at %.0f rpm\n", s.launchTarget);
+    else if (s.launchCtl) std::printf("  launch control at %.0f%% of the rev range\n", s.launchAt * 100);
     if (s.jake) std::printf("  compression-release engine brake\n");
+    if (s.physical) {
+        if (!s.engineCode.empty()) std::printf("  engine code %s\n", s.engineCode.c_str());
+        if (!s.firingOrder.empty()) std::printf("  firing order %s\n", s.firingOrder.c_str());
+        if (s.bore > 0 && s.stroke > 0) std::printf("  bore/stroke %.1f x %.1f mm\n", s.bore, s.stroke);
+        if (s.powerHp > 0 || s.torqueNm > 0) std::printf("  rated %.0f hp @ %.0f rpm / %.0f Nm @ %.0f rpm\n", s.powerHp, s.powerRpm, s.torqueNm, s.torqueRpm);
+        if (!s.induction.empty()) std::printf("  induction %s\n", s.induction.c_str());
+        if (!s.exhaustCharacter.empty()) std::printf("  exhaust %s\n", s.exhaustCharacter.c_str());
+        if (s.finalDrive > 0) std::printf("  final drive %.3f  rolling circumference %.2f m  transfer %.3f%s\n", s.finalDrive, s.tire, s.transfer, s.transferIncluded ? " (included in final)" : "");
+        if (!s.finalRatios.empty()) {
+            std::printf("  final by gear");
+            for (size_t i = 0; i < s.finalRatios.size(); ++i) std::printf(" %zu:%.3f", i + 1, s.finalRatios[i]);
+            std::printf("\n");
+        }
+        if (!s.gearboxCode.empty()) std::printf("  gearbox %s\n", s.gearboxCode.c_str());
+        if (s.limiterHz > 0) std::printf("  limiter %.0f rpm  %.0f Hz  %.0f%% duty\n", s.limiterRpm > 0 ? s.limiterRpm : s.redline, s.limiterHz, s.limiterDuty * 100);
+    }
 }
 
 static int usage(int code) {

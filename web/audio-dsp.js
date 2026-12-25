@@ -79,7 +79,8 @@ export class FoMixer {
         const freq = 320 + 1900 * Math.sqrt(boost);
         this.phase = (this.phase + freq / this.rate) % 1;
         const spool = (Math.sin(this.phase * 2 * Math.PI) + 0.25 * Math.sin(this.phase * 4 * Math.PI)) * 0.016 * boost * (0.35 + 0.65 * throttle);
-        const bov = this.bovFilter.high(noise, 850, this.rate) * this.bovValue * 0.045 * (t.bov === 2 ? 0.7 + 0.3 * Math.sin(this.phase * 35) : 1);
+        const bovGain = t.bov === 3 ? 0.18 : t.bov === 2 ? 0.7 + 0.3 * Math.sin(this.phase * 35) : 1;
+        const bov = this.bovFilter.high(noise, 850, this.rate) * this.bovValue * 0.045 * bovGain;
         forced = (rawBlower + spool + bov) * this.gains.turbo;
       } else if (t.blown === 2 || t.blown === 3) {
         const freq = Math.min(11000, rpm / 60 * (t.blown === 3 ? 9.2 * 6 : 2.15 * 6));
@@ -139,6 +140,7 @@ export function telemetry(x, gap = 0) {
     surface: x.fo_street_get ? x.fo_street_get(23) : 0, tire: x.fo_street_get ? x.fo_street_get(24) : 0, burnout: x.fo_street_get ? x.fo_street_get(25) : 0, corner: x.fo_street_get ? x.fo_street_get(26) : 0,
     misfire: x.fo_street_get ? x.fo_street_get(27) : 0, missed: x.fo_street_get ? x.fo_street_get(28) : 0, lash: x.fo_street_get ? x.fo_street_get(29) : 0, gearWhine: x.fo_street_get ? x.fo_street_get(30) : 0,
     limiterStyle: x.fo_street_get ? x.fo_street_get(31) : 0, curve: x.fo_street_get ? x.fo_street_get(32) : 0, revHang: x.fo_street_get ? x.fo_street_get(33) : 0, inertia: x.fo_street_get ? x.fo_street_get(34) : 0, deactCapable: x.fo_street_get ? x.fo_street_get(35) : 0, burnVar: x.fo_street_get ? x.fo_street_get(36) : 0,
+    limiterTarget: x.fo_street_get ? x.fo_street_get(37) : 0, cutCount: x.fo_street_get ? x.fo_street_get(38) : 0, cutRate: x.fo_street_get ? x.fo_street_get(39) : 0, converterSlip: x.fo_street_get ? x.fo_street_get(40) : 0, rattle: x.fo_street_get ? x.fo_street_get(41) : 0, drone: x.fo_street_get ? x.fo_street_get(42) : 0, clutchBite: x.fo_street_get ? x.fo_street_get(43) : 0, converterStall: x.fo_street_get ? x.fo_street_get(44) : 0, converterLock: x.fo_street_get ? x.fo_street_get(45) : 0, shiftProgress: x.fo_street_get ? x.fo_street_get(46) : 0,
     firing: x.fo_firing_events ? x.fo_firing_events() : 0, phase: x.fo_firing_phase ? x.fo_firing_phase() : 0, cycle: x.fo_cycle ? x.fo_cycle() : 720,
     simd: x.fo_simd ? x.fo_simd() : 0,
   };
