@@ -1,4 +1,5 @@
 // Shared by the AudioWorklet, the ScriptProcessor fallback and offline WAVs.
+import { StreetAudio, Crackle2x } from './street-audio.js';
 export const MICS = {
   exhaust: { core: 0, low: 0, mid: 0.5, high: 0.8, wet: 1, intake: 0.55, tick: 0.8, blower: 0.65 },
   intake: { core: 1, low: -2, mid: 2.5, high: 3.5, wet: 0.8, intake: 1.5, tick: 2.0, blower: 1.6 },
@@ -42,7 +43,7 @@ export class FoMixer {
     this.lowL = new Filter(); this.lowR = new Filter(); this.inFilter = new Filter(); this.mechFilter = new Filter();
     this.blowerFilter = new Filter(); this.airLow = new Filter(); this.airHigh = new Filter(); this.bovFilter = new Filter();
     this.delay = new Float32Array(32); this.delayPos = 0; this.phase = 0; this.tickPhase = 0; this.tick = 0; this.pop = 0;
-    this.seed = 0x6d2b79f5;
+    this.seed = 0x6d2b79f5; this.crackle2x = new Crackle2x();
   }
   noise() { let x = this.seed; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed = x >>> 0; return (this.seed / 0x100000000) * 2 - 1; }
   config(mic, gains, crackle) {
@@ -90,7 +91,7 @@ export class FoMixer {
         if (this.noise() > 1 - density / this.rate * 2) this.pop = 0.6 + 0.4 * Math.abs(this.noise());
       }
       this.pop *= Math.exp(-1 / (this.rate * 0.018));
-      const crackle = this.pop * this.noise() * 0.055 * tune * (this.mic === 'cabin' ? 0.4 : 1);
+      const crackle = this.crackle2x.process(this.pop * this.noise() * 0.055 * tune * (this.mic === 'cabin' ? 0.4 : 1));
       if (this.crackle) { l += crackle; r += crackle * 0.8; }
     } else {
       this.tick = 0; this.pop = 0;
@@ -119,21 +120,37 @@ export function telemetry(x, gap = 0) {
     flap: get('fo_flap'), running: get('fo_running', 1), crackleTune: get('fo_crackle_tune'),
     aiRpm: get('fo_ai_rpm'), aiKmh: get('fo_ai_kmh'), aiGear: get('fo_ai_gear'), aiRedline: get('fo_ai_redline'),
     aiGears: get('fo_ai_gears'), raceActive: get('fo_race_active'), gap,
+    webMode: x.fo_street_get ? x.fo_street_get(0) : 0, launch: x.fo_street_get ? x.fo_street_get(1) : 0,
+    limiter: x.fo_street_get ? x.fo_street_get(2) : 0, heat: x.fo_street_get ? x.fo_street_get(3) : 0,
+    grip: x.fo_street_get ? x.fo_street_get(4) : 0, smoke: x.fo_street_get ? x.fo_street_get(5) : 0,
+    wheelie: x.fo_street_get ? x.fo_street_get(6) : 0, weight: x.fo_street_get ? x.fo_street_get(7) : 0,
+    sideways: x.fo_street_get ? x.fo_street_get(8) : 0, pressure: x.fo_street_get ? x.fo_street_get(9) : 1,
+    spray: x.fo_street_get ? x.fo_street_get(10) : 0, purge: x.fo_street_get ? x.fo_street_get(11) : 0,
+    flame: x.fo_street_get ? x.fo_street_get(12) : 0, rolling: x.fo_street_get ? x.fo_street_get(13) : 0,
+    load: x.fo_street_get ? x.fo_street_get(14) : 0, lift: x.fo_street_get ? x.fo_street_get(15) : 0,
+    starter: x.fo_street_get ? x.fo_street_get(16) : 0, flare: x.fo_street_get ? x.fo_street_get(17) : 0,
+    deact: x.fo_street_get ? x.fo_street_get(18) : 0, als: x.fo_street_get ? x.fo_street_get(20) : 0,
+    slip: x.fo_street_get ? x.fo_street_get(21) : 0, window: x.fo_street_get ? x.fo_street_get(22) : 0,
+    surface: x.fo_street_get ? x.fo_street_get(23) : 0, tire: x.fo_street_get ? x.fo_street_get(24) : 0, burnout: x.fo_street_get ? x.fo_street_get(25) : 0, corner: x.fo_street_get ? x.fo_street_get(26) : 0,
+    simd: x.fo_simd ? x.fo_simd() : 0,
   };
 }
 
 export class FoEngineRenderer {
-  constructor(x, sampleRate = 48000) {
-    this.x = x; this.rate = sampleRate; this.ratio = 48000 / sampleRate; this.mixer = new FoMixer(48000);
+  constructor(x, sampleRate = 48000, block = 128) {
+    this.x = x; this.rate = sampleRate; this.ratio = 48000 / sampleRate; this.mixer = new FoMixer(48000); this.street = new StreetAudio(48000);
     this.size = 8192; this.mask = this.size - 1; this.left = new Float32Array(this.size); this.right = new Float32Array(this.size); this.rival = new Float32Array(this.size);
-    this.readPos = 0; this.writePos = 0; this.gap = 0; this.block = 256;
-    this.player = x.malloc(this.block * 2 * 4); this.ai = x.malloc(this.block * 4); this.layers = x.malloc(this.block * 3 * 4);
-    this.mixed = [new Float32Array(1), new Float32Array(1)]; this.last = {};
+    this.readPos = 0; this.writePos = 0; this.gap = 0; this.block = block;
+    this.player = x.malloc(this.block * 2 * 4); this.ai = x.malloc(this.block * 4); this.layers = x.malloc(this.block * 3 * 4); this.wavePtr = x.fo_pulse_wave ? x.malloc(2048 * 4) : 0;
+    this.mixed = [new Float32Array(1), new Float32Array(1)]; this.last = {}; this.precompute();
   }
   config(mic, gains, crackle) { this.mixer.config(mic, gains, crackle); }
-  reset() { const mic = this.mixer.mic, gains = this.mixer.gains, crackle = this.mixer.crackle; this.mixer = new FoMixer(48000); this.mixer.config(mic, gains, crackle); this.readPos = this.writePos = 0; this.left.fill(0); this.right.fill(0); this.rival.fill(0); this.last = {}; }
+  reset() { const mic = this.mixer.mic, gains = this.mixer.gains, crackle = this.mixer.crackle; this.mixer = new FoMixer(48000); this.mixer.config(mic, gains, crackle); this.street.reset(); this.readPos = this.writePos = 0; this.left.fill(0); this.right.fill(0); this.rival.fill(0); this.last = {}; this.precompute(); }
+  precompute() { if (!this.x.fo_pulse_wave || !this.wavePtr) return; this.x.fo_pulse_wave(this.wavePtr, 2048); this.street.setWave(new Float32Array(this.x.memory.buffer, this.wavePtr, 2048).slice()); }
+  setThreads(memory) { this.street.setThreads(memory); }
+  setCost(ms, frames) { this.street.budget.sample(ms, frames, this.rate); }
   setGap(gap) { this.gap = gap; }
-  telemetry() { return telemetry(this.x, this.gap); }
+  telemetry() { return { ...telemetry(this.x, this.gap), budget: this.street.budget.level, cpu: this.street.budget.mean, threadHits: this.street.threadHits, threadMiss: this.street.threadMiss, block: this.block }; }
   core() {
     const x = this.x, n = this.block;
     if (x.fo_render_split) x.fo_render_split(this.player, this.ai, this.layers, n);
@@ -143,14 +160,15 @@ export class FoEngineRenderer {
     this.last = this.telemetry(); this.mixer.telemetry(this.last, n / 48000);
     for (let i = 0; i < n; i++) {
       this.mixer.process(p[i * 2], p[i * 2 + 1], l[i * 3], l[i * 3 + 1], l[i * 3 + 2], this.mixed, 0);
+      this.street.process(this.mixed, 0, this.last, this.mixer.mic, this.mixer.crackle);
       const j = this.writePos++ & this.mask;
       this.left[j] = this.mixed[0][0]; this.right[j] = this.mixed[1][0]; this.rival[j] = a[i];
     }
   }
   render(l, r, rival, frames) {
-    while (this.writePos - this.readPos < Math.ceil(frames * this.ratio) + 2) this.core();
+    while (this.writePos - this.readPos < Math.ceil(frames * this.ratio)) this.core();
     for (let n = 0; n < frames; n++) {
-      const j = Math.floor(this.readPos), f = this.readPos - j, a = j & this.mask, b = (j + 1) & this.mask;
+      const j = Math.floor(this.readPos), f = this.readPos - j, a = j & this.mask, b = (j + 1 < this.writePos ? j + 1 : j) & this.mask;
       l[n] = this.left[a] * (1 - f) + this.left[b] * f;
       r[n] = this.right[a] * (1 - f) + this.right[b] * f;
       if (rival) rival[n] = this.rival[a] * (1 - f) + this.rival[b] * f;
@@ -164,20 +182,27 @@ export class FoMaster {
   constructor(rate = 48000) {
     this.rate = rate; this.env = 0; this.comp = 1; this.limit = 1; this.pos = 0;
     this.delay = Math.max(1, Math.round(rate * 0.002)); this.l = new Float32Array(this.delay); this.r = new Float32Array(this.delay);
-    this.peak = 0; this.peakFrames = 0;
+    this.qv = new Float32Array(this.delay + 2); this.qp = new Int32Array(this.delay + 2); this.qh = 0; this.qt = 0;
+    this.satPrevL = 0; this.satPrevR = 0; this.satZL = 0; this.satZR = 0; this.peak = 0; this.peakFrames = 0;
   }
   process(l, r, outL, outR) {
-    const n = l.length;
+    const n = l.length, qlen = this.qv.length;
     for (let i = 0; i < n; i++) {
       const x = l[i] || 0, y = r[i] || 0, power = (x * x + y * y) * 0.5;
       this.env += (power - this.env) * (power > this.env ? 1 - Math.exp(-1 / (this.rate * 0.012)) : 1 - Math.exp(-1 / (this.rate * 0.16)));
       const rms = Math.sqrt(this.env), target = rms > 0.52 ? Math.pow(0.52 / rms, 1 - 1 / 2.2) : 1;
       this.comp += (target - this.comp) * (target < this.comp ? 1 - Math.exp(-1 / (this.rate * 0.012)) : 1 - Math.exp(-1 / (this.rate * 0.16)));
-      const sat = (v) => v / (1 + 0.045 * Math.abs(v));
-      const a = sat(x * this.comp), b = sat(y * this.comp), j = this.pos % this.delay;
-      this.l[j] = a; this.r[j] = b; this.pos++;
-      let peak = 0;
-      for (let q = 0; q < this.delay; q++) { peak = Math.max(peak, Math.abs(this.l[q]), Math.abs(this.r[q])); }
+      const sat = (v) => v / (1 + 0.045 * Math.abs(v)), xl = x * this.comp, xr = y * this.comp;
+      const halfL = sat((this.satPrevL + xl) * 0.5), halfR = sat((this.satPrevR + xr) * 0.5), fullL = sat(xl), fullR = sat(xr);
+      this.satZL += (halfL - this.satZL) * 0.65; this.satZR += (halfR - this.satZR) * 0.65; const firstL = this.satZL, firstR = this.satZR;
+      this.satZL += (fullL - this.satZL) * 0.65; this.satZR += (fullR - this.satZR) * 0.65;
+      const a = (firstL + this.satZL) * 0.5, b = (firstR + this.satZR) * 0.5; this.satPrevL = xl; this.satPrevR = xr;
+      const j = this.pos % this.delay; this.l[j] = a; this.r[j] = b;
+      while (this.qh !== this.qt && this.qp[this.qh] < this.pos - this.delay + 1) this.qh = (this.qh + 1) % qlen;
+      const v = Math.max(Math.abs(a), Math.abs(b));
+      while (this.qh !== this.qt && this.qv[(this.qt - 1 + qlen) % qlen] <= v) this.qt = (this.qt - 1 + qlen) % qlen;
+      this.qv[this.qt] = v; this.qp[this.qt] = this.pos; this.qt = (this.qt + 1) % qlen;
+      const peak = this.qv[this.qh]; this.pos++;
       const want = peak > 0.94 ? 0.94 / peak : 1;
       this.limit += (want - this.limit) * (want < this.limit ? 0.45 : 1 - Math.exp(-1 / (this.rate * 0.12)));
       const d = this.pos % this.delay, gl = this.l[d] * this.limit, gr = this.r[d] * this.limit;

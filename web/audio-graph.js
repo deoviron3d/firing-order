@@ -1,4 +1,5 @@
 import { MICS, SPACES, clamp, familyFor, sampleWeights, loopBuffer, makeImpulse, FoMaster } from './audio-dsp.js';
+import { cachedFetch, cacheImpulse, readImpulse } from './cache.js';
 
 const stateNames = ['idle', 'low', 'mid', 'high', 'full', 'lift'];
 const aliases = { full: ['full', 'full-load', 'full_load', 'load'], lift: ['lift', 'lift-off', 'lift_off', 'overrun'] };
@@ -13,7 +14,7 @@ export class SamplePlayer {
     this.current = null; this.token = 0; this.selected = null;
   }
   async loadManifest() {
-    if (!this.manifest) this.manifest = fetch('samples/manifest.json').then((r) => { if (!r.ok) throw new Error('no manifest'); return r.json(); }).catch(() => null);
+    if (!this.manifest) this.manifest = cachedFetch('samples/manifest.json').then((r) => { if (!r.ok) throw new Error('no manifest'); return r.json(); }).catch(() => null);
     return this.manifest;
   }
   async select(index, name, t) {
@@ -42,7 +43,7 @@ export class SamplePlayer {
       src.connect(gain); gain.connect(out); src.start(); nodes[k] = { src, gain, ref: state.ref, level: state.level };
     }
     out.gain.setTargetAtTime(pack.gain, this.ctx.currentTime, 0.08);
-    this.current = { key, out, nodes, family, packKey }; this.status(`SYNTH + ${packKey.toUpperCase()} TEXTURE`);
+    this.current = { key, out, nodes, family, packKey, gain: pack.gain }; this.status(`SYNTH + ${packKey.toUpperCase()} TEXTURE`);
   }
   async loadPack(cfg, globalGain) {
     const states = {}, jobs = [];
@@ -51,7 +52,7 @@ export class SamplePlayer {
       jobs.push((async () => {
         try {
           const url = new URL(path.startsWith('samples/') || path.startsWith('/') || /^[a-z]+:/i.test(path) ? path : `samples/${path}`, document.baseURI);
-          const r = await fetch(url); if (!r.ok) throw new Error('sample ' + r.status);
+          const r = await cachedFetch(url); if (!r.ok) throw new Error('sample ' + r.status);
           const decoded = await this.ctx.decodeAudioData(await r.arrayBuffer());
           states[state] = { buffer: loopBuffer(this.ctx, decoded), ref: ref(entry, cfg.ref || 3000), level: level(entry) };
         } catch (_) { /* one bad file never takes down the synth */ }
@@ -67,6 +68,7 @@ export class SamplePlayer {
       n.src.playbackRate.setTargetAtTime(rate, now, 0.075); n.gain.gain.setTargetAtTime((weights[k] || 0) * n.level, now, 0.10);
     }
   }
+  budget(level) { if (this.current) this.current.out.gain.setTargetAtTime(this.current.gain * (level < 2 ? 0.35 : level < 3 ? 0.7 : 1), this.ctx.currentTime, 0.12); }
   stop() {
     const old = this.current; this.current = null; if (!old) return;
     old.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
@@ -85,13 +87,13 @@ export class FoGraph {
     this.convolver = ctx.createConvolver(); this.convolver.normalize = false;
     this.rivalGain = ctx.createGain(); this.rivalGain.gain.value = 0.9; this.rivalSend = ctx.createGain(); this.rivalSend.gain.value = 0.35;
     this.panner = ctx.createPanner(); this.panner.panningModel = 'HRTF'; this.panner.distanceModel = 'inverse'; this.panner.refDistance = 8; this.panner.maxDistance = 600; this.panner.rolloffFactor = 0.75; this.panner.coneInnerAngle = 360; this.panner.coneOuterAngle = 360;
-    this.panner.positionX.value = 4; this.panner.positionY.value = 0.8; this.panner.positionZ.value = 0;
+    if (this.panner.positionX) { this.panner.positionX.value = 4; this.panner.positionY.value = 0.8; this.panner.positionZ.value = 0; } else if (this.panner.setPosition) this.panner.setPosition(4, 0.8, 0);
     if (ctx.listener) {
-      if (ctx.listener.positionX) { ctx.listener.positionX.value = 0; ctx.listener.positionY.value = 0; ctx.listener.positionZ.value = 0; }
-      if (ctx.listener.forwardX) { ctx.listener.forwardX.value = 0; ctx.listener.forwardY.value = 0; ctx.listener.forwardZ.value = -1; ctx.listener.upX.value = 0; ctx.listener.upY.value = 1; ctx.listener.upZ.value = 0; }
-      if ('dopplerFactor' in ctx.listener) ctx.listener.dopplerFactor = 0; // C ABI already applies Doppler; avoid double pitch shift
+      if (ctx.listener.positionX) { ctx.listener.positionX.value = 0; ctx.listener.positionY.value = 0; ctx.listener.positionZ.value = 0; } else if (ctx.listener.setPosition) ctx.listener.setPosition(0, 0, 0);
+      if (ctx.listener.forwardX) { ctx.listener.forwardX.value = 0; ctx.listener.forwardY.value = 0; ctx.listener.forwardZ.value = -1; ctx.listener.upX.value = 0; ctx.listener.upY.value = 1; ctx.listener.upZ.value = 0; } else if (ctx.listener.setOrientation) ctx.listener.setOrientation(0, 0, -1, 0, 1, 0);
+      if ('dopplerFactor' in ctx.listener) { try { ctx.listener.dopplerFactor = 0; } catch (_) {} } // C ABI already applies Doppler; avoid double pitch shift
     }
-    if (source.channelCount > 0) { source.channelCount = 3; source.channelCountMode = 'explicit'; source.channelInterpretation = 'discrete'; }
+    if (source.channelCount > 0) { try { source.channelCount = 3; source.channelCountMode = 'explicit'; source.channelInterpretation = 'discrete'; } catch (_) {} }
     this.split.channelCount = 3; this.split.channelCountMode = 'explicit'; this.split.channelInterpretation = 'discrete';
     source.connect(this.split); this.split.connect(this.player, 0, 0); this.split.connect(this.player, 1, 1); this.split.connect(this.rivalGain, 2, 0);
     this.rivalGain.connect(this.panner); this.panner.connect(this.mix); this.panner.connect(this.rivalSend); this.rivalSend.connect(this.convolver);
@@ -108,7 +110,12 @@ export class FoGraph {
   setSpace(space) {
     if (!SPACES[space]) return; this.space = space;
     if (!this.impulses.has(space)) this.impulses.set(space, makeImpulse(this.ctx, space));
-    this.convolver.buffer = this.impulses.get(space); this.updateWet();
+    const impulse = this.impulses.get(space); this.convolver.buffer = impulse; this.updateWet();
+    readImpulse(space, this.ctx.sampleRate).then((data) => {
+      if (!data || data.length !== impulse.length * 2) { cacheImpulse(space, this.ctx.sampleRate, impulse); return; }
+      const b = this.ctx.createBuffer(2, impulse.length, this.ctx.sampleRate); b.getChannelData(0).set(data.subarray(0, impulse.length)); b.getChannelData(1).set(data.subarray(impulse.length));
+      if (this.space === space) this.convolver.buffer = b; this.impulses.set(space, b);
+    });
   }
   setWet(wet) { this.wet = clamp(wet); this.updateWet(); }
   updateWet() {
@@ -118,15 +125,15 @@ export class FoGraph {
   setRival(gap) {
     if (!Number.isFinite(gap)) return; const now = this.ctx.currentTime;
     const x = 4 + 1.5 * Math.exp(-Math.abs(gap) / 10);
-    this.panner.positionX.setTargetAtTime(x, now, 0.08); this.panner.positionZ.setTargetAtTime(-gap, now, 0.08);
+    if (this.panner.positionX) { this.panner.positionX.setTargetAtTime(x, now, 0.08); this.panner.positionZ.setTargetAtTime(-gap, now, 0.08); } else if (this.panner.setPosition) this.panner.setPosition(x, 0.8, -gap);
   }
 }
 
-export function createFallbackMaster(ctx, onRecord, onStats) {
-  const node = ctx.createScriptProcessor(2048, 2, 2), master = new FoMaster(ctx.sampleRate);
+export function createFallbackMaster(ctx, onRecord, onStats, onDone = () => {}) {
+  const node = ctx.createScriptProcessor(512, 2, 2), master = new FoMaster(ctx.sampleRate);
   node.channelCount = 2; node.channelCountMode = 'explicit';
   let recording = false, chunksL = [], chunksR = [], count = 0, blocks = 0;
-  node.port = { postMessage: (m) => { if (m.t === 'record') { recording = !!m.v; if (!recording) flush(); } } };
+  node.port = { postMessage: (m) => { if (m.t === 'record') { recording = !!m.v; if (!recording) { flush(); onDone(); } } } };
   const flush = () => { if (!count) return; const l = new Float32Array(count), r = new Float32Array(count); let p = 0; for (let i = 0; i < chunksL.length; i++) { l.set(chunksL[i], p); r.set(chunksR[i], p); p += chunksL[i].length; } onRecord(l, r); chunksL = []; chunksR = []; count = 0; };
   node.onaudioprocess = (e) => {
     const input = e.inputBuffer, out = e.outputBuffer, l = input.getChannelData(0), r = input.getChannelData(1);

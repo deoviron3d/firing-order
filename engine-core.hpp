@@ -278,6 +278,13 @@ struct Telemetry {
 class Engine {
 public:
     EngineSpec spec;
+    struct WebState {
+        double launchRpm = 3500, rollRpm = 3500, curve = 0, revHang = 0, heat = 0, pressure = 1;
+        double load = 0, lift = 0, weight = 0, wheelie = 0, smoke = 0, grip = 1, sideways = 0;
+        double spray = 0, purge = 0, flame = 0, rolling = 0, boost = 0, lastPedal = 0, rollSpeed = 0;
+        int mode = 0, two = 0, als = 0, rollAls = 0, brakeBoost = 0, transbrake = 0, gearBoost = 0;
+        int nosArm = 0, nosSpray = 0, nosPurge = 0, surface = 0, tire = 0, chute = 0, window = 0, burnout = 0, corner = 0;
+    } web;
 
     explicit Engine(const EngineSpec& s, bool calibrate = true) : spec(s) {
         build();
@@ -333,6 +340,34 @@ public:
         return t;
     }
     double rpm() const { return omega * 60 / (2 * PI); }
+    void webSet(int k, double v) {
+        switch (k) {
+            case 0: web.mode = v > 0; break; case 1: web.two = v > 0; break;
+            case 2: web.launchRpm = clampd(v, 1200, spec.redline * 0.98); break;
+            case 3: web.als = v > 0; break; case 4: web.rollAls = v > 0; break;
+            case 5: web.rollRpm = clampd(v, 1200, spec.redline * 0.98); break;
+            case 6: web.brakeBoost = v > 0; break; case 7: web.transbrake = v > 0; break;
+            case 8: web.gearBoost = v > 0; break; case 9: web.nosArm = v > 0; break;
+            case 10: web.nosSpray = v > 0; break; case 11: web.nosPurge = v > 0; break;
+            case 12: web.surface = static_cast<int>(clampd(v, 0, 2)); break;
+            case 13: web.tire = static_cast<int>(clampd(v, 0, 2)); break;
+            case 14: web.chute = v > 0; break; case 15: web.window = v > 0; break;
+            case 16: web.curve = clampd(v, -0.65, 0.65); break; case 17: web.revHang = clampd(v, 0, 1); break;
+            case 18: if (v > 0) web.pressure = 1; break; case 19: web.burnout = v > 0; break; case 20: web.corner = v > 0; break;
+        }
+    }
+    double webGet(int k) const {
+        switch (k) {
+            case 0: return web.mode; case 1: return launchHold; case 2: return limiting; case 3: return web.heat;
+            case 4: return web.grip; case 5: return web.smoke; case 6: return web.wheelie; case 7: return web.weight;
+            case 8: return web.sideways; case 9: return web.pressure; case 10: return web.spray; case 11: return web.purge;
+            case 12: return web.flame; case 13: return web.rolling; case 14: return web.load; case 15: return web.lift;
+            case 16: return starter > 0 ? 1 : 0; case 17: return startFlare; case 18: return deactOn;
+            case 19: return web.boost; case 20: return lagOn; case 21: return slip; case 22: return web.window;
+            case 23: return web.surface; case 24: return web.tire; case 25: return web.burnout; case 26: return web.corner;
+        }
+        return 0;
+    }
 
     double road = 0;             // tyres and wind, a fifth microphone signal written by step()
     double layerBlower = 0;      // separately available to the web mixer; still included in intake
@@ -371,6 +406,18 @@ public:
         layerBlower = blowerSound();
         in = in * gIn * spec.inLevel + layerBlower;
         if (spec.propeller) { double p = propSound(); exL += p; exR += p; }
+        if (web.mode) {
+            const double drop = std::max(0.0, web.lastPedal - pedal);
+            web.load += (pedal * (0.65 + 0.35 * clampd(boost / std::max(spec.boostBar * 1e5, 1.0), 0, 1)) - web.load) * DT * (pedal > web.load ? 2.0 : 0.55);
+            web.lift = std::max(web.lift * (1 - DT * 1.8), drop > 0.00005 ? std::min(1.0, drop * 5000) * web.load : 0);
+            web.lastPedal = pedal;
+            web.flame = std::max(0.0, web.flame - DT * 4.0);
+            if (launchHold && limiting && crackleOn && !spec.diesel && rng.uni() < DT * 18) web.flame = 0.6 + 0.4 * rng.uni();
+            web.spray = web.nosArm && web.nosSpray && ignition && pedal > 0.3 && rpm() > spec.idle * 1.3 && web.pressure > 0.02 ? 1 : 0;
+            web.purge = web.nosArm && web.nosPurge && web.pressure > 0.02 ? 1 : 0;
+            if (web.spray) web.pressure = std::max(0.0, web.pressure - DT / 12.0);
+            if (web.purge) web.pressure = std::max(0.0, web.pressure - DT / 9.0);
+        }
     }
 
 private:
@@ -571,7 +618,11 @@ private:
         return now + clampd(to - now, -DT / secondsDown, DT / secondsUp);
     }
     void pedals() {
-        pedal       = travel(pedal, gasTarget, spec.pedalTime, spec.pedalTime * 0.55);
+        double gas = gasTarget;
+        if (web.mode && web.curve != 0) gas = std::pow(gas, 1.0 + web.curve);
+        if (web.mode && web.revHang && gas < 0.02 && rpm() > spec.idle * 1.6 && rpm() < spec.redline * 0.85 && (gear == 0 || clutchTarget > 0.5))
+            gas = web.revHang * 0.08;
+        pedal       = travel(pedal, gas, spec.pedalTime, spec.pedalTime * (web.mode && web.revHang ? 0.55 + web.revHang * 0.9 : 0.55));
         brake       = travel(brake, brakeTarget, 0.25, 0.12);
         clutchPedal = travel(clutchPedal, clutchTarget, 0.09, 0.11);
     }
@@ -596,6 +647,17 @@ private:
         double biteTo = 1, open = 0.045, close = 0.12;
         launchHold = (spec.crackle >= 0.3 || spec.launchCtl) && !spec.diesel && ignition && gear == 1 && !shifting
                      && brake > 0.35 && pedal > 0.75 && vel < 0.7;
+        if (web.mode) {
+            const bool trans = web.transbrake && spec.gearbox == Gearbox::Auto && brake > 0.35 && gear == 1 && !shifting && vel < 0.7;
+            if (web.two || trans) launchHold = ignition && gear == 1 && !shifting && brake > 0.35 && pedal > 0.60 && vel < 0.7;
+            if (web.burnout && brake > 0.15 && pedal > 0.3) launchHold = false;
+            if (trans && !web.burnout && pedal > 0.05) { bite = 0; locked = false; }
+            const bool rolling = web.rollAls && gear > 0 && vel > 3 && brake > 0.15 && pedal > 0.15;
+            if (rolling && !web.rolling) web.rollSpeed = vel;
+            if (!rolling) web.rollSpeed = 0;
+            web.rolling = rolling ? 1 : 0;
+            if (web.rolling) { want = 0.28 + 0.45 * pedal; if (rpm() > web.rollRpm * 0.98) want *= 0.60; }
+        }
 
         if (shifting) {
             shiftT += DT;
@@ -705,11 +767,16 @@ private:
         // Anti-lag: hold the throttle cracked open off-throttle so air keeps reaching the exhaust.
         lagOn = spec.antilag > 0 && spec.blown == Blown::Turbo && ignition && !spec.diesel
              && want < 0.05 && thrLP < 0.10 && r > spec.idle * 2.0 && coldNow < 0.6;
-        if (lagOn) thr = std::max(thr, 0.14 + 0.10 * spec.antilag);
+        if (web.mode && (web.als || web.rolling || web.brakeBoost) && spec.blown == Blown::Turbo && ignition && !spec.diesel && r > spec.idle * 1.6) {
+            if (web.rolling || (web.brakeBoost && brake > 0.15 && pedal > 0.15) || (web.als && want < 0.08)) lagOn = true;
+        }
+        if (lagOn) thr = std::max(thr, 0.14 + 0.10 * (web.mode && (web.als || web.rolling || web.brakeBoost) ? 0.9 : spec.antilag));
 
         // Rev limiter: cuts the spark until the revs have dropped a little. Holding the brake
         // and the gas in first gear uses it as launch control, at a lower speed.
-        const double lim = launchHold ? spec.idle + spec.launchAt * (red - spec.idle) : red;
+        double lim = launchHold ? spec.idle + spec.launchAt * (red - spec.idle) : red;
+        if (web.mode && launchHold && (web.two || web.transbrake)) lim = std::min(web.launchRpm, red * 0.98);
+        if (web.mode && web.rolling && rpm() > web.rollRpm) lim = std::min(lim, web.rollRpm);
         softCut = 0;
         if (spec.limitStyle == Limit::Soft && !launchHold) {         // retard and weaken, revs settle on the soft wall
             if (!holdRpm) softCut = clampd((r - lim) / (0.045 * red), 0, 1);
@@ -740,11 +807,11 @@ private:
         if (spec.blown == Blown::Turbo) {
             double drive = clampd(exFlow / exFlowRef, 0, 1.6);
             double target = std::min(1.0, std::pow(drive, 0.8) * (0.25 + 0.75 * thr));
-            if (lagOn) target = std::max(target, 0.35 + 0.45 * spec.antilag);   // held spooled by late burning
+            if (lagOn) target = std::max(target, 0.35 + 0.45 * (web.mode && (web.als || web.rolling || web.brakeBoost) ? 0.9 : spec.antilag));
             double tau = (target > turbo ? 0.55 : 0.85) * spec.spool;
             turbo += (target - turbo) * DT / tau;
             boost = spec.boostBar * 1e5 * turbo * turbo;
-            if (lastThr - thrLP > 0.35 && boost > 0.22e5 && bovT <= 0 && spec.bov != Valve::None) {
+            if (lastThr - thrLP > 0.35 && boost > 0.22e5 && bovT <= 0 && spec.bov != Valve::None && !(web.mode && lagOn)) {
                 bovT = spec.bov == Valve::BlowOff ? 0.55 : 0.95;
                 bovAmp = clampd(boost / (spec.boostBar * 1e5), 0, 1); bovPhase = 0;
                 if (spec.bov == Valve::BlowOff) turbo *= 0.8;
@@ -760,6 +827,11 @@ private:
             const double x = clampd(r / red, 0, 1.05);
             boost = std::min(spec.boostBar * 1e5, spec.boostBar * 1e5 * x * x * (0.15 + 0.85 * smooth01(thr * 1.35)));
         }
+        if (web.mode && web.gearBoost && spec.blown == Blown::Turbo && gear > 0) {
+            const double factor = gear == 1 ? 0.60 : gear == 2 ? 0.78 : gear == 3 ? 0.90 : 1.0;
+            boost *= factor;
+        }
+        web.boost = boost / 1e5;
         double load = clampd(exFlow / exFlowRef, 0, 1);
         heat += (load - heat) * DT * 1.2;
     }
@@ -775,6 +847,7 @@ private:
         const double fuelMix = 2.55e6;                                   // J per kg of mixture
         double eff = 1, late = 0;
         c.burning = false;
+        if (web.mode && web.two && launchHold && limiting && spec.diesel) return;
 
         if (spec.diesel) {
             if (!ignition || catchT > 0 || fuelLimiting || jakeOn) return;
@@ -798,7 +871,8 @@ private:
         bool fire = spark && !fuelLimiting && !(rng.uni() < (dil - 0.62) * 0.9) && !(rng.uni() < tcCut * 0.5);
         if (lagOn && fire) { late = 38 + 20 * spec.antilag * rng.uni(); eff *= 0.55; }   // burn in the exhaust, spool the turbo
 
-        const double crack = crackleOn ? spec.crackle : 0.0;   // the driver's crackle switch
+        double crack = crackleOn ? spec.crackle : 0.0;   // the driver's crackle switch
+        if (web.mode && crack > 0 && fuelCut > 0) crack = std::min(1.0, crack * (0.55 + 0.9 * web.load));
         if (fire && fuelCut > 0) {
             // On the overrun a crackle tune fires a few cylinders very late, straight into the exhaust.
             if (rng.uni() < crack * 0.45 * fuelCut) { late = 48 + 25 * rng.uni(); eff *= 0.95; }
@@ -1111,6 +1185,7 @@ private:
         const double fmep = (0.55 + 0.45 * n + 0.75 * n * n) * 1e5 * spec.friction;
         const double strokes = spec.kind == Kind::TwoStroke ? 2 * PI : 4 * PI;
         double T = gasTorque;
+        if (web.mode && web.spray) T *= 1.28;
         double drag = fmep * vol / strokes * (1 + 0.35 * coldNow);   // cold oil and fuel drag
         if (spec.blown == Blown::Roots) drag += 0.10 * boost * vol / strokes * 4;
         T -= omega > 0.5 ? drag : drag * omega * 2;
@@ -1129,7 +1204,7 @@ private:
         } else {
             load = clutchTorque();
             const double driveScale = 0.94 * (spec.converter && gear > 0 && !locked ? convMult : 1.0);
-            stepCar(load * ratio(gear) * driveScale);
+            stepCar(load * ratio(gear) * driveScale * (web.mode && web.spray ? 1.12 : 1.0));
         }
         if (!holdRpm) omega = std::max(0.0, omega + (T - load) / spec.inertia * DT);
     }
@@ -1185,13 +1260,33 @@ private:
         // (minus a little to tyre load sensitivity: a harder-loaded tyre gains grip less than in proportion).
         const double ls = clampd(accel / 9.81, -1.2, 1.2) * 0.20;
         double dynGrip = spec.grip * (spec.drive == Drive::Rear ? 1 + ls : spec.drive == Drive::Front ? 1 - ls : 1 - 0.25 * std::fabs(ls));
+        if (web.mode) {
+            const double spinning = clampd(std::fabs(slip) * 1.8, 0, 1) * clampd(pedal * 1.4, 0, 1);
+            const double hot = std::max(0.0, web.heat - 0.72) / 0.28;
+            const double tire = web.tire == 2 ? 1.28 : web.tire == 1 ? 1.13 : 1.0;
+            const double cold = web.tire == 0 ? 0.83 + 0.17 * smooth01(web.heat / 0.35) : 0.72 + 0.28 * smooth01(web.heat / 0.35);
+            const double surface = web.surface == 1 ? 0.57 : web.surface == 2 ? 1.10 : 1.0;
+            const double wheelTarget = spec.drive == Drive::Rear && gear == 1 && pedal > 0.8 ? clampd((std::fabs(accel) - 4.5) / 7.0, 0, 0.65) : 0;
+            web.weight += (clampd(accel / 9.81, -1, 1) - web.weight) * DT * 3.0;
+            web.wheelie += (wheelTarget - web.wheelie) * DT * (wheelTarget > web.wheelie ? 3 : 7);
+            web.heat = clampd(web.heat + DT * (spinning * (0.025 + 0.085 * clampd(std::fabs(wheel - vel) / 18.0, 0, 1)) - 0.006 * (0.25 + web.heat) * (1 - spinning * 0.6)), 0, 1);
+            web.smoke = clampd(spinning * (0.2 + 0.8 * web.heat) * (web.tire == 2 ? 1.25 : 1), 0, 1);
+            const double sideTarget = spinning > 0.35 && web.surface == 1 ? clampd((spinning - 0.35) * 1.5, 0, 1) : 0;
+            web.sideways += (sideTarget - web.sideways) * DT * (sideTarget > web.sideways ? 1.5 : 5);
+            if (pedal < 0.35) web.sideways *= 1 - DT * 3;
+            dynGrip *= tire * cold * surface * (1 - hot * (web.tire == 2 ? 0.48 : 0.32)) * (1 - web.wheelie * 0.45) * (1 - web.sideways * 0.24) * (web.corner ? 0.92 : 1);
+        }
         dynGrip = clampd(dynGrip, 0.15, 2.4);
+        web.grip = dynGrip;
         tyreF = m * 9.81 * dynGrip * std::sin(1.5 * std::atan(8.5 * slip));
-        const double stop = brake * std::min(9.0, spec.grip * 10.5) * m;
+        double stop = brake * std::min(9.0, spec.grip * 10.5) * m;
+        if (web.mode && web.rolling) stop *= 0.18;
         const double top = spec.vmax / 3.6, dragK = spec.cdA > 0 ? 0.5 * 1.225 * spec.cdA : peakTorque * 0.85 * gTop / (top * top);
         const double before = vel;
+        const double chute = web.mode && web.chute ? std::min(1.0, vel / 15.0) * 0.75 * m * 9.81 : 0;
         wheel += DT / mw * (drive - tyreF - 0.35 * stop * clampd(wheel * 8, 0, 1));
-        vel   += DT / m * (tyreF - 0.65 * stop * clampd(vel * 8, 0, 1) - 0.12 * m * clampd(vel * 4, 0, 1) - dragK * dragScale * vel * vel);
+        vel   += DT / m * (tyreF - 0.65 * stop * clampd(vel * 8, 0, 1) - 0.12 * m * clampd(vel * 4, 0, 1) - dragK * dragScale * vel * vel - chute);
+        if (web.mode && web.rolling && web.rollSpeed > 0) vel += (web.rollSpeed - vel) * DT * 2.0;
         if (wheel < 0) wheel = 0;
         if (vel < 0) vel = 0;
         accel += ((vel - before) / DT - accel) * DT * 12;                  // smoothed for the g-meter

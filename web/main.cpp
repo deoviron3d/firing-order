@@ -48,6 +48,10 @@
 //  for testing the API in a native host.
 
 #include "../engine-core.hpp"
+#include "street-builds.hpp"
+#if defined(__wasm_simd128__)
+#include <wasm_simd128.h>
+#endif
 
 #include <cmath>
 #include <cstring>
@@ -65,7 +69,35 @@ Studio studio, splitStudio;
 float pedalGas = 0, pedalBrake = 0, pedalClutch = 0;
 bool autoGear = true, tractionOn = true, crackleOn = true;
 int valveMode = 1;
-int selected = -1;
+int selected = -1, selectedBuild = -1;
+std::array<float, 21> streetControls{};
+
+EngineSpec buildSpec(int i) {
+    const StreetBuild& b = streetBuilds[i];
+    EngineSpec s = specs()[b.base]; s.name = b.name; s.mass = b.mass; s.grip = b.grip; s.drive = static_cast<Drive>(b.drive);
+    if (b.boost > 0 && s.blown != Blown::Roots && s.blown != Blown::Centrifugal) { s.blown = Blown::Turbo; s.boostBar = b.boost; s.spool = 0.85 + b.boost * 0.20; s.bov = Valve::BlowOff; s.whistle = 1.1; }
+    for (auto& p : s.exhaust) { p.len *= b.pipe; p.dia *= b.diameter; }
+    for (auto& c : s.cyl) c.headerLen *= b.pipe;
+    if (i == 0 || i == 11 || i == 26) { s.antilag = 0.65; s.crackle = 0.85; s.launchCtl = true; }
+    if (i == 13) { s.converter = true; s.gearbox = Gearbox::Auto; s.launchCtl = true; }
+    if (i == 29 || i == 30) { s.crackle = 0.75; s.antilag = 0.5; }
+    if (i == 33 || i == 34) { s.crackle = 0.8; s.antilag = 0.45; s.launchCtl = true; }
+    return s;
+}
+void applyStreet(Engine& e) {
+    for (int k = 0; k < static_cast<int>(streetControls.size()); ++k) e.webSet(k, streetControls[k]);
+    if (selectedBuild >= 0) { const StreetBuild& b = streetBuilds[selectedBuild]; e.webSet(16, b.curve); e.webSet(17, b.hang); }
+    else if (streetControls[0] && streetControls[16] == 0 && streetControls[17] == 0) {
+        e.webSet(16, e.spec.pedalTime < 0.16 ? -0.08 : e.spec.pedalTime > 0.22 ? 0.08 : 0);
+        e.webSet(17, e.spec.gearbox == Gearbox::DCT ? 0.28 : e.spec.inertia < 0.12 ? 0.10 : 0.18);
+    }
+}
+void selectSpec(const EngineSpec& s) {
+    eng = std::make_unique<Engine>(s); eng->start(); eng->setValveMode(valveMode); applyStreet(*eng);
+    studio.mic = 0; studio.volume = 0.85;
+    splitStudio.resetWeb(); splitStudio.mic = 0; splitStudio.volume = 0.85; splitStudio.separateLayers = true;
+    pedalGas = pedalBrake = pedalClutch = 0;
+}
 
 // ---- head-to-head race: a second engine for the rival, heard in the right ear ----
 std::unique_ptr<Engine> aiEng;
@@ -125,29 +157,74 @@ void splitEffects(float* out, int frames) {
 extern "C" {
 
 int fo_count() { return static_cast<int>(specs().size()); }
+int fo_build_count() { return streetBuildCount; }
+const char* fo_build_name(int i) { return i >= 0 && i < streetBuildCount ? streetBuilds[i].name : ""; }
+int fo_build_base(int i) { return i >= 0 && i < streetBuildCount ? streetBuilds[i].base : -1; }
 
 const char* fo_name(int i) {
     return (i >= 0 && i < static_cast<int>(specs().size())) ? specs()[i].name.c_str() : "";
 }
 
-float fo_redline() { return selected >= 0 ? static_cast<float>(specs()[selected].redline) : 0; }
+float fo_redline() { return eng ? static_cast<float>(eng->spec.redline) : 0; }
 
 int fo_gearbox() {
-    if (selected < 0 || specs()[selected].propeller) return -1;
-    return static_cast<int>(specs()[selected].gearbox);
+    if (!eng || eng->spec.propeller) return -1;
+    return static_cast<int>(eng->spec.gearbox);
 }
 
-int fo_gears() { return selected >= 0 ? specs()[selected].gears : 0; }
+int fo_gears() { return eng ? eng->spec.gears : 0; }
 
 void fo_select(int i) {
     if (i < 0 || i >= static_cast<int>(specs().size())) return;
-    selected = i;
-    eng = std::make_unique<Engine>(specs()[i]);
-    eng->start(); eng->setValveMode(valveMode);
-    studio.mic = 0;                 // outside microphone, like the terminal default
-    studio.volume = 0.85;
-    splitStudio.resetWeb(); splitStudio.mic = 0; splitStudio.volume = 0.85; splitStudio.separateLayers = true;
-    pedalGas = pedalBrake = pedalClutch = 0;
+    selected = i; selectedBuild = -1; selectSpec(specs()[i]);
+}
+void fo_build_select(int i) {
+    if (i < 0 || i >= streetBuildCount) return;
+    selectedBuild = i; selected = streetBuilds[i].base; selectSpec(buildSpec(i));
+}
+void fo_street_set(int k, float v) {
+    if (k < 0 || k >= static_cast<int>(streetControls.size())) return;
+    if (k != 18) streetControls[k] = v;
+    if (eng) eng->webSet(k, v);
+}
+float fo_street_get(int k) { return eng ? static_cast<float>(eng->webGet(k)) : 0; }
+int fo_simd() { return
+#if defined(__wasm_simd128__)
+    1;
+#else
+    0;
+#endif
+}
+void fo_pulse_wave(float* out, int n) {
+    if (!eng || n < 1) return;
+    const auto& s = eng->spec;
+    double len = 0, dia = 0; for (const auto& p : s.exhaust) { len += p.len; dia += p.dia; }
+    if (!s.exhaust.empty()) dia /= s.exhaust.size(); else dia = 0.06;
+    const double resonance = 0.42 + std::min(1.4, len * 0.38) + dia * 3.0;
+    const int cyl = std::max(1, static_cast<int>(s.cyl.size()));
+    for (int j = 0; j < n; ++j) {
+        const double ph = j * 2.0 * PI / n; float sum = 0;
+#if defined(__wasm_simd128__)
+        v128_t lanes = wasm_f32x4_splat(0);
+        for (int c = 0; c < cyl; c += 4) {
+            float q[4] = {0, 0, 0, 0};
+            for (int k = 0; k < 4 && c + k < cyl; ++k) {
+                const auto& cylSpec = s.cyl[c + k]; const double a = ph + cylSpec.fireDeg * PI / 360.0 + cylSpec.headerLen * 0.35;
+                const double x = (1 + std::cos(a)) * 0.5, x2 = x * x, x4 = x2 * x2;
+                q[k] = static_cast<float>(x4 * x4 * 0.9 + std::sin(a * 2 + resonance) * 0.08 - 0.14);
+            }
+            lanes = wasm_f32x4_add(lanes, wasm_v128_load(q));
+        }
+        float v[4]; wasm_v128_store(v, lanes); sum = v[0] + v[1] + v[2] + v[3];
+#else
+        for (int c = 0; c < cyl; ++c) {
+            const auto& cylSpec = s.cyl[c]; const double a = ph + cylSpec.fireDeg * PI / 360.0 + cylSpec.headerLen * 0.35;
+            const double x = (1 + std::cos(a)) * 0.5, x2 = x * x, x4 = x2 * x2;
+            sum += static_cast<float>(x4 * x4 * 0.9 + std::sin(a * 2 + resonance) * 0.08 - 0.14);
+        }
+#endif
+        out[j] = sum / cyl;
+    }
 }
 
 void fo_pedals(float gas, float brake, float clutch) {
@@ -174,16 +251,16 @@ void fo_set_mic(int m) { const int x = m < 0 || m > 2 ? 0 : m; studio.mic = x; s
 float fo_throttle() { return eng ? static_cast<float>(eng->telemetry().throttle) : 0; }
 float fo_pedal() { return eng ? static_cast<float>(eng->telemetry().pedal) : 0; }
 float fo_boost() { return eng ? static_cast<float>(eng->telemetry().boost) : 0; }
-float fo_boost_max() { return selected >= 0 ? static_cast<float>(specs()[selected].boostBar) : 0; }
-int fo_bov() { return selected >= 0 ? static_cast<int>(specs()[selected].bov) : 0; }
-float fo_idle() { return selected >= 0 ? static_cast<float>(specs()[selected].idle) : 0; }
-float fo_crackle_tune() { return selected >= 0 ? static_cast<float>(specs()[selected].crackle) : 0; }
-int fo_blown() { return selected >= 0 ? static_cast<int>(specs()[selected].blown) : 0; }
-int fo_cylinders() { return selected >= 0 ? static_cast<int>(specs()[selected].cyl.size()) : 0; }
-int fo_diesel() { return selected >= 0 && specs()[selected].diesel ? 1 : 0; }
-int fo_kind() { return selected >= 0 ? static_cast<int>(specs()[selected].kind) : 0; }
-int fo_propeller() { return selected >= 0 && specs()[selected].propeller ? 1 : 0; }
-int fo_flap() { return selected >= 0 && specs()[selected].flap ? 1 : 0; }
+float fo_boost_max() { return eng ? static_cast<float>(eng->spec.boostBar) : 0; }
+int fo_bov() { return eng ? static_cast<int>(eng->spec.bov) : 0; }
+float fo_idle() { return eng ? static_cast<float>(eng->spec.idle) : 0; }
+float fo_crackle_tune() { return eng ? static_cast<float>(eng->spec.crackle) : 0; }
+int fo_blown() { return eng ? static_cast<int>(eng->spec.blown) : 0; }
+int fo_cylinders() { return eng ? static_cast<int>(eng->spec.cyl.size()) : 0; }
+int fo_diesel() { return eng && eng->spec.diesel ? 1 : 0; }
+int fo_kind() { return eng ? static_cast<int>(eng->spec.kind) : 0; }
+int fo_propeller() { return eng && eng->spec.propeller ? 1 : 0; }
+int fo_flap() { return eng && eng->spec.flap ? 1 : 0; }
 int fo_running() { return eng && eng->telemetry().running ? 1 : 0; }
 int fo_race_active() { return aiEng ? 1 : 0; }
 
@@ -312,10 +389,11 @@ float fo_kmh() { return eng ? static_cast<float>(eng->telemetry().kmh) : 0; }
 int fo_gear() { return eng ? eng->telemetry().gear : 0; }
 
 void fo_race_start(int aiIdx) {
-    if (aiIdx < 0 || aiIdx >= static_cast<int>(specs().size())) return;
-    aiEng = std::make_unique<Engine>(specs()[aiIdx]);
-    aiEng->start();
-    if (specs()[aiIdx].gears > 1 && aiEng->telemetry().gear == 0) aiEng->userShift(+1);
+    if (aiIdx >= static_cast<int>(specs().size()) || aiIdx < -streetBuildCount) return;
+    const EngineSpec s = aiIdx < 0 ? buildSpec(-aiIdx - 1) : specs()[aiIdx];
+    aiEng = std::make_unique<Engine>(s);
+    aiEng->start(); aiEng->webSet(0, streetControls[0]); aiEng->webSet(12, streetControls[12]); aiEng->webSet(13, streetControls[13]);
+    if (s.gears > 1 && aiEng->telemetry().gear == 0) aiEng->userShift(+1);
     aiEng->setAutomatic(false);
     aiEng->setTraction(tractionOn);
     aiEng->setCrackle(crackleOn); aiEng->setValveMode(2);   // the rival's valve works for a living
@@ -352,8 +430,8 @@ int fo_ai_gear() { return aiEng ? aiEng->telemetry().gear : 0; }
 int fo_ai_gears() { return aiEng ? aiEng->spec.gears : 0; }
 
 int fo_raceable(int i) {
-    if (i < 0 || i >= static_cast<int>(specs().size())) return 0;
-    const EngineSpec& s = specs()[i];
+    if (i >= static_cast<int>(specs().size()) || i < -streetBuildCount) return 0;
+    const EngineSpec& s = i < 0 ? specs()[streetBuilds[-i - 1].base] : specs()[i];
     return (!s.propeller && !s.flap && s.gears > 1) ? 1 : 0;
 }
 

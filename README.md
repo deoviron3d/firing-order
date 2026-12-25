@@ -107,7 +107,7 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 
 ## WebAssembly
 
-The same simulation is available as a WebAssembly module with a C ABI and a button-only browser host (AudioWorklet, microphones, reverb, HRTF rival and optional family textures). The headless ABI is still available. See [web/README.md](web/README.md) for build, preview and tests.
+The same simulation is available as a WebAssembly module with a C ABI and a button-only browser host (AudioWorklet, microphones, reverb, HRTF rival and optional family textures). The web-only street expansion adds 35 builds, two-step, burnout, dig/roll races, ALS, nitrous and offline caching; the terminal and legacy ABI stay unchanged. See [web/README.md](web/README.md) for build, preview and tests.
 
 ## Add your own engine
 

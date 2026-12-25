@@ -7,20 +7,26 @@
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
   html, body { margin: 0; padding: 0; }
   html { overscroll-behavior: none; }
   body {
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     background: #101114; color: #e8e8e8;
     min-height: 100dvh; display: flex; flex-direction: column;
-    padding: calc(8px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom));
+    padding: calc(8px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
     gap: 10px; overscroll-behavior: none;
   }
-  header { display: flex; align-items: center; gap: 10px; }
+  #top, #workspace, #drive { display: contents; }
+  header { display: grid; grid-template-columns: auto 48px minmax(0, 1fr) 48px; align-items: center; gap: 6px 10px; }
   h1 { font-size: 17px; margin: 0; letter-spacing: .12em; font-weight: 800; white-space: nowrap; }
   h1 span { color: #ffb000; }
+  button, input { touch-action: manipulation; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #ffb000; outline-offset: 2px; }
+  button:disabled { cursor: not-allowed; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   #engineBtn {
-    flex: 1; min-width: 0; font-size: 15px; padding: 9px 8px; border-radius: 8px; cursor: pointer;
+    min-width: 0; min-height: 44px; font-size: 15px; padding: 9px 8px; border-radius: 8px; cursor: pointer;
     background: #1c1e24; color: #fff; border: 1px solid #343845; font-family: inherit; text-align: left;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
@@ -44,8 +50,28 @@
     background: #262a33; color: #c9cedb; border: 1px solid #3c4252; font-size: 12px; font-weight: 700; letter-spacing: .06em;
   }
   .tog.on { background: #31452f; color: #b9f2c0; border-color: #4c7a4c; }
-  #racePanel { margin-top: 8px; }
+  .tog:active, .tog:disabled { filter: brightness(.8); }
+  .tog:disabled { opacity: .55; }
+  .panel-head { display: none; }
+  #racePanel { margin-top: 8px; order: 2; }
+  #racePanel[hidden], #streetPanel[hidden] { display: none; }
   #raceLights { display: flex; gap: 12px; justify-content: center; margin: 4px 0 6px; }
+  #beams { display: flex; gap: 8px; justify-content: center; margin-top: 4px; }
+  .beam { font-size: 10px; color: #737b8c; letter-spacing: .08em; }
+  .beam.on { color: #ffb000; }
+  #raceModes, #raceSplits { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin: 5px 0; }
+  #raceSplits { color: #9aa0b0; font-size: 11px; font-variant-numeric: tabular-nums; }
+  #raceSplits:empty { display: none; }
+  #streetPanel { background: #1c1e24; border: 1px solid #343845; border-radius: 10px; padding: 8px; }
+  .street-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+  .street-row .label { color: #9aa0b0; font-size: 10px; letter-spacing: .12em; min-width: 50px; }
+  .street-row .tog { min-height: 36px; padding: 4px 6px; font-size: 10px; }
+  .stepper { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; }
+  .stepper span { white-space: nowrap; text-align: center; }
+  #streetReadout { color: #b9f2c0; font-size: 11px; font-variant-numeric: tabular-nums; }
+  #twoStepFlame { color: #ffb000; font-size: 12px; opacity: 0; transition: opacity 80ms; }
+  #twoStepFlame.on { opacity: 1; }
+  #racePanel[data-mode="burnout"] #raceLights, #racePanel[data-mode="burnout"] #beams { display: none; }
   .lamp { width: 26px; height: 26px; border-radius: 50%; background: #232323; border: 2px solid #555; }
   .lamp.on { background: #ffb300; border-color: #ffb300; box-shadow: 0 0 14px #ffb300; }
   .lamp.green.on { background: #37e08b; border-color: #37e08b; box-shadow: 0 0 14px #37e08b; }
@@ -60,14 +86,14 @@
   .audio-row .label { color: #9aa0b0; font-size: 10px; letter-spacing: .12em; min-width: 44px; }
   .audio-row .tog { min-height: 34px; padding: 4px 6px; font-size: 10px; }
   #wetValue { min-width: 34px; text-align: center; font-size: 12px; }
-  #audioStatus, #recordStatus { margin: 4px 0 0; font-size: 10px; color: #9aa0b0; letter-spacing: .08em; }
-  #gearbtns { display: flex; gap: 8px; }
+  #audioStatus, #perfStatus, #recordStatus { margin: 4px 0 0; font-size: 10px; color: #9aa0b0; letter-spacing: .08em; }
+  #gearbtns { display: flex; gap: 8px; order: 1; }
   #gearbtns button {
     flex: 1; min-height: 58px; border-radius: 10px; cursor: pointer; touch-action: none;
     background: #262a33; color: #fff; border: 1px solid #3c4252; font-size: 16px; font-weight: 800;
   }
   #gearbtns button:active { background: #3a4152; }
-  #pedals { display: flex; gap: 10px; flex: 1; min-height: 190px; margin-top: auto; }
+  #pedals { display: flex; gap: 10px; flex: 1; min-height: 190px; margin-top: auto; order: 3; }
   .pedal {
     flex: 1; border-radius: 14px; border: 1px solid #3c4252; cursor: pointer; touch-action: none;
     user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
@@ -78,34 +104,27 @@
   .pedal.brake { background: #402323; border-color: #6b3d3d; }
   .pedal.down { filter: brightness(1.7); }
   #startBtn {
-    min-height: 46px; border-radius: 12px; border: 0; cursor: pointer;
+    min-height: 46px; border-radius: 12px; border: 0; cursor: pointer; order: 4;
     background: #ffb000; color: #161310; font-size: 17px; font-weight: 800;
   }
   #startBtn:disabled { opacity: .4; cursor: default; }
+  #mobileStatus { display: none; }
   .navbtn {
     width: 48px; min-height: 44px; flex: none; border-radius: 10px; cursor: pointer; touch-action: none;
     background: #262a33; color: #fff; border: 1px solid #3c4252; font-size: 22px; line-height: 1;
   }
   .navbtn:active { background: #3a4152; }
-  #gbLabel { font-size: 11px; letter-spacing: .14em; color: #ffb000; text-align: center; min-height: 14px; margin-top: -4px; }
+  #gbLabel { grid-column: 1 / -1; font-size: 11px; letter-spacing: .14em; color: #ffb000; text-align: center; min-height: 14px; }
   #gearbtns button.down { background: #3a4152; }
-  @media (max-height: 520px) {
-    body { gap: 6px; }
-    .hint { display: none; }
-    #pedals { min-height: 104px; }
-    #dash { padding: 8px 12px; }
-    .tog { min-height: 42px; }
-    #gearbtns button { min-height: 44px; }
-  }
   #picker {
     position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; gap: 10px;
     background: #101114;
-    padding: calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom));
+    padding: calc(10px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   }
   #picker[hidden] { display: none; }
-  #pickerHead { display: flex; align-items: center; justify-content: space-between; }
+  #pickerHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   #pickerTitle { font-weight: 800; letter-spacing: .12em; font-size: 14px; }
-  #pickerGrid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
+  #pickerGrid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
   @media (orientation: landscape) { #pickerGrid { grid-template-columns: repeat(3, 1fr); } }
   .carbtn {
     min-height: 52px; border-radius: 10px; cursor: pointer;
@@ -115,22 +134,125 @@
   .carbtn.sel { border-color: #ffb000; color: #ffb000; }
   #pickerFoot { display: flex; align-items: center; justify-content: space-between; }
   #pageInfo { font-variant-numeric: tabular-nums; color: #9aa0b0; font-size: 13px; }
-  .hint { margin: 0; font-size: 11px; color: #8b93a5; line-height: 1.45; }
+  .hint { margin: 0; font-size: 11px; color: #8b93a5; line-height: 1.45; order: 5; }
+  @media (max-height: 520px) {
+    body { gap: 6px; }
+    .hint { display: none; }
+    #pedals { min-height: 104px; }
+    #dash { padding: 8px 12px; }
+    .tog { min-height: 42px; }
+    #gearbtns button { min-height: 44px; }
+  }
+  @media (max-width: 700px), (max-height: 520px) and (pointer: coarse) {
+    html, body { overflow: hidden; }
+    body {
+      height: 100vh; height: var(--app-height, 100dvh); min-height: 0; gap: 8px;
+      padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    }
+    #top { display: flex; flex: none; flex-direction: column; gap: 6px; min-width: 0; }
+    header { grid-template-columns: 44px minmax(0, 1fr) 44px; grid-template-rows: 18px 44px; gap: 4px 6px; }
+    h1 { grid-column: 1 / 3; grid-row: 1; font-size: 14px; align-self: center; }
+    #gbLabel { grid-column: 2 / 4; grid-row: 1; justify-self: end; align-self: center; margin: 0; min-height: 0; max-width: 100%; font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #prevEng { grid-column: 1; grid-row: 2; } #engineBtn { grid-column: 2; grid-row: 2; } #nextEng { grid-column: 3; grid-row: 2; }
+    .navbtn { width: 44px; }
+    #dash { padding: 6px 10px; flex: none; }
+    #rpmwrap { height: 10px; }
+    #readouts { margin-top: 4px; }
+    #readouts .lab { font-size: 9px; }
+    #workspace { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+    #toggles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; flex: none; }
+    .tog, .street-row .tog, .audio-row .tog { min-height: 44px; padding: 5px 4px; font-size: 10px; }
+    #toggles .tog { min-width: 0; }
+    #volwrap { grid-column: 1 / -1; min-height: 44px; padding: 0 4px; }
+    #vol { width: 100%; min-width: 0; height: 44px; margin: 0; }
+    #audioPanel, #streetPanel, #racePanel { flex: none; margin: 0; padding: 8px; order: 0; }
+    .panel-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; min-height: 36px; margin: -4px -2px 4px 0; background: #1c1e24; color: #ffb000; font-size: 11px; font-weight: 800; letter-spacing: .1em; }
+    #workspace [data-scrollable="true"] .panel-head > span::after { content: ' · SWIPE'; color: #9aa0b0; font-size: 9px; font-weight: 500; }
+    .panel-close { flex: none; width: 44px; min-height: 44px; margin: -4px 0; border: 0; border-radius: 8px; background: transparent; color: #c9cedb; font-size: 22px; cursor: pointer; }
+    .panel-close:active { background: #343845; }
+    .audio-row, .street-row { gap: 6px; }
+    .audio-row .label, .street-row .label { min-width: 42px; }
+    .audio-row .tog, .street-row .tog { flex: 1 1 auto; scroll-margin-top: 48px; }
+    .street-row { display: grid; }
+    .street-row .label { min-width: 0; font-size: 9px; letter-spacing: .08em; }
+    .stepper { gap: 4px; min-width: 148px; }
+    .stepper .tog { flex: 0 0 44px; min-width: 44px; }
+    .stepper span { min-width: 52px; font-size: 11px; }
+    .launch-row, .boost-row { grid-template-columns: minmax(148px, 1.4fr) repeat(2, minmax(0, 1fr)); }
+    .launch-row .label, .boost-row .label { grid-column: 1 / -1; }
+    .launch-row .stepper { grid-column: 1; } #transbrakeBtn { grid-column: 2; } #gearBoostBtn { grid-column: 3; }
+    #alsBtn { grid-column: 1; grid-row: 2; } #rollAlsBtn { grid-column: 2; grid-row: 2; } #brakeBoostBtn { grid-column: 3; grid-row: 2; }
+    .boost-row .stepper { grid-column: 1; grid-row: 3; } #windowBtn { grid-column: 2 / 4; grid-row: 3; }
+    .grip-row { grid-template-columns: 42px repeat(2, minmax(0, 1fr)); }
+    .grip-row .label { grid-column: 1; grid-row: 1; } #tireBtn { grid-column: 2; grid-row: 1; } #surfaceBtn { grid-column: 3; grid-row: 1; } #cornerBtn { grid-column: 1 / 3; grid-row: 2; } #chuteBtn { grid-column: 3; grid-row: 2; }
+    .nitrous-row { grid-template-columns: 42px repeat(4, minmax(0, 1fr)); }
+    .nitrous-row .label { grid-column: 1; } #nosArmBtn { grid-column: 2; } #nosSprayBtn { grid-column: 3; } #nosPurgeBtn { grid-column: 4; } #nosRefillBtn { grid-column: 5; }
+    #streetReadout { margin-bottom: 2px; }
+    #racePanel { padding: 6px 8px; }
+    #raceModes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 3px 0; }
+    #raceBtns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 4px; }
+    #raceBtns .tog { min-width: 0; font-size: 9px; }
+    #raceBtns .tog:not(.rdist) { grid-column: span 2; }
+    #raceGo, #raceStage, #raceHonk, #raceAgain { order: -3; } #raceExit, #raceNew { order: -2; }
+    #raceInfo { margin: 2px 0; }
+    #drive { display: flex; flex: none; flex-direction: column; gap: 6px; min-width: 0; }
+    #startBtn { order: -1; min-height: 44px; }
+    #mobileStatus { display: block; order: -1; margin: 0; min-width: 0; color: #b9f2c0; font-size: 11px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #mobileStatus:empty { display: none; }
+    #gearbtns { order: 0; flex: none; gap: 8px; }
+    #gearbtns button { min-height: 44px; }
+    #pedals { order: 0; flex: none; height: clamp(112px, 22dvh, 190px); min-height: 0; margin: 0; gap: 8px; }
+    .pedal { min-width: 0; font-size: 17px; }
+    .pedal.small { font-size: 13px; }
+    .hint { order: 0; flex: none; }
+    #workspace.has-panel .hint { display: none; }
+    #picker { padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); height: var(--app-height, 100dvh); }
+    #pickerHead .tog { flex: 0 1 auto; min-width: 104px; }
+    #pickerGrid { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+    html.zoomed, html.zoomed body { overflow: auto; }
+    html.zoomed body { height: auto; min-height: 100dvh; }
+    html.zoomed #workspace { overflow: visible; flex: none; }
+  }
+  @media (max-width: 700px) and (max-height: 740px) { .hint { display: none; } }
+  @media (max-width: 360px) {
+    .launch-row, .boost-row { grid-template-columns: minmax(148px, 1fr) minmax(0, 1fr); }
+    #gearBoostBtn { grid-column: 1 / -1; grid-row: 3; }
+    #brakeBoostBtn { grid-column: 2; grid-row: 3; } #windowBtn { grid-column: 1 / -1; grid-row: 4; }
+  }
+  @media (max-height: 520px) and (orientation: landscape) and (pointer: coarse) {
+    body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, .8fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: 'top drive' 'workspace drive'; gap: 6px 10px; }
+    #top { grid-area: top; } #workspace { grid-area: workspace; } #drive { grid-area: drive; min-height: 0; }
+    #dash { padding: 4px 8px; }
+    #pedals { flex: 1; height: auto; min-height: 70px; }
+    .pedal { font-size: 15px; } .pedal.small { font-size: 11px; }
+    .hint { display: none; }
+  }
 </style>
 </head>
 <body>
-  <header>
-    <h1>FIRING<span>ORDER</span></h1>
-    <button id="prevEng" class="navbtn" aria-label="Previous engine">&#8249;</button>
-    <button id="engineBtn" aria-label="Choose engine"></button>
-    <button id="nextEng" class="navbtn" aria-label="Next engine">&#8250;</button>
-  </header>
+  <div id="top">
+    <header>
+      <h1>FIRING<span>ORDER</span></h1>
+      <button id="prevEng" class="navbtn" aria-label="Previous engine">&#8249;</button>
+      <button id="engineBtn" aria-label="Choose engine" aria-haspopup="dialog" aria-expanded="false" aria-controls="picker"></button>
+      <button id="nextEng" class="navbtn" aria-label="Next engine">&#8250;</button>
+      <div id="gbLabel" aria-live="polite">&nbsp;</div>
+    </header>
+    <section id="dash">
+      <div id="rpmwrap"><div id="rpmbar"></div><div id="redline"></div></div>
+      <div id="readouts">
+        <div class="cell"><span id="rpm" class="v"><b>0</b></span><span class="lab">RPM</span></div>
+        <div class="cell"><span id="speed" class="v"><b>0</b></span><span class="lab">KM/H</span></div>
+        <div class="cell"><span id="gear" class="v"><b>N</b></span><span class="lab">GEAR</span></div>
+        <div class="cell"><span id="twoStepFlame" aria-hidden="true">🔥</span><span class="lab">TWO-STEP</span></div>
+      </div>
+    </section>
+  </div>
 
-  <div id="gbLabel" aria-live="polite">&nbsp;</div>
-
-  <div id="picker" hidden>
+  <div id="picker" hidden role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
     <div id="pickerHead">
       <span id="pickerTitle">ENGINES</span>
+      <button id="buildToggle" class="tog" aria-pressed="false">STREET BUILDS</button>
       <button id="pickerClose" class="navbtn" aria-label="Close">&#10005;</button>
     </div>
     <div id="pickerGrid"></div>
@@ -147,30 +269,25 @@
     then reload. See <code>web/README.md</code>.
   </div>
 
-  <section id="dash">
-    <div id="rpmwrap"><div id="rpmbar"></div><div id="redline"></div></div>
-    <div id="readouts">
-      <div class="cell"><span id="rpm" class="v"><b>0</b></span><span class="lab">RPM</span></div>
-      <div class="cell"><span id="speed" class="v"><b>0</b></span><span class="lab">KM/H</span></div>
-      <div class="cell"><span id="gear" class="v"><b>N</b></span><span class="lab">GEAR</span></div>
-    </div>
-  </section>
-
+  <div id="workspace">
   <section id="toggles">
-    <button id="autoBtn" class="tog on">AUTO&nbsp;GEARBOX</button>
-    <button id="tracBtn" class="tog on">TRACTION</button>
-    <button id="crackleBtn" class="tog on">CRACKLE</button>
-    <button id="valveBtn" class="tog on">VALVE OPEN</button>
-    <button id="raceBtn" class="tog">RACE</button>
-    <button id="ignBtn" class="tog">IGNITION</button>
+    <button id="autoBtn" class="tog on" aria-pressed="true">AUTO GEARBOX</button>
+    <button id="tracBtn" class="tog on" aria-pressed="true">TRACTION</button>
+    <button id="crackleBtn" class="tog on" aria-pressed="true">CRACKLE</button>
+    <button id="valveBtn" class="tog on" aria-label="Exhaust valve: open">VALVE OPEN</button>
+    <button id="raceBtn" class="tog" aria-expanded="false" aria-controls="racePanel">RACE</button>
+    <button id="twoStepBtn" class="tog" aria-pressed="false">TWO-STEP 3500</button>
+    <button id="streetBtn" class="tog" aria-expanded="false" aria-controls="streetPanel">STREET</button>
+    <button id="ignBtn" class="tog" aria-pressed="false">IGNITION</button>
     <button id="muteBtn" class="tog" aria-pressed="false">MUTE</button>
-    <button id="audioBtn" class="tog" aria-expanded="false">AUDIO</button>
-    <button id="recordBtn" class="tog">RECORD WAV</button>
+    <button id="audioBtn" class="tog" aria-expanded="false" aria-controls="audioPanel">AUDIO</button>
+    <button id="recordBtn" class="tog" aria-pressed="false">RECORD WAV</button>
     <button id="drivebyBtn" class="tog">DRIVE-BY WAV</button>
-    <label id="volwrap">VOL <input id="vol" type="range" min="0" max="100" value="60"></label>
+    <label id="volwrap">VOL <input id="vol" type="range" min="0" max="100" value="60" aria-label="Volume"></label>
   </section>
 
-  <section id="audioPanel" hidden>
+  <section id="audioPanel" hidden aria-label="Audio controls">
+    <div class="panel-head"><span>AUDIO</span><button class="panel-close" data-close-panel="audio" aria-label="Close audio controls">×</button></div>
     <div class="audio-row"><span class="label">MIC</span>
       <button class="tog on" data-mic="exhaust">EXHAUST</button><button class="tog" data-mic="intake">INTAKE</button><button class="tog" data-mic="cabin">CABIN</button><button class="tog" data-mic="roadside">ROADSIDE</button>
     </div>
@@ -181,41 +298,61 @@
     <div class="audio-row"><span class="label">LAYERS</span>
       <button class="tog on" data-layer="intake" data-label="INTAKE">INTAKE 100%</button><button class="tog on" data-layer="tick" data-label="TICK">TICK 100%</button><button class="tog on" data-layer="turbo" data-label="TURBO">TURBO 100%</button><button class="tog on" data-layer="supercharger" data-label="WHINE">WHINE 100%</button>
     </div>
-    <p id="audioStatus" aria-live="polite">SYNTH ONLY</p><p id="recordStatus" aria-live="polite"></p>
+    <p id="audioStatus" aria-live="polite">SYNTH ONLY</p><p id="perfStatus">PERFORMANCE: START SOUND</p><p id="recordStatus" aria-live="polite"></p>
   </section>
 
-  <section id="gearbtns">
-    <button id="shiftDown" aria-label="Gear down">&#8722; GEAR</button>
-    <button id="shiftUp" aria-label="Gear up">+ GEAR</button>
+  <section id="streetPanel" hidden aria-label="Street controls">
+    <div class="panel-head"><span>STREET</span><button class="panel-close" data-close-panel="street" aria-label="Close street controls">×</button></div>
+    <div class="street-row launch-row"><span class="label">LAUNCH</span><div class="stepper"><button id="launchDown" class="tog" aria-label="Lower launch RPM">−</button><span id="launchValue">3500 RPM</span><button id="launchUp" class="tog" aria-label="Raise launch RPM">+</button></div><button id="transbrakeBtn" class="tog" aria-pressed="false">TRANSBRAKE</button><button id="gearBoostBtn" class="tog" aria-pressed="false">GEAR BOOST</button></div>
+    <div class="street-row boost-row"><span class="label">BOOST</span><button id="alsBtn" class="tog" aria-pressed="false">OFF-THROTTLE ALS</button><button id="rollAlsBtn" class="tog" aria-pressed="false">ROLLING ALS</button><div class="stepper"><button id="rollRpmDown" class="tog" aria-label="Lower rolling RPM">−</button><span id="rollRpmValue">3500 RPM</span><button id="rollRpmUp" class="tog" aria-label="Raise rolling RPM">+</button></div><button id="brakeBoostBtn" class="tog" aria-pressed="false">BRAKE BOOST</button><button id="windowBtn" class="tog" aria-pressed="false">WINDOW DOWN</button></div>
+    <div class="street-row grip-row"><span class="label">GRIP</span><button id="tireBtn" class="tog">TIRES: STREET</button><button id="surfaceBtn" class="tog">SURFACE: STREET</button><button id="cornerBtn" class="tog" aria-pressed="false">HOLD CORNER</button><button id="chuteBtn" class="tog" aria-pressed="false">PARACHUTE</button></div>
+    <div class="street-row nitrous-row"><span class="label">NITROUS</span><button id="nosArmBtn" class="tog" aria-pressed="false">ARM</button><button id="nosSprayBtn" class="tog" aria-pressed="false">HOLD SPRAY</button><button id="nosPurgeBtn" class="tog" aria-pressed="false">HOLD PURGE</button><button id="nosRefillBtn" class="tog">REFILL</button></div>
+    <p id="streetReadout">HEAT 0% · GRIP 1.00 · N₂O 100%</p>
   </section>
 
-  <section id="racePanel" hidden>
+  <section id="racePanel" hidden data-mode="dig" aria-label="Race controls">
+    <div class="panel-head"><span>RACE</span><button class="panel-close" data-close-panel="race" aria-label="Close race controls">×</button></div>
+    <div id="raceModes"><button class="tog rmode on" data-mode="dig" aria-pressed="true">DIG</button><button class="tog rmode" data-mode="roll40" aria-pressed="false">40 MPH ROLL</button><button class="tog rmode" data-mode="roll60" aria-pressed="false">60 MPH ROLL</button><button class="tog rmode" data-mode="roll130" aria-pressed="false">60–130 TIMER</button><button class="tog rmode" data-mode="burnout" aria-pressed="false">BURNOUT</button></div>
+    <div id="beams"><span id="preBeam" class="beam">PRE-STAGE</span><span id="stageBeam" class="beam">STAGE</span></div>
     <div id="raceLights"><span class="lamp"></span><span class="lamp"></span><span class="lamp"></span><span class="lamp green"></span></div>
     <div id="raceInfo">Pick a distance and hit START RACE</div>
+    <div id="raceLive" class="sr-only" aria-live="polite"></div>
+    <div id="raceSplits"></div>
     <div id="raceBtns">
-      <button class="tog rdist on" data-dist="402">402 m</button>
-      <button class="tog rdist" data-dist="805">805 m</button>
-      <button class="tog rdist" data-dist="1000">1000 m</button>
+      <button class="tog rdist on" data-dist="402.336" aria-pressed="true">1/4 MI · 402&nbsp;m</button>
+      <button class="tog rdist" data-dist="201.168" aria-pressed="false">1/8 MI</button>
+      <button class="tog rdist" data-dist="805" aria-pressed="false">805 m</button>
+      <button class="tog rdist" data-dist="1000" aria-pressed="false">1000 m</button>
+      <button id="raceStage" class="tog" hidden>STAGE</button><button id="raceHonk" class="tog" hidden>HONK</button>
       <button id="raceGo" class="tog">START RACE</button>
       <button id="raceAgain" class="tog" hidden>REMATCH</button>
       <button id="raceNew" class="tog" hidden>NEW RIVAL</button>
+      <button id="raceChute" class="tog" hidden aria-pressed="false">PARACHUTE</button><button id="raceShutdown" class="tog" hidden>SHUTDOWN</button>
       <button id="raceExit" class="tog">EXIT</button>
     </div>
   </section>
 
-  <section id="pedals">
-    <button id="pClutch" class="pedal small">CLUTCH</button>
-    <button id="pBrake" class="pedal brake">BRAKE</button>
-    <button id="pGas" class="pedal gas">GAS</button>
-  </section>
-
-  <button id="startBtn" disabled>&#9654; Start sound</button>
   <p class="hint">
-    Hold GAS + BRAKE together for launch control, then release BRAKE.
+    Hold GAS + BRAKE for launch control; TWO-STEP arms an adjustable limiter. Release BRAKE at green.
     Every control works held down and with several fingers at once — hold +/− to run through the gears.
-    Tap the engine name for the full list, or ‹ › to flick through them.
-    RACE puts a rival in 3D beside you; headphones recommended. AUDIO selects microphones, spaces and independent layers.
+    Tap the engine name for 92 engines and street builds, or ‹ › to flick through them.
+    RACE adds dig, roll, burnout and callouts; STREET controls boost, tires and nitrous. Headphones recommended.
   </p>
+  </div>
+
+  <div id="drive">
+    <p id="mobileStatus" aria-live="polite"></p>
+    <section id="gearbtns">
+      <button id="shiftDown" aria-label="Gear down">&#8722; GEAR</button>
+      <button id="shiftUp" aria-label="Gear up">+ GEAR</button>
+    </section>
+    <section id="pedals">
+      <button id="pClutch" class="pedal small" aria-pressed="false">CLUTCH</button>
+      <button id="pBrake" class="pedal brake" aria-pressed="false">BRAKE</button>
+      <button id="pGas" class="pedal gas" aria-pressed="false">GAS</button>
+    </section>
+    <button id="startBtn" disabled>&#9654; Start sound</button>
+  </div>
 
   <script type="module" src="app.js"></script>
 </body>

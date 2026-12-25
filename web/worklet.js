@@ -5,10 +5,10 @@ import { FoEngineRenderer, FoMaster } from './audio-dsp.js';
 class FoProcessor extends AudioWorkletProcessor {
   constructor() {
     super({ numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [3] });
-    this.ready = false; this.ex = null; this.renderer = null; this.blocks = 0; this.gap = 0;
+    this.ready = false; this.ex = null; this.renderer = null; this.blocks = 0; this.processed = 0; this.gap = 0;
     this.controls = { auto: 1, trac: 1, crackle: 1, valve: 1, volume: 0.72, mic: 'exhaust', gains: null };
-    this.pedals = { g: 0, b: 0, c: 0 }; this.selected = null;
-    this.port.onmessage = (e) => this.onCtl(e.data); this.port.start(); this.port.postMessage({ t: 'init' });
+    this.pedals = { g: 0, b: 0, c: 0 }; this.selected = null; this.street = {}; this.threads = null;
+    this.port.onmessage = (e) => { try { this.onCtl(e.data); } catch (err) { this.port.postMessage({ t: 'error', message: err.stack || err.message }); } }; this.port.start(); this.port.postMessage({ t: 'init' });
   }
   async load(module, bytes) {
     if (this.loading || this.ready) return; this.loading = true;
@@ -17,16 +17,17 @@ class FoProcessor extends AudioWorkletProcessor {
     const stub = () => 0, imports = new Proxy({}, { get: () => stub });
     const instance = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: imports, env: imports });
     if (instance.exports._initialize) instance.exports._initialize();
-    this.ex = instance.exports; this.renderer = new FoEngineRenderer(this.ex, sampleRate); this.ready = true;
+    this.ex = instance.exports; this.renderer = new FoEngineRenderer(this.ex, sampleRate); if (this.threads) this.renderer.setThreads(this.threads); this.ready = true;
     this.port.postMessage({ t: 'ready' }); this.telemetry();
   }
   onCtl(m) {
     if (m.t === 'module') { this.load(m.module, m.bytes).catch((e) => this.port.postMessage({ t: 'error', message: e.stack || e.message })); return; }
+    if (m.t === 'threads') { this.threads = m.memory; if (this.renderer) this.renderer.setThreads(m.memory); return; }
     if (!this.ready || !this.ex) return;
     const x = this.ex;
     switch (m.t) {
       case 'select':
-        this.selected = m.i; x.fo_select(m.i); this.renderer.reset(); x.fo_set_auto(this.controls.auto); x.fo_set_traction(this.controls.trac);
+        this.selected = m.i; if (m.i < 0 && x.fo_build_select) x.fo_build_select(-m.i - 1); else x.fo_select(m.i); this.renderer.reset(); x.fo_set_auto(this.controls.auto); x.fo_set_traction(this.controls.trac);
         x.fo_set_crackle(this.controls.crackle); x.fo_set_valve(this.controls.valve); x.fo_set_volume(this.controls.volume);
         if (x.fo_set_mic) x.fo_set_mic(this.controls.mic === 'intake' ? 1 : this.controls.mic === 'cabin' ? 2 : 0);
         x.fo_pedals(this.pedals.g, this.pedals.b, this.pedals.c); break;
@@ -40,6 +41,7 @@ class FoProcessor extends AudioWorkletProcessor {
       case 'volume': this.controls.volume = m.v; x.fo_set_volume(m.v); break;
       case 'mic': this.controls.mic = m.v; if (x.fo_set_mic) x.fo_set_mic(m.v === 'intake' ? 1 : m.v === 'cabin' ? 2 : 0); this.renderer.config(m.v); break;
       case 'layers': this.controls.gains = m.v; this.renderer.config(null, m.v); break;
+      case 'street': this.street[m.k] = m.v; if (x.fo_street_set) x.fo_street_set(m.k, m.v); break;
       case 'raceStart': x.fo_race_start(m.i); break;
       case 'raceStop': x.fo_race_stop(); break;
       case 'aiPedals': x.fo_ai_pedals(m.g, m.b, m.c); break;
@@ -53,11 +55,13 @@ class FoProcessor extends AudioWorkletProcessor {
     }
     if (m.t === 'select' || m.t === 'raceStart') this.telemetry();
   }
-  telemetry() { if (this.renderer) this.port.postMessage({ t: 'telemetry', ...this.renderer.telemetry(), lift: this.renderer.mixer.liftValue, bov: this.renderer.mixer.bovValue }); }
+  telemetry() { if (this.renderer) this.port.postMessage({ t: 'telemetry', ...this.renderer.telemetry(), processed: this.processed, lift: this.renderer.mixer.liftValue, bov: this.renderer.mixer.bovValue }); }
   process(_inputs, outputs) {
     const out = outputs[0]; if (!out || !out[0]) return true;
     if (!this.ready) return true;
-    this.renderer.render(out[0], out[1], out[2], out[0].length);
+    const clock = () => typeof performance !== 'undefined' ? performance.now() : Date.now(), t = clock(); this.processed++;
+    try { this.renderer.render(out[0], out[1], out[2], out[0].length); this.renderer.setCost(clock() - t, out[0].length); }
+    catch (e) { if (!this.failed) { this.failed = true; this.port.postMessage({ t: 'error', message: e.stack || e.message }); } return true; }
     if (++this.blocks >= 12) { this.blocks = 0; this.telemetry(); }
     return true;
   }
@@ -80,7 +84,7 @@ class FoMasterProcessor extends AudioWorkletProcessor {
   process(inputs, outputs) {
     const out = outputs[0], input = inputs[0]; if (!out || !out[0]) return true;
     const l = input && input[0] ? input[0] : new Float32Array(out[0].length), r = input && input[1] ? input[1] : l;
-    this.master.process(l, r, out[0], out[1]);
+    try { this.master.process(l, r, out[0], out[1]); } catch (e) { if (!this.failed) { this.failed = true; this.port.postMessage({ t: 'error', message: e.stack || e.message }); } return true; }
     if (this.record) { this.recordL.push(out[0].slice()); this.recordR.push(out[1].slice()); this.recordCount += out[0].length; if (this.recordCount >= 4096) this.flush(); }
     if (++this.blocks >= 120) { this.blocks = 0; this.port.postMessage({ t: 'stats', peak: this.master.peak }); this.master.peak = 0; }
     return true;
