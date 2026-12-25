@@ -80,6 +80,12 @@ EngineSpec buildSpec(int i) {
     const StreetBuild& b = streetBuilds[i];
     EngineSpec s = specs()[b.base]; s.name = b.name; s.mass = b.mass; s.grip = b.grip; s.drive = static_cast<Drive>(b.drive);
     if (b.boost > 0 && s.blown != Blown::Roots && s.blown != Blown::Centrifugal) { s.blown = Blown::Turbo; s.boostBar = b.boost; s.spool = 0.85 + b.boost * 0.20; s.bov = Valve::BlowOff; s.whistle = 1.1; }
+    if ((b.flags & 8) && b.boost > 0) s.boostBar = b.boost;
+    if (b.shift > 0) s.shiftTime = b.shift;
+    if (b.spool > 0) s.spool = b.spool;
+    if (b.flags & 1) s.launchCtl = true;
+    if (b.flags & 2) { s.antilag = std::max(s.antilag, 0.6); s.crackle = std::max(s.crackle, 0.75); }
+    if (b.flags & 4) { s.converter = true; s.gearbox = Gearbox::Auto; }
     for (auto& p : s.exhaust) { p.len *= b.pipe; p.dia *= b.diameter; }
     for (auto& c : s.cyl) c.headerLen *= b.pipe;
     if (i == 0 || i == 11 || i == 26) { s.antilag = 0.65; s.crackle = 0.85; s.launchCtl = true; }
@@ -166,6 +172,10 @@ int fo_count() { return static_cast<int>(specs().size()); }
 int fo_build_count() { return streetBuildCount; }
 const char* fo_build_name(int i) { return i >= 0 && i < streetBuildCount ? streetBuilds[i].name : ""; }
 int fo_build_base(int i) { return i >= 0 && i < streetBuildCount ? streetBuilds[i].base : -1; }
+int fo_build_category(int i) { return i >= 0 && i < streetBuildCount ? streetBuilds[i].category : -1; }
+int fo_build_tier(int i) { return i >= 0 && i < streetBuildCount ? streetBuilds[i].tier : 0; }
+int fo_build_drive(int i) { return i >= 0 && i < streetBuildCount ? streetBuilds[i].drive : -1; }
+float fo_build_mass(int i) { return i >= 0 && i < streetBuildCount ? static_cast<float>(streetBuilds[i].mass) : 0; }
 
 const char* fo_name(int i) {
     return (i >= 0 && i < static_cast<int>(specs().size())) ? specs()[i].name.c_str() : "";
@@ -410,6 +420,7 @@ void fo_race_start(int aiIdx) {
     const EngineSpec s = aiIdx < 0 ? buildSpec(-aiIdx - 1) : specs()[aiIdx];
     aiEng = std::make_unique<Engine>(s);
     aiEng->start(); aiEng->webSet(0, streetControls[0]); aiEng->webSet(12, streetControls[12]); aiEng->webSet(13, streetControls[13]);
+    if (aiIdx < 0) { const StreetBuild& b = streetBuilds[-aiIdx - 1]; aiEng->webSet(16, b.curve); aiEng->webSet(17, b.hang); }
     if (s.gears > 1 && aiEng->telemetry().gear == 0) aiEng->userShift(+1);
     aiEng->setAutomatic(false);
     aiEng->setTraction(tractionOn);

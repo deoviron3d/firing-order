@@ -14,7 +14,7 @@ const p = x.malloc(128 * 8), ai = x.malloc(128 * 4), layers = x.malloc(128 * 12)
 const render = (n = 1) => { for (let i = 0; i < n; i++) x.fo_render_split(p, ai, layers, 128); };
 const reset = (i = 32, build = false) => { for (let k = 0; k <= KEYS.misfire; k++) x.fo_street_set(k, 0); x.fo_street_set(KEYS.mode, 1); if (build) x.fo_build_select(i); else x.fo_select(i); x.fo_set_auto(0); x.fo_set_traction(0); x.fo_set_volume(0.7); };
 const waveOf = (i, build = false) => { reset(i, build); x.fo_pulse_wave(wave, 2048); return new Float32Array(x.memory.buffer, wave, 2048).slice(); };
-assert.equal(x.fo_count(), 92); assert.equal(x.fo_build_count(), 35); assert.equal(x.fo_simd(), 0);
+assert.equal(x.fo_count(), 92); assert.equal(x.fo_build_count(), 70); assert.equal(x.fo_simd(), 0);
 reset(32); assert.equal(x.fo_cylinders(), 8); assert.equal(x.fo_cycle(), 720); assert.equal(x.fo_cylinder_info(info, 16), 8);
 const cylinders = new Float32Array(x.memory.buffer, info, 24); assert.equal(cylinders[0], 0); assert.equal(cylinders[3], 90); assert.ok(cylinders[1] > 0.5);
 reset(12); x.fo_cylinder_info(info, 16); assert.equal(new Float32Array(x.memory.buffer, info, 6)[3], 315, 'uneven V-twin firing'); const twin = waveOf(12), twinInfo = new Float32Array(x.memory.buffer, info, 6); for (const c of [0, 1]) { const center = (twinInfo[c * 3] / 720 + twinInfo[c * 3 + 1] * 0.35 / (2 * Math.PI)) % 1; const distance = (i) => Math.abs(((i / twin.length - center + 0.5) % 1 + 1) % 1 - 0.5); const candidates = twin.map((v, i) => i).filter((i) => distance(i) < 0.08), peak = candidates.reduce((best, i) => twin[i] > twin[best] ? i : best, candidates[0]); assert.ok(peak >= 0 && distance(peak) < 0.03, 'wavetable follows firing phase and header delay'); }
