@@ -12,3 +12,4 @@
 
 # local UI screenshots, not part of the app
 /mobile-preview/
+/web/firing-order-core.wasm
