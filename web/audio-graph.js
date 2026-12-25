@@ -17,20 +17,22 @@ export class SamplePlayer {
     if (!this.manifest) this.manifest = cachedFetch('samples/manifest.json').then((r) => { if (!r.ok) throw new Error('no manifest'); return r.json(); }).catch(() => null);
     return this.manifest;
   }
-  async select(index, name, t) {
-    const token = ++this.token, family = familyFor(name, t), key = `engine:${index}`;
-    this.selected = { index, name, family, key };
+  async select(index, name, t, build = null) {
+    const token = ++this.token, family = familyFor(name, t), key = build === null ? `engine:${index}` : `build:${build}`;
+    this.selected = { index, name, family, key, build };
     if (this.current && this.current.key === key) return;
     this.stop();
     this.status('SYNTH · loading texture');
     const manifest = await this.loadManifest(); if (token !== this.token) return;
     if (!manifest) { this.status(family ? 'SYNTH ONLY · texture unavailable' : 'SYNTH ONLY'); return; }
-    let cfg = manifest.engines && manifest.engines[String(index)];
+    const explicit = (build !== null && manifest.builds && manifest.builds[String(build)]) || (manifest.engines && manifest.engines[String(index)]);
+    let cfg = explicit;
     if (typeof cfg === 'string') cfg = manifest.families && manifest.families[cfg];
     if (cfg && cfg.family) cfg = { ...(manifest.families && manifest.families[cfg.family] || {}), ...cfg };
     if (!cfg && family) cfg = manifest.families && manifest.families[family];
     if (!cfg) { this.status('SYNTH ONLY · no family pack'); return; }
-    const packKey = cfg.id || (manifest.engines && manifest.engines[String(index)] ? key : family);
+    const own = explicit && typeof explicit === 'object' ? explicit : null;
+    const packKey = (own && own.id) || (own && Object.keys(own).some((k) => k !== 'family') ? key : cfg.id || family);
     if (!this.cache.has(packKey)) this.cache.set(packKey, this.loadPack(cfg, manifest.gain || 0.14));
     const pack = await this.cache.get(packKey); if (token !== this.token) return;
     if (!pack || !Object.keys(pack.states).length) { this.status('SYNTH ONLY · texture unavailable'); return; }
@@ -65,7 +67,8 @@ export class SamplePlayer {
     const weights = sampleWeights(t.rpm || 0, t.throttle || 0, t.idle || 800, t.redline || 6500, lift), now = this.ctx.currentTime;
     for (const [k, n] of Object.entries(this.current.nodes)) {
       const rate = clamp((t.rpm || 0) / n.ref, 0.35, 2.4);
-      n.src.playbackRate.setTargetAtTime(rate, now, 0.075); n.gain.gain.setTargetAtTime((weights[k] || 0) * n.level, now, 0.10);
+      const running = (t.running !== 0 && t.running !== false) || t.starter > 0;
+      n.src.playbackRate.setTargetAtTime(rate, now, 0.075); n.gain.gain.setTargetAtTime((running ? weights[k] || 0 : 0) * n.level, now, 0.10);
     }
   }
   budget(level) { if (this.current) this.current.out.gain.setTargetAtTime(this.current.gain * [0, 0.35, 0.7, 1][Math.max(0, Math.min(3, level))], this.ctx.currentTime, 0.12); }

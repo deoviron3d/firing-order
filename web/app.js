@@ -31,7 +31,7 @@ const els = {
   buildToggle: $('buildToggle'), pickerTitle: $('pickerTitle'), pickerSearch: $('pickerSearch'), pickerFilters: $('pickerFilters'), pickerRandom: $('pickerRandom'), preBeam: $('preBeam'), stageBeam: $('stageBeam'), flame: $('twoStepFlame'),
   prevEng: $('prevEng'), nextEng: $('nextEng'), gbLabel: $('gbLabel'), muteBtn: $('muteBtn'), valveBtn: $('valveBtn'),
   audioBtn: $('audioBtn'), audioPanel: $('audioPanel'), wetValue: $('wetValue'), wetDown: $('wetDown'), wetUp: $('wetUp'),
-  audioStatus: $('audioStatus'), perfStatus: $('perfStatus'), recordBtn: $('recordBtn'), drivebyBtn: $('drivebyBtn'), recordStatus: $('recordStatus'), mobileStatus: $('mobileStatus'), workspace: $('workspace'),
+  audioStatus: $('audioStatus'), perfStatus: $('perfStatus'), recordBtn: $('recordBtn'), drivebyBtn: $('drivebyBtn'), recordStatus: $('recordStatus'), mobileStatus: $('mobileStatus'), workspace: $('workspace'), shiftLamp: $('shiftLamp'), specReadout: $('specReadout'),
 };
 
 let ex = null, wasmBytes = null;  // main-thread names/specs; bytes are copied to the worklet
@@ -64,7 +64,7 @@ function panelHints() { if (!mobileLayout.matches) return; for (const panel of [
 function setPanel(button, panel, open) { panel.hidden = !open; button.classList.toggle('on', open); button.setAttribute('aria-expanded', String(open)); els.workspace.classList.toggle('has-panel', !els.audioPanel.hidden || !els.streetPanel.hidden || !els.racePanel.hidden); if (open) { panelScroll(panel); panelHints(); } else panelHome(); }
 function recordStatus(text) { els.recordStatus.textContent = text; els.mobileStatus.textContent = text; panelHints(); }
 function raceLive(text) { els.raceLive.textContent = text; }
-const GB_NAMES = ['MANUAL', 'AUTOMATIC', 'DCT', 'SEQUENTIAL'];
+const GB_NAMES = ['MANUAL', 'AUTOMATIC', 'DCT', 'SEQUENTIAL', 'CVT'];
 let names = [], currentIdx = 32, pickerPage = 0;
 const PAGE = 12;   // cars per picker page
 
@@ -143,8 +143,21 @@ function selectEngine(i) {
   els.gbLabel.textContent = gb < 0 ? 'AIRCRAFT PROPELLER'
     : gears === 1 ? 'SINGLE SPEED'
     : `${gears}-SPEED ${GB_NAMES[gb] || 'MANUAL'}${gb === 0 ? ' — ROW IT YOURSELF' : ''}`;
+  if (ex.fo_spec_text && ex.fo_spec_info) {
+    const code = readCString(ex.fo_spec_text(0)), gearbox = readCString(ex.fo_spec_text(4)), firing = readCString(ex.fo_spec_text(1));
+    const ratios = Array.from({ length: gears }, (_, n) => ex.fo_ratio(n + 1)).filter((r) => r > 0);
+    const final = ex.fo_spec_info(7), tire = ex.fo_spec_info(8), transfer = ex.fo_spec_info(9), power = ex.fo_spec_info(3), torque = ex.fo_spec_info(5), scale = ex.fo_spec_info(27) || 1;
+    const finals = ex.fo_final_ratio ? Array.from({ length: gears }, (_, n) => ex.fo_final_ratio(n + 1)).filter((r) => r > 0) : [];
+    const uniqueFinals = [...new Set(finals.map((r) => r.toFixed(3)))];
+    const finalText = uniqueFinals.length > 1 ? uniqueFinals.join('/') : final ? final.toFixed(3) : '';
+    const transferText = transfer && Math.abs(transfer - 1) > 0.001 ? `TRANSFER ${transfer.toFixed(3)}${ex.fo_spec_info(30) ? ' IN FD' : ''}` : '';
+    const stock = scale > 1.001 ? 'STOCK ' : '';
+    els.specReadout.textContent = [code || title, firing ? `FIRING ${firing}` : '', gearbox, ratios.length ? `RATIOS ${ratios.map((r) => r.toFixed(3)).join('/')}` : '', finalText ? `FD ${finalText}` : '', transferText, tire ? `TIRE ${tire.toFixed(2)} m` : '', power ? `${stock}${Math.round(power)} HP` : '', torque ? `${Math.round(torque)} Nm` : '', scale > 1.001 ? `MODEL ×${scale.toFixed(2)}` : ''].filter(Boolean).join(' · ');
+    els.specReadout.title = [els.specReadout.textContent, finals.length > 1 && uniqueFinals.length > 1 ? `FINAL BY GEAR ${finals.map((r, n) => `${n + 1}:${r.toFixed(3)}`).join(' ')}` : '', scale > 1.001 && power && torque ? `MODEL ${Math.round(ex.fo_spec_info(28))} HP / ${Math.round(ex.fo_spec_info(29))} Nm` : '', readCString(ex.fo_spec_text(2)), readCString(ex.fo_spec_text(3))].filter(Boolean).join(' · ');
+    els.specReadout.dataset.scale = scale.toFixed(3);
+  } else els.specReadout.textContent = '';
   if (threads) { threads.configure(ex.fo_cylinders()); threads.setTelemetry(telemetry(ex)); }
-  if (samples) samples.select(i < 0 ? ex.fo_build_base(-i - 1) : i, title, telemetry(ex));
+  if (samples) samples.select(i < 0 ? ex.fo_build_base(-i - 1) : i, title, telemetry(ex), i < 0 ? -i - 1 : null);
   if (race && race.phase === 'setup') { if (race.aiIdx === i) { if (customRival === i) customRival = null; race.aiIdx = pickRival(); } raceMatchup(); }
 }
 
@@ -162,6 +175,9 @@ function updateHud() {
   const g = workletOk ? telem.gear : ex.fo_gear();
   els.gear.innerHTML = `<b>${g === 0 ? 'N' : g}</b>`;
   const t = workletOk ? telem : (fallbackRenderer ? fallbackRenderer.telemetry() : telemetry(ex, race ? race.gap || 0 : 0));
+  const shift = g > 0 && g < (ex.fo_gears ? ex.fo_gears() : 0) && rpm >= redline * (ex.fo_spec_info && ex.fo_spec_info(0) ? ex.fo_spec_info(15) - 0.04 : 0.93);
+  els.shiftLamp.classList.toggle('on', shift && !t.limiter); els.shiftLamp.setAttribute('aria-hidden', String(!shift || !!t.limiter)); $('dash').dataset.shift = String(shift && !t.limiter);
+  $('dash').dataset.limiterTarget = String(Math.round(t.limiterTarget || 0)); $('dash').dataset.cutCount = String(t.cutCount || 0); $('dash').dataset.cutRate = String(t.cutRate || 0); $('dash').dataset.converterSlip = (t.converterSlip || 0).toFixed(3); $('dash').dataset.shiftProgress = (t.shiftProgress || 0).toFixed(3); $('dash').dataset.rattle = (t.rattle || 0).toFixed(3); $('dash').dataset.drone = (t.drone || 0).toFixed(3);
   $('dash').dataset.throttle = (t.throttle || 0).toFixed(3); $('dash').dataset.boost = (t.boost || 0).toFixed(3);
   els.racePanel.dataset.aiRpm = String(Math.round(t.aiRpm || 0)); els.racePanel.dataset.gap = String(t.gap || 0); els.racePanel.dataset.phase = race ? race.phase : '';
   els.racePanel.dataset.honks = String(race ? race.honks : 0); els.racePanel.dataset.timer = String(race ? race.timer || 0 : 0); els.racePanel.dataset.timerA = String(race ? race.timerA || 0 : 0); els.racePanel.dataset.winner = race?.winner || '';
@@ -230,7 +246,7 @@ async function startAudio() {
     }
     threads = new StreetThreads((s) => { els.audioStatus.dataset.threads = s; }); threads.configure(ex.fo_cylinders()); threads.setTelemetry(telemetry(ex));
     threads.init().then((ok) => { if (ok && threads.memory) { if (workletOk) ctl({ t: 'threads', memory: threads.memory }); else if (fallbackRenderer) fallbackRenderer.setThreads(threads.memory); } });
-    samples.select(currentIdx < 0 ? ex.fo_build_base(-currentIdx - 1) : currentIdx, raceName(currentIdx, names, builds), telemetry(ex));
+    samples.select(currentIdx < 0 ? ex.fo_build_base(-currentIdx - 1) : currentIdx, raceName(currentIdx, names, builds), telemetry(ex), currentIdx < 0 ? -currentIdx - 1 : null);
     uiTimer = setInterval(() => {
       sendPedals(); raceTick();
       if (!workletOk) telem = fallbackRenderer ? fallbackRenderer.telemetry() : telemetry(ex, race ? race.gap || 0 : 0);
@@ -385,7 +401,7 @@ function renderPicker() {
     grid.appendChild(b);
   });
   if (!list.length) { const empty = document.createElement('p'); empty.className = 'picker-empty'; empty.textContent = 'No matches. Try another name or category.'; grid.appendChild(empty); }
-  els.pickerTitle.textContent = pickerRival ? 'PICK A RIVAL' : pickerBuilds ? 'STREET BUILDS' : 'ENGINES'; els.buildToggle.textContent = pickerBuilds ? '92 ENGINES' : 'STREET BUILDS'; els.buildToggle.setAttribute('aria-pressed', String(pickerBuilds));
+  els.pickerTitle.textContent = pickerRival ? 'PICK A RIVAL' : pickerBuilds ? 'STREET BUILDS' : 'ENGINES'; els.buildToggle.textContent = pickerBuilds ? `${names.length} ENGINES` : 'STREET BUILDS'; els.buildToggle.setAttribute('aria-pressed', String(pickerBuilds));
   els.pickerFilters.hidden = !pickerBuilds; els.pickerRandom.hidden = !pickerRival;
   for (const b of els.pickerFilters.querySelectorAll('[data-category]')) { const on = Number(b.dataset.category) === pickerFilter; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
   els.pageInfo.textContent = `${pickerPage + 1} / ${count} · ${list.length}`; $('pagePrev').disabled = pickerPage === 0; $('pageNext').disabled = pickerPage === count - 1;

@@ -1,7 +1,8 @@
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const smooth = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
 export const RING = 8192, HEADER = 65536, DATA = 131072, MAX_CYL = 16, CYL_LAYER = 3;
-export const rattleBands = (t = {}) => { const idle = t.idle || 750, red = t.redline || 6500; return [idle + (red - idle) * 0.28, idle + (red - idle) * 0.62]; };
+export const rattleBands = (t = {}) => { const idle = t.idle || 750, red = t.redline || 6500, drone = Number.isFinite(t.drone) && t.drone > 0 ? clamp(t.drone) - 0.3 : 0; return [idle + (red - idle) * (0.28 - drone * 0.08), idle + (red - idle) * (0.62 + drone * 0.08)]; };
+export const rattleGain = (t = {}) => t.rattle > 0 ? 0.35 + clamp(t.rattle) * 1.3 : 1;
 
 export class VoiceBudget {
   constructor() { this.mean = 0; this.level = 3; this.count = 0; this.over = 0; this.under = 0; }
@@ -37,7 +38,7 @@ export class StreetAudio {
   constructor(rate = 48000) {
     this.rate = rate; this.seed = 0x51a7e19d; this.phase = 0; this.gearPhase = 0; this.wavePhase = 0; this.wave = null; this.cylinders = [];
     this.roadZ = 0; this.roadY = 0; this.roadPhase = 0; this.scrubPhase = 0; this.windZ = 0; this.windY = 0; this.buffetZ = 0; this.buffetY = 0;
-    this.rattleZ = 0; this.rattlePhase = 0; this.rattleEnv = 0; this.prevPedal = 0; this.pedalSmooth = 0; this.lash = 0; this.lastLash = 0;
+    this.rattleZ = 0; this.rattlePhase = 0; this.rattleEnv = 0; this.dronePhase = 0; this.prevPedal = 0; this.pedalSmooth = 0; this.lash = 0; this.lastLash = 0;
     this.pop = 0; this.crackle = new Crackle2x(); this.budget = new VoiceBudget(); this.gains = { road: 1, wind: 1, rattle: 1, cylinder: 1 };
     this.shared = null; this.header = null; this.layers = null; this.read = 0; this.available = 0; this.threadGeneration = -1; this.threadIndex = 0; this.threadHits = 0; this.threadMiss = 0; this.cylinderHits = 0;
   }
@@ -48,7 +49,7 @@ export class StreetAudio {
     if (!memory) return; this.shared = memory; this.header = new Int32Array(memory.buffer, HEADER, 8);
     this.layers = Array.from({ length: CYL_LAYER + MAX_CYL }, (_, k) => new Float32Array(memory.buffer, DATA + k * RING * 4, RING)); this.read = Atomics.load(this.header, 0); this.available = 0; this.threadGeneration = -1;
   }
-  reset() { this.wavePhase = 0; this.pop = 0; this.lash = 0; this.prevPedal = this.pedalSmooth = 0; this.lastLash = 0; this.threadGeneration = -1; }
+  reset() { this.wavePhase = 0; this.pop = 0; this.lash = 0; this.dronePhase = 0; this.prevPedal = this.pedalSmooth = 0; this.lastLash = 0; this.threadGeneration = -1; }
   sync(t, frames) {
     if (!Number.isFinite(t.phase)) return;
     const cycle = t.cycle || 720, advance = (t.rpm || 0) / 60 * 360 / cycle * frames / this.rate;
@@ -87,7 +88,9 @@ export class StreetAudio {
       wind = (this.windZ - this.windY) * sp * sp * 0.12;
       const bands = rattleBands(t), center = (rpm - bands[0]) / 350, band = Math.max(0, 1 - Math.abs(center)) + Math.max(0, 1 - Math.abs((rpm - bands[1]) / 450)) * 0.45;
       this.rattleZ += (n - this.rattleZ) * 0.18; this.rattlePhase = (this.rattlePhase + (35 + rpm * 0.018) / this.rate) % 1; this.rattleEnv += (band - this.rattleEnv) * 0.001;
-      rattle = (Math.sin(this.rattlePhase * 2 * Math.PI) * 0.045 + this.rattleZ * 0.035) * this.rattleEnv;
+      this.dronePhase = (this.dronePhase + rpm / 120 / this.rate) % 1;
+      const drone = (Math.sin(this.dronePhase * 2 * Math.PI) + 0.25 * Math.sin(this.dronePhase * 4 * Math.PI)) * clamp(t.drone || 0) * 0.012 * (0.3 + 0.7 * this.rattleEnv) * clamp(rpm / 750);
+      rattle = (Math.sin(this.rattlePhase * 2 * Math.PI) * 0.045 + this.rattleZ * 0.035) * this.rattleEnv * rattleGain(t) + drone;
     }
     for (const k of ['road', 'wind', 'rattle', 'cylinder']) { const target = this.budget.gain(k); this.gains[k] += (target - this.gains[k]) * 0.0007; }
     const gearHz = gear ? (100 + gear * 65) + speed * (8 + gear * 2) : 0;

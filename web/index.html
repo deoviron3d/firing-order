@@ -78,6 +78,10 @@
   #streetReadout { color: #b9f2c0; font-size: 11px; font-variant-numeric: tabular-nums; }
   #twoStepFlame { color: #ffb000; font-size: 12px; opacity: 0; transition: opacity 80ms; }
   #twoStepFlame.on { opacity: 1; }
+  #shiftLamp { color: #58c77a; font-size: 11px; font-weight: 800; letter-spacing: .08em; opacity: 0; transition: opacity 60ms; }
+  #shiftLamp.on { opacity: 1; text-shadow: 0 0 8px #58c77a; }
+  #specReadout { margin: 4px 0 0; color: #9aa0b0; font-size: 10px; font-variant-numeric: tabular-nums; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #specReadout:empty { display: none; }
   #racePanel[data-mode="burnout"] #raceLights, #racePanel[data-mode="burnout"] #beams { display: none; }
   .lamp { width: 26px; height: 26px; border-radius: 50%; background: #232323; border: 2px solid #555; }
   .lamp.on { background: #ffb300; border-color: #ffb300; box-shadow: 0 0 14px #ffb300; }
@@ -282,8 +286,10 @@
         <div class="cell"><span id="rpm" class="v"><b>0</b></span><span class="lab">RPM</span></div>
         <div class="cell"><span id="speed" class="v"><b>0</b></span><span class="lab">KM/H</span></div>
         <div class="cell"><span id="gear" class="v"><b>N</b></span><span class="lab">GEAR</span></div>
+        <div class="cell"><span id="shiftLamp" aria-hidden="true">▲ SHIFT</span><span class="lab">SHIFT</span></div>
         <div class="cell"><span id="twoStepFlame" aria-hidden="true">🔥</span><span class="lab">TWO-STEP</span></div>
       </div>
+      <p id="specReadout" aria-live="polite"></p>
     </section>
   </div>
 
@@ -373,7 +379,7 @@
   <p class="hint">
     Hold GAS + BRAKE for launch control; TWO-STEP arms an adjustable limiter. Release BRAKE at green.
     Every control works held down and with several fingers at once — hold +/− to run through the gears.
-    Tap the engine name for 92 engines and street builds, or ‹ › to flick through them.
+    Tap the engine name for 114 engines and 70 street builds, or ‹ › to flick through them.
     RACE adds dig, roll, speed timers, burnout and rival callouts; STREET controls boost, tires and nitrous. Headphones recommended.
   </p>
   </div>

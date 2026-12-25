@@ -1,5 +1,5 @@
 import { cachedFetch } from './cache.js';
-import { RING, HEADER, DATA, CYL_LAYER, MAX_CYL, rattleBands } from './street-audio.js';
+import { RING, HEADER, DATA, CYL_LAYER, MAX_CYL, rattleBands, rattleGain } from './street-audio.js';
 
 export function simdSupported() {
   try { return WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11])); } catch (_) { return false; }
@@ -39,14 +39,14 @@ export class StreetThreads {
     const cylinders = (this.t.budget ?? 3) >= 2 ? this.cylinders : 0;
     for (let kind = 0; kind < CYL_LAYER + cylinders; kind++) for (const [offset, n] of [[0, first], [first, frames - first]]) if (n) jobs.push({ kind, offset, n });
     const speed = (this.t.kmh || 0) / 3.6, bands = rattleBands(this.t);
-    const load = kind => kind === 0 ? Math.max(Math.abs(this.t.slip || 0), this.t.corner ? (this.t.pedal || 0) : 0) : kind === 1 ? 0 : 1;
+    const load = kind => kind === 0 ? Math.max(Math.abs(this.t.slip || 0), this.t.corner ? (this.t.pedal || 0) : 0) : kind === 1 ? 0 : rattleGain(this.t);
     const extra = kind => kind === 0 ? (this.t.surface || 0) + (this.t.corner ? 8 : 0) : (this.t.rpm || 0) / 9000;
     try {
       await Promise.all(jobs.map((j) => new Promise((resolve, reject) => {
         const cylinder = j.kind >= CYL_LAYER ? j.kind - CYL_LAYER : -1, wi = cylinder >= 0 ? cylinder % this.workers.length : j.kind === 1 ? this.workers.length - 1 : 0;
         const w = this.workers[wi], ptr = DATA + j.kind * RING * 4 + ((start + j.offset) % RING) * 4;
         let timer; const handler = (e) => { if (e.data.t === 'done' && e.data.id === id && e.data.kind === j.kind && e.data.offset === j.offset) { clearTimeout(timer); w.removeEventListener('message', handler); resolve(); } };
-        w.addEventListener('message', handler); w.postMessage(cylinder >= 0 ? { t: 'cylinder', id, kind: j.kind, cylinder, offset: j.offset, ptr, frames: j.n, seed: 0x6d2b79f5 + j.kind * 1777 } : { t: 'layer', id, kind: j.kind, offset: j.offset, ptr, frames: j.n, speed, load: load(j.kind), extra: extra(j.kind), seed: 0x6d2b79f5 + j.kind * 1777, low: bands[0], high: bands[1] });
+        w.addEventListener('message', handler); w.postMessage(cylinder >= 0 ? { t: 'cylinder', id, kind: j.kind, cylinder, offset: j.offset, ptr, frames: j.n, seed: 0x6d2b79f5 + j.kind * 1777 } : { t: 'layer', id, kind: j.kind, offset: j.offset, ptr, frames: j.n, speed, load: load(j.kind), extra: extra(j.kind), seed: 0x6d2b79f5 + j.kind * 1777, low: bands[0], high: bands[1], drone: this.t.drone || 0 });
         timer = setTimeout(() => { w.removeEventListener('message', handler); reject(new Error('layer timeout')); }, 2000);
       })));
       if (generation === this.generation) { this.write += frames; Atomics.store(this.header, 1, this.write); }

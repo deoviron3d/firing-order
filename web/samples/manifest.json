@@ -27,5 +27,6 @@
       "idle": {"file":"packs/rotary/idle.ogg","ref":900}, "low": {"file":"packs/rotary/low.ogg","ref":2000}, "mid": {"file":"packs/rotary/mid.ogg","ref":3500}, "high": {"file":"packs/rotary/high.ogg","ref":5200}, "full": {"file":"packs/rotary/full.ogg","ref":7000}, "lift": {"file":"packs/rotary/lift.ogg","ref":4200}
     }}
   },
-  "engines": {}
+  "engines": {},
+  "builds": {}
 }

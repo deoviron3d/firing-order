@@ -1,9 +1,9 @@
 # Firing Order web audio
 
-The button-only browser host uses the same 92-engine simulation as the terminal
+The button-only browser host uses the same 114-engine simulation as the terminal
 (`../engine-core.hpp`). The main thread loads the WASM once for names/specs and
 transfers a copy to the AudioWorklet; the worklet owns its own reactor instance.
-The legacy C ABI remains available to headless hosts. The terminal is unchanged.
+The legacy C ABI remains available to headless hosts. The original terminal controls and 92 engine IDs are unchanged.
 
 ## Build and run
 
@@ -73,7 +73,11 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
   C8, GR Yaris, diesel, Aussie Barra/Commodore and Ace’s sleeper J-series
   TL/Accord. Search and JDM/US/Euro/Sleeper/Diesel/Aus filters work in the
   picker; build cards show class and driven wheels. The 92 original engines
-  and their numbers are unchanged.
+  and their numbers are unchanged. The dashboard shows engine/firing order,
+  gearbox and gear/final ratios plus stock power/torque and the modeled boost
+  multiplier when applicable. The optional `fo_curve(i, field)` ABI returns
+  RPM (`0`), stock Nm (`1`) or modeled Nm (`2`); `fo_spec_info(27)` is the
+  multiplier, and `fo_final_ratio(gear)` reports gear-specific final drives.
 - Tire heat changes cold/hot grip and smoke; no-prep and wet surfaces add
   sideways wheelspin and lift-to-save. Asphalt, concrete and wet tire sound
   differ; corner scrub is available. Window-down buffeting and RPM-specific
@@ -100,7 +104,7 @@ PUPPETEER_MODULE=/path/to/puppeteer-core CHROME_PATH=/path/to/chromium node web/
 PUPPETEER_MODULE=/path/to/puppeteer-core CHROME_PATH=/path/to/chromium node web/mobile-browser-test.mjs
 ```
 
-The Node audio test checks all 92 engine selections, split/rival rendering,
+The Node audio test checks all 114 engine selections, split/rival rendering,
 load timbre, lift-off/BOV, mastering, loop seams, WAV headers and all pack
 sizes. The browser test checks real AudioWorklet/HRTF, one convolver, lazy
 loading/cache, mid-load switching, a full race, real multitouch, WAV exports and

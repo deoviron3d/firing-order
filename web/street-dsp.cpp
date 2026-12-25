@@ -1,6 +1,6 @@
 #include <wasm_simd128.h>
 
-struct LayerState { unsigned seed; float z, y, phase, env; };
+struct LayerState { unsigned seed; float z, y, phase, env, dronePhase; };
 static LayerState states[3], cylinders[16];
 static int ready;
 static inline float minf(float a, float b) { return a < b ? a : b; }
@@ -11,7 +11,7 @@ static inline float sine(float x) { x -= static_cast<int>(x); if (x < 0) x += 1;
 
 extern "C" {
 int fo_thread_ready() { return __atomic_fetch_add(&ready, 1, __ATOMIC_RELAXED); }
-void fo_layer(float* out, int n, int kind, float speed, float load, float extra, unsigned seed, float low, float high) {
+void fo_layer(float* out, int n, int kind, float speed, float load, float extra, unsigned seed, float low, float high, float drone) {
     if (kind < 0 || kind > 2 || n < 1) return;
     LayerState& s = states[kind]; if (!s.seed) s.seed = seed ? seed : 0x6d2b79f5u + kind * 1777u;
     const float sp = clampf(speed / 65.0f), l = clampf(load);
@@ -38,7 +38,10 @@ void fo_layer(float* out, int n, int kind, float speed, float load, float extra,
                 const float c1 = (rpm - (low > 0 ? low : 2350)) / 350, c2 = (rpm - (high > 0 ? high : 4100)) / 450;
                 const float band = maxf(0, 1 - (c1 < 0 ? -c1 : c1)) + maxf(0, 1 - (c2 < 0 ? -c2 : c2)) * 0.45f;
                 s.z += (nz - s.z) * 0.18f; s.env += (band - s.env) * 0.001f;
-                a[j] = sine(s.phase) * 0.045f + s.z * 0.035f; b[j] = s.env;
+                s.dronePhase += rpm / 120.0f / 48000.0f; if (s.dronePhase > 1) s.dronePhase -= 1;
+                const float tone = (sine(s.dronePhase) + 0.25f * sine(s.dronePhase * 2)) * clampf(drone) * 0.012f * (0.3f + 0.7f * s.env) * clampf(rpm / 750.0f);
+                const float rattleLoad = load > 0 ? minf(2, load) : 1;
+                a[j] = (sine(s.phase) * 0.045f + s.z * 0.035f) * rattleLoad * s.env + tone; b[j] = 1;
             }
         }
         v128_t av = wasm_v128_load(a), bv = wasm_v128_load(b), v;
