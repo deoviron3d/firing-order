@@ -167,24 +167,29 @@ function stepEngine(d) {
   else { const n = names.length; selectEngine((currentIdx + d + n) % n); }
 }
 
+const hudCache = new Map(); let hudTick = 0;
+function setText(el, text) { if (hudCache.get(el) !== text) { hudCache.set(el, text); el.innerHTML = `<b>${text}</b>`; } }
+function setData(el, key, value) { const v = String(value), k = el.id + ':' + key; if (hudCache.get(k) !== v) { hudCache.set(k, v); el.dataset[key] = v; } }
+
 function updateHud() {
   const rpm = workletOk ? telem.rpm : ex.fo_rpm();
-  els.rpmbar.style.width = Math.min(100, (100 * rpm) / (redline * 1.08)) + '%';
-  els.rpm.innerHTML = `<b>${Math.round(rpm)}</b>`;
-  els.speed.innerHTML = `<b>${Math.round(workletOk ? telem.kmh : ex.fo_kmh())}</b>`;
+  els.rpmbar.style.transform = `scaleX(${Math.min(1, rpm / (redline * 1.08))})`;
+  setText(els.rpm, Math.round(rpm));
+  setText(els.speed, Math.round(workletOk ? telem.kmh : ex.fo_kmh()));
   const g = workletOk ? telem.gear : ex.fo_gear();
-  els.gear.innerHTML = `<b>${g === 0 ? 'N' : g}</b>`;
+  setText(els.gear, g === 0 ? 'N' : g);
   const t = workletOk ? telem : (fallbackRenderer ? fallbackRenderer.telemetry() : telemetry(ex, race ? race.gap || 0 : 0));
   const shift = g > 0 && g < (ex.fo_gears ? ex.fo_gears() : 0) && rpm >= redline * (ex.fo_spec_info && ex.fo_spec_info(0) ? ex.fo_spec_info(15) - 0.04 : 0.93);
-  els.shiftLamp.classList.toggle('on', shift && !t.limiter); els.shiftLamp.setAttribute('aria-hidden', String(!shift || !!t.limiter)); $('dash').dataset.shift = String(shift && !t.limiter);
-  $('dash').dataset.limiterTarget = String(Math.round(t.limiterTarget || 0)); $('dash').dataset.cutCount = String(t.cutCount || 0); $('dash').dataset.cutRate = String(t.cutRate || 0); $('dash').dataset.converterSlip = (t.converterSlip || 0).toFixed(3); $('dash').dataset.shiftProgress = (t.shiftProgress || 0).toFixed(3); $('dash').dataset.rattle = (t.rattle || 0).toFixed(3); $('dash').dataset.drone = (t.drone || 0).toFixed(3);
-  $('dash').dataset.throttle = (t.throttle || 0).toFixed(3); $('dash').dataset.boost = (t.boost || 0).toFixed(3);
-  els.racePanel.dataset.aiRpm = String(Math.round(t.aiRpm || 0)); els.racePanel.dataset.gap = String(t.gap || 0); els.racePanel.dataset.phase = race ? race.phase : '';
-  els.racePanel.dataset.honks = String(race ? race.honks : 0); els.racePanel.dataset.timer = String(race ? race.timer || 0 : 0); els.racePanel.dataset.timerA = String(race ? race.timerA || 0 : 0); els.racePanel.dataset.winner = race?.winner || '';
-  $('dash').dataset.heat = (t.heat || 0).toFixed(3); $('dash').dataset.grip = (t.grip || 0).toFixed(3); $('dash').dataset.smoke = (t.smoke || 0).toFixed(3); $('dash').dataset.slip = (t.slip || 0).toFixed(3);
-  $('dash').dataset.launch = String(!!t.launch); $('dash').dataset.limiter = String(!!t.limiter); $('dash').dataset.flame = (t.flame || 0).toFixed(3); $('dash').dataset.rolling = String(!!t.rolling); $('dash').dataset.pressure = (t.pressure || 0).toFixed(3); $('dash').dataset.wheelie = (t.wheelie || 0).toFixed(3); $('dash').dataset.weight = (t.weight || 0).toFixed(3); $('dash').dataset.als = String(!!t.als); $('dash').dataset.spray = String(!!t.spray); $('dash').dataset.purge = String(!!t.purge); $('dash').dataset.deact = String(!!t.deact); $('dash').dataset.starter = String(!!t.starter);
+  els.shiftLamp.classList.toggle('on', shift && !t.limiter); els.shiftLamp.setAttribute('aria-hidden', String(!shift || !!t.limiter)); setData($('dash'), 'shift', shift && !t.limiter);
+  if (++hudTick % 4) { if (samples) samples.budget(t.budget ?? 3); if (threads) threads.setTelemetry(t); return; }  // datasets/readouts ~8 Hz, meters every tick
+  setData($('dash'), 'limiterTarget', String(Math.round(t.limiterTarget || 0))); setData($('dash'), 'cutCount', String(t.cutCount || 0)); setData($('dash'), 'cutRate', String(t.cutRate || 0)); setData($('dash'), 'converterSlip', (t.converterSlip || 0).toFixed(3)); setData($('dash'), 'shiftProgress', (t.shiftProgress || 0).toFixed(3)); setData($('dash'), 'rattle', (t.rattle || 0).toFixed(3)); setData($('dash'), 'drone', (t.drone || 0).toFixed(3));
+  setData($('dash'), 'throttle', (t.throttle || 0).toFixed(3)); setData($('dash'), 'boost', (t.boost || 0).toFixed(3));
+  setData(els.racePanel, 'aiRpm', String(Math.round(t.aiRpm || 0))); setData(els.racePanel, 'gap', String(t.gap || 0)); setData(els.racePanel, 'phase', race ? race.phase : '');
+  setData(els.racePanel, 'honks', String(race ? race.honks : 0)); setData(els.racePanel, 'timer', String(race ? race.timer || 0 : 0)); setData(els.racePanel, 'timerA', String(race ? race.timerA || 0 : 0)); setData(els.racePanel, 'winner', race?.winner || '');
+  setData($('dash'), 'heat', (t.heat || 0).toFixed(3)); setData($('dash'), 'grip', (t.grip || 0).toFixed(3)); setData($('dash'), 'smoke', (t.smoke || 0).toFixed(3)); setData($('dash'), 'slip', (t.slip || 0).toFixed(3));
+  setData($('dash'), 'launch', String(!!t.launch)); setData($('dash'), 'limiter', String(!!t.limiter)); setData($('dash'), 'flame', (t.flame || 0).toFixed(3)); setData($('dash'), 'rolling', String(!!t.rolling)); setData($('dash'), 'pressure', (t.pressure || 0).toFixed(3)); setData($('dash'), 'wheelie', (t.wheelie || 0).toFixed(3)); setData($('dash'), 'weight', (t.weight || 0).toFixed(3)); setData($('dash'), 'als', String(!!t.als)); setData($('dash'), 'spray', String(!!t.spray)); setData($('dash'), 'purge', String(!!t.purge)); setData($('dash'), 'deact', String(!!t.deact)); setData($('dash'), 'starter', String(!!t.starter));
   els.flame.classList.toggle('on', (t.flame || 0) > 0.08 && crackleOn); els.streetReadout.textContent = `HEAT ${Math.round((t.heat || 0) * 100)}% · GRIP ${(t.grip || 0).toFixed(2)} · SMOKE ${Math.round((t.smoke || 0) * 100)}% · N₂O ${Math.round((t.pressure || 0) * 100)}%${t.sideways > 0.2 ? ' · SIDEWAYS' : ''}${t.wheelie > 0.15 ? ' · WHEELIE' : ''}`;
-  els.audioStatus.dataset.cpu = (t.cpu || 0).toFixed(3); els.audioStatus.dataset.budget = String(t.budget ?? 0); els.audioStatus.dataset.simd = String(t.simd || 0); els.audioStatus.dataset.block = String(t.block || 0); els.audioStatus.dataset.threadHits = String(t.threadHits || 0); els.audioStatus.dataset.cylinderHits = String(t.cylinderHits || 0); els.audioStatus.dataset.firing = String(t.firing || 0); els.audioStatus.dataset.haptics = String(!!haptics.vibrate); if (workletOk) els.audioStatus.dataset.processed = String(t.processed || 0);
+  setData(els.audioStatus, 'cpu', (t.cpu || 0).toFixed(3)); setData(els.audioStatus, 'budget', String(t.budget ?? 0)); setData(els.audioStatus, 'simd', String(t.simd || 0)); setData(els.audioStatus, 'block', String(t.block || 0)); setData(els.audioStatus, 'threadHits', String(t.threadHits || 0)); setData(els.audioStatus, 'cylinderHits', String(t.cylinderHits || 0)); setData(els.audioStatus, 'firing', String(t.firing || 0)); setData(els.audioStatus, 'haptics', String(!!haptics.vibrate)); if (workletOk) setData(els.audioStatus, 'processed', String(t.processed || 0));
   els.perfStatus.textContent = `${t.simd ? 'SIMD' : 'SCALAR'} · ${els.audioStatus.dataset.threads || 'THREADS OFF'} · ${t.block || 64}f · CPU ${(t.cpu || 0).toFixed(2)} ms · BUDGET ${t.budget ?? 3}/3 · ${els.audioStatus.dataset.offline === 'true' ? 'OFFLINE READY' : 'ONLINE'}`;
   els.feelReadout.textContent = `THROTTLE ${(t.curve || 0) > 0.03 ? 'PROGRESSIVE' : (t.curve || 0) < -0.03 ? 'DIRECT' : 'LINEAR'} · HANG ${Math.round((t.revHang || 0) * 100)}% · FLY ${Number(t.inertia || 0).toFixed(2)}`;
   const ignition = !!(t.running || t.starter); els.ignBtn.classList.toggle('on', ignition); els.ignBtn.setAttribute('aria-pressed', String(ignition));
