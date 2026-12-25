@@ -38,17 +38,21 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
 - Optional family textures are lazy/cached; see [samples/README.md](samples/README.md).
   Cache Storage also stores generated stereo impulses and the selected core;
   a service worker caches the shell for offline reload after the first visit.
-- The live worklet uses 128-frame output and 128-frame core blocks. Per-engine
-  exhaust pulse tables are precomputed at selection; SIMD sums cylinder lanes.
-  Dedicated workers use shared memory and atomics for road, wind and cabin
-  rattle layers when isolated. Minor layers and optional textures fade down
-  under CPU pressure; the engine and limiter stay live.
+- The live worklet uses 128-frame output and 64-frame core blocks by default;
+  it switches to 128-frame core blocks if CPU pressure persists. Per-engine
+  exhaust pulse tables and cylinder firing phases are precomputed at selection;
+  SIMD sums cylinder lanes. Dedicated workers use shared memory and atomics for
+  road, wind, cabin rattles and independent per-cylinder textures when isolated.
+  Tick, intake, cylinder texture and optional samples fade down under CPU
+  pressure; the engine and limiter stay live. The fallback uses 256-frame
+  ScriptProcessor blocks.
 - Only nonlinear crackle and master saturation use 2× processing with a
   decimation filter. Clean layers stay at 48 kHz; the physical engine retains
   its existing 2× simulation rate.
 - **RECORD WAV** captures the mastered stereo output (up to 60 seconds).
-  **DRIVE-BY WAV** renders a separate 10-second HRTF pass with Doppler and
-  downloads stereo PCM; it does not disturb the live engine or race.
+  **DRIVE-BY WAV** renders a separate 10-second HRTF pass with Doppler,
+  distance gain and air absorption and downloads stereo PCM; it does not
+  disturb the live engine or race.
 
 ## Street controls
 
@@ -64,9 +68,17 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
   Demon/Trackhawk, Corvette/Camaro, BMW/Audi, K swaps, turbo S2000, 240SX,
   300ZX, DSM, UGR V10s, diesel and Ace’s sleeper J-series TL/Accord. The 92
   original engines and their numbers are unchanged.
-- Tire heat changes cold/hot grip and smoke; no-prep adds sideways wheelspin
-  and lift-to-save. Window-down buffeting and RPM-specific rattles are cabin
-  only. Idle/limiter haptics run where the browser supports vibration.
+- Tire heat changes cold/hot grip and smoke; no-prep and wet surfaces add
+  sideways wheelspin and lift-to-save. Asphalt, concrete and wet tire sound
+  differ; corner scrub is available. Window-down buffeting and RPM-specific
+  rattles are cabin only. Idle/limiter haptics use actual combustion events
+  where the browser supports vibration; if iPhone Safari exposes no vibration
+  API, it falls back silently.
+- The core retains cylinder deactivation, uneven firing, lope, crank/catch/flare
+  and hard/soft/spark limiters. **MISFIRE** adds occasional skipped combustion;
+  driveline lash and gear whine are mechanical layers. Overrun backfire uses
+  recent load history. Builds have individual pipe geometry, throttle curves
+  and rev hang; flywheel inertia is reported in **STREET**.
 
 ## Tests
 
@@ -74,6 +86,7 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
 node --experimental-wasi-unstable-preview1 web/smoke-test.mjs
 node --experimental-wasi-unstable-preview1 web/audio-test.mjs
 node --experimental-wasi-unstable-preview1 web/street-test.mjs
+node --experimental-wasi-unstable-preview1 web/audit-test.mjs
 node --experimental-wasi-unstable-preview1 web/perf-test.mjs
 # optional real Chromium tests (serve web/ first):
 PUPPETEER_MODULE=/path/to/puppeteer-core CHROME_PATH=/path/to/chromium node web/browser-test.mjs
@@ -87,11 +100,14 @@ sizes. The browser test checks real AudioWorklet/HRTF, one convolver, lazy
 loading/cache, mid-load switching, a full race, real multitouch, WAV exports and
 synth fallback. The street tests cover builds, two-step, burnout, staging and
 fouls, launch, roll honks, brake/rolling ALS, nitrous, splits, rematch and
-threaded layers; the street browser test also checks offline reload. The mobile
-browser test checks iPhone 15 portrait/Safari chrome and landscape, fixed pedals,
-scrollable panels, picker, real multitouch and a two-channel audio fallback. It
-emulates iOS in Chromium; physical Safari hardware is not required for the test.
-The native `./firing-order --test` remains separate.
+threaded layers; the street browser test also checks offline reload, cylinder
+worker hits and haptic API calls. The audit test checks scalar/SIMD parity,
+cycles, pipe geometry, misfire, limiters, starter/flare, load history, budget,
+road and cabin layers, drive-by curves and PWA assets. The mobile browser test
+checks iPhone 15 portrait/Safari chrome and landscape, fixed pedals, scrollable
+panels, picker, real multitouch and a two-channel audio fallback. It emulates
+iOS in Chromium; physical Safari and haptic hardware are not tested. The native
+`./firing-order --test` remains separate.
 
 ## Size report
 
@@ -125,11 +141,14 @@ Expansion measured against `80de3ae` (same compiler, `FO_BASE=80de3ae` and
 | Gzip, runtime + threads | 1,058,585 B | 1,086,351 B | 27,766 B |
 | Optional texture, each family | 147,324 B | 147,324 B | 0 B |
 
-The scalar fallback is not downloaded by SIMD browsers; the 5,713 B threaded
-module is only fetched when cross-origin isolation is available. The 128-frame
-worklet reduces the old 256-frame internal buffer to 2.67 ms at 48 kHz.
+The scalar fallback is not downloaded by SIMD browsers; the threaded module is
+only fetched when cross-origin isolation is available. The 64-frame default
+core block is 1.33 ms at 48 kHz; adaptive 128-frame blocks are 2.67 ms. The
+browser still receives 128-frame output quanta.
 
 Node 22, 1,900 × 128-frame blocks (Hellcat WOT): renderer mean **0.705 ms →
 0.828 ms**, p95 **1.706 ms → 1.238 ms**; master mean **0.042 ms → 0.016 ms**.
+The latest audit, with 64-frame core blocks and 128-frame output, measured
+**0.881 ms** renderer mean / **1.328 ms** p95 and **0.016 ms** master mean.
 Chromium mobile RAF, 179 frames: **16.666 ms before and 16.666 ms after**
 (p95 16.80 → 16.67 ms). These are sandbox measurements, not device guarantees.

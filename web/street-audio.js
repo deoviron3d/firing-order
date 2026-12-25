@@ -1,6 +1,7 @@
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const smooth = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
-export const RING = 8192, HEADER = 65536, DATA = 131072;
+export const RING = 8192, HEADER = 65536, DATA = 131072, MAX_CYL = 16, CYL_LAYER = 3;
+export const rattleBands = (t = {}) => { const idle = t.idle || 750, red = t.redline || 6500; return [idle + (red - idle) * 0.28, idle + (red - idle) * 0.62]; };
 
 export class VoiceBudget {
   constructor() { this.mean = 0; this.level = 3; this.count = 0; this.over = 0; this.under = 0; }
@@ -12,7 +13,13 @@ export class VoiceBudget {
     if (this.over >= 12 && this.level > 0) { this.level = Math.max(0, this.level - 1); this.over = 0; }
     if (this.under >= 120 && this.level < 3) { this.level++; this.under = 0; }
   }
-  gain(layer) { return layer === 'rattle' ? (this.level >= 3 ? 1 : 0) : layer === 'wind' ? (this.level >= 2 ? 1 : 0) : layer === 'road' ? (this.level >= 1 ? 1 : 0) : 1; }
+  gain(layer) {
+    if (layer === 'rattle') return this.level >= 3 ? 1 : 0;
+    if (layer === 'wind' || layer === 'tick' || layer === 'cylinder') return this.level >= 2 ? 1 : 0;
+    if (layer === 'road' || layer === 'intake') return this.level >= 1 ? 1 : 0;
+    if (layer === 'samples') return [0, 0.35, 0.7, 1][this.level];
+    return 1;
+  }
 }
 
 export class Crackle2x {
@@ -28,57 +35,91 @@ export class Crackle2x {
 
 export class StreetAudio {
   constructor(rate = 48000) {
-    this.rate = rate; this.seed = 0x51a7e19d; this.phase = 0; this.gearPhase = 0; this.wavePhase = 0; this.wave = null;
-    this.roadZ = 0; this.windZ = 0; this.windY = 0; this.rattleZ = 0; this.rattlePhase = 0; this.prevPedal = 0; this.lash = 0;
-    this.pop = 0; this.crackle = new Crackle2x(); this.budget = new VoiceBudget(); this.gains = { road: 1, wind: 1, rattle: 1 };
-    this.shared = null; this.header = null; this.layers = null; this.read = 0; this.threadHits = 0; this.threadMiss = 0;
+    this.rate = rate; this.seed = 0x51a7e19d; this.phase = 0; this.gearPhase = 0; this.wavePhase = 0; this.wave = null; this.cylinders = [];
+    this.roadZ = 0; this.roadY = 0; this.roadPhase = 0; this.scrubPhase = 0; this.windZ = 0; this.windY = 0; this.buffetZ = 0; this.buffetY = 0;
+    this.rattleZ = 0; this.rattlePhase = 0; this.rattleEnv = 0; this.prevPedal = 0; this.pedalSmooth = 0; this.lash = 0; this.lastLash = 0;
+    this.pop = 0; this.crackle = new Crackle2x(); this.budget = new VoiceBudget(); this.gains = { road: 1, wind: 1, rattle: 1, cylinder: 1 };
+    this.shared = null; this.header = null; this.layers = null; this.read = 0; this.available = 0; this.threadGeneration = -1; this.threadIndex = 0; this.threadHits = 0; this.threadMiss = 0; this.cylinderHits = 0;
   }
   noise() { let x = this.seed; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed = x >>> 0; return this.seed / 0x100000000 * 2 - 1; }
   setWave(wave) { this.wave = wave; this.wavePhase = 0; }
+  setCylinders(cylinders) { this.cylinders = cylinders; }
   setThreads(memory) {
     if (!memory) return; this.shared = memory; this.header = new Int32Array(memory.buffer, HEADER, 8);
-    this.layers = [0, 1, 2].map((k) => new Float32Array(memory.buffer, DATA + k * RING * 4, RING)); this.read = Atomics.load(this.header, 0);
+    this.layers = Array.from({ length: CYL_LAYER + MAX_CYL }, (_, k) => new Float32Array(memory.buffer, DATA + k * RING * 4, RING)); this.read = Atomics.load(this.header, 0); this.available = 0; this.threadGeneration = -1;
   }
-  reset() { this.wavePhase = 0; this.pop = 0; this.lash = 0; this.prevPedal = 0; }
+  reset() { this.wavePhase = 0; this.pop = 0; this.lash = 0; this.prevPedal = this.pedalSmooth = 0; this.lastLash = 0; this.threadGeneration = -1; }
+  sync(t, frames) {
+    if (!Number.isFinite(t.phase)) return;
+    const cycle = t.cycle || 720, advance = (t.rpm || 0) / 60 * 360 / cycle * frames / this.rate;
+    this.wavePhase = ((t.phase - advance) % 1 + 1) % 1;
+  }
   threadSample() {
-    if (!this.header) return null;
-    const w = Atomics.load(this.header, 1); if (w <= this.read) { this.threadMiss++; return null; }
-    const j = this.read % RING, values = this.layers.map((a) => a[j]); this.read++; Atomics.store(this.header, 0, this.read); this.threadHits++; return values;
+    if (!this.header || !Atomics.load(this.header, 3)) return null;
+    const generation = Atomics.load(this.header, 2); if (generation !== this.threadGeneration) { this.threadGeneration = generation; this.read = Atomics.load(this.header, 0); this.available = 0; }
+    if (this.read >= this.available) this.available = Atomics.load(this.header, 1);
+    if (this.available <= this.read) { this.threadMiss++; return null; }
+    const j = this.read % RING; this.threadIndex = j; this.read++; Atomics.store(this.header, 0, this.read); this.threadHits++; return [this.layers[0][j], this.layers[1][j], this.layers[2][j]];
+  }
+  cylinder(c, fallback) {
+    if (this.budget.level < 2) return 0;
+    if (this.header && this.threadIndex !== null && this.available > this.read - 1 && Atomics.load(this.header, 3) && Atomics.load(this.header, 4) === this.cylinders.length && c < this.cylinders.length) { this.cylinderHits++; return this.layers[CYL_LAYER + c][this.threadIndex]; }
+    return fallback;
   }
   process(out, i, t, mic, crackle) {
     if (!t.webMode || t.propeller || t.flap) return;
     const rpm = Math.max(0, t.rpm || 0), speed = Math.max(0, t.kmh || 0) / 3.6, pedal = clamp(t.pedal || 0), gear = t.gear || 0;
     const n = this.noise(), sp = clamp(speed / 65), slip = clamp(Math.abs(t.slip || 0)), surface = t.surface || 0;
     this.windZ += (n - this.windZ) * 0.10; this.windY += (n - this.windY) * 0.025;
-    const threaded = this.threadSample(); let road = 0, wind = 0, rattle = 0;
+    this.buffetZ += (n - this.buffetZ) * 0.006; this.buffetY += (n - this.buffetY) * 0.025;
+    this.phase = (this.phase + (12 + sp * 16) / this.rate) % 1;
+    this.roadPhase = (this.roadPhase + speed / 7 / this.rate) % 1; this.scrubPhase = (this.scrubPhase + (720 + sp * 180) / this.rate) % 1;
+    const threaded = this.threadSample(); this.threadIndex = threaded ? this.threadIndex : null; let road = 0, wind = 0, rattle = 0;
     if (threaded) { road = threaded[0]; wind = threaded[1]; rattle = threaded[2]; }
     else {
-      this.roadZ += (n - this.roadZ) * (surface === 1 ? 0.28 : 0.17);
-      road = this.roadZ * sp * (surface === 1 ? 0.18 : 0.11) + n * (slip * 0.035 + (t.corner ? sp * 0.055 : 0));
+      const a = surface === 1 ? 0.28 : surface === 2 ? 0.13 : surface === 3 ? 0.24 : surface === 4 ? 0.10 : 0.17;
+      const base = surface === 1 ? 0.18 : surface === 2 ? 0.085 : surface === 3 ? 0.14 : surface === 4 ? 0.12 : 0.11;
+      this.roadZ += (n - this.roadZ) * a; this.roadY += (n - this.roadY) * 0.045;
+      const corner = t.corner ? sp * (0.45 + 0.55 * pedal) : 0, scrub = Math.max(corner, clamp((slip - 0.20) * 1.5));
+      road = (this.roadZ * base + (this.roadZ - this.roadY) * 0.045) * sp + (Math.sin(this.scrubPhase * 2 * Math.PI) * 0.055 + n * 0.045) * scrub * (surface === 4 ? 0.25 : 1);
+      if (surface === 3) road += Math.sin(this.roadPhase * 2 * Math.PI) * 0.025 * sp;
+      if (surface === 4) road += (n - this.roadZ) * 0.075 * sp * sp;
       wind = (this.windZ - this.windY) * sp * sp * 0.12;
-      const center = (rpm - 2350) / 350, band = Math.max(0, 1 - Math.abs(center)) + Math.max(0, 1 - Math.abs((rpm - 4100) / 450)) * 0.45;
-      this.rattleZ += (n - this.rattleZ) * 0.18; this.rattlePhase = (this.rattlePhase + (35 + rpm * 0.018) / this.rate) % 1;
-      rattle = (Math.sin(this.rattlePhase * 2 * Math.PI) * 0.045 + this.rattleZ * 0.035) * band;
+      const bands = rattleBands(t), center = (rpm - bands[0]) / 350, band = Math.max(0, 1 - Math.abs(center)) + Math.max(0, 1 - Math.abs((rpm - bands[1]) / 450)) * 0.45;
+      this.rattleZ += (n - this.rattleZ) * 0.18; this.rattlePhase = (this.rattlePhase + (35 + rpm * 0.018) / this.rate) % 1; this.rattleEnv += (band - this.rattleEnv) * 0.001;
+      rattle = (Math.sin(this.rattlePhase * 2 * Math.PI) * 0.045 + this.rattleZ * 0.035) * this.rattleEnv;
     }
-    this.phase = (this.phase + (35 + sp * 80) / this.rate) % 1;
-    for (const k of ['road', 'wind', 'rattle']) { const target = this.budget.gain(k); this.gains[k] += (target - this.gains[k]) * 0.0007; }
-    const gearHz = (gear ? (100 + gear * 65) + speed * (8 + gear * 2) : 0);
+    for (const k of ['road', 'wind', 'rattle', 'cylinder']) { const target = this.budget.gain(k); this.gains[k] += (target - this.gains[k]) * 0.0007; }
+    const gearHz = gear ? (100 + gear * 65) + speed * (8 + gear * 2) : 0;
     this.gearPhase = (this.gearPhase + gearHz / this.rate) % 1;
-    const gearSound = gear && speed > 3 ? (Math.sin(this.gearPhase * 2 * Math.PI) + 0.3 * Math.sin(this.gearPhase * 4 * Math.PI)) * 0.009 * clamp(speed / 35) * (0.4 + 0.6 * pedal) : 0;
-    if (Math.abs(pedal - this.prevPedal) > 0.055 && gear && speed > 3) this.lash = Math.max(this.lash, Math.min(1, Math.abs(pedal - this.prevPedal) * 4));
+    const gearSound = gear && speed > 3 ? (Math.sin(this.gearPhase * 2 * Math.PI) + 0.3 * Math.sin(this.gearPhase * 4 * Math.PI)) * 0.009 * clamp(speed / 35) * (0.4 + 0.6 * pedal) * (t.gearWhine ? Math.min(2, t.gearWhine) : 0.35) : 0;
+    this.pedalSmooth += (pedal - this.pedalSmooth) * 0.0007;
+    if (Math.abs(pedal - this.pedalSmooth) > 0.12 && gear && speed > 3 && !this.lash) this.lash = Math.min(1, Math.abs(pedal - this.pedalSmooth) * 3);
+    if ((t.lash || 0) !== this.lastLash) { if (gear && speed > 3) this.lash = Math.max(this.lash, 0.7); this.lastLash = t.lash || 0; }
     this.prevPedal = pedal; this.lash *= Math.exp(-1 / (this.rate * 0.035));
     const lash = this.lash * n * 0.10;
     let pulse = 0;
-    if (this.wave && rpm > 100) { this.wavePhase = (this.wavePhase + rpm / 60 / 2 / this.rate) % 1; const p = this.wavePhase * (this.wave.length - 1), j = Math.floor(p), f = p - j; pulse = (this.wave[j] * (1 - f) + this.wave[j + 1] * f) * 0.012 * (0.25 + 0.75 * pedal); }
+    if (this.wave && rpm > 100) {
+      const cycle = t.cycle || 720; this.wavePhase = (this.wavePhase + rpm / 60 * 360 / cycle / this.rate) % 1;
+      const p = this.wavePhase * (this.wave.length - 1), j = Math.floor(p), f = p - j; pulse = (this.wave[j] * (1 - f) + this.wave[j + 1] * f) * 0.012 * (0.25 + 0.75 * pedal);
+      if (this.cylinders.length && this.gains.cylinder > 0.01) {
+        for (let c = 0; c < this.cylinders.length; c++) {
+          const v = this.cylinders[c], d = Math.abs(((this.wavePhase - v.angle - v.header * 0.35 / (2 * Math.PI) + 0.5) % 1 + 1) % 1 - 0.5);
+          if (d > 0.07) continue;
+          const gate = Math.pow(Math.max(0, 1 - d / 0.07), 3), texture = this.cylinder(c, n * (0.6 + 0.2 * (c % 3)));
+          pulse += texture * gate * 0.014 * (0.25 + 0.75 * pedal) * this.gains.cylinder * (0.8 + 0.2 * Math.min(1, v.header));
+        }
+      }
+    }
     let pop = 0;
     if (crackle && (t.flame > 0.05 || t.lift > 0.08)) {
-      const density = (t.flame > 0.05 ? 26 : 3 + 9 * (t.crackleTune || 0)) * Math.max(t.flame || 0, t.lift || 0);
+      const density = (t.flame > 0.05 ? 26 : (3 + 9 * (t.crackleTune || 0)) * (0.30 + 0.70 * (t.load || 0))) * Math.max(t.flame || 0, t.lift || 0);
       if (this.noise() > 1 - density / this.rate * 2) this.pop = 0.65 + 0.35 * Math.abs(this.noise());
     }
     this.pop *= Math.exp(-1 / (this.rate * 0.014));
-    if (crackle) pop = this.crackle.process(this.pop * n * 0.10 * (mic === 'cabin' ? 0.45 : 1));
+    if (crackle && this.pop > 0.0001) pop = this.crackle.process(this.pop * n * 0.10 * (mic === 'cabin' ? 0.45 : 1));
     const purge = t.purge ? n * 0.055 : 0;
-    const buffet = t.window && mic === 'cabin' ? (this.windZ - this.windY) * sp * 0.10 * (0.5 + 0.5 * Math.sin(this.phase)) : 0;
+    const buffet = t.window && mic === 'cabin' ? ((this.buffetZ - this.buffetY) * 0.8 + Math.sin(this.phase * 2 * Math.PI) * 0.12) * sp * sp * 0.18 : 0;
     const mono = road * this.gains.road + (wind + buffet) * this.gains.wind * (mic === 'cabin' ? 1.2 : 0.55) + (mic === 'cabin' ? rattle * this.gains.rattle : 0) + gearSound + lash + pulse + pop + purge;
     out[0][i] += mono; out[1][i] += mono * (mic === 'cabin' ? 0.85 : 0.92);
   }

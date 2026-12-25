@@ -40,6 +40,9 @@
 //    void        fo_set_mic(int)             0 outside, 1 engine bay, 2 cabin
 //    int         fo_race_active()            rival present
 //    void        fo_render_split(float*, float*, float*, int)  player stereo, rival mono, layers (intake/tick/blower)
+//    void        fo_layer_budget(int)         0..3; web-only optional valve ticks
+//    float       fo_firing_phase() / fo_cycle(); int fo_firing_events()  crank phase and combustion events
+//    int         fo_cylinder_info(float*, int)  firing degrees, header length and bank, three floats per cylinder
 //
 //  Build (wasi-sdk clang++):
 //    clang++ --target=wasm32-wasip1 -mexec-model=reactor -O2 -std=c++17
@@ -69,8 +72,9 @@ Studio studio, splitStudio;
 float pedalGas = 0, pedalBrake = 0, pedalClutch = 0;
 bool autoGear = true, tractionOn = true, crackleOn = true;
 int valveMode = 1;
-int selected = -1, selectedBuild = -1;
-std::array<float, 21> streetControls{};
+int selected = -1, selectedBuild = -1, layerBudget = 3;
+std::array<float, 22> streetControls{};
+double clampLive(double v, double lo, double hi);
 
 EngineSpec buildSpec(int i) {
     const StreetBuild& b = streetBuilds[i];
@@ -88,9 +92,11 @@ void applyStreet(Engine& e) {
     for (int k = 0; k < static_cast<int>(streetControls.size()); ++k) e.webSet(k, streetControls[k]);
     if (selectedBuild >= 0) { const StreetBuild& b = streetBuilds[selectedBuild]; e.webSet(16, b.curve); e.webSet(17, b.hang); }
     else if (streetControls[0] && streetControls[16] == 0 && streetControls[17] == 0) {
-        e.webSet(16, e.spec.pedalTime < 0.16 ? -0.08 : e.spec.pedalTime > 0.22 ? 0.08 : 0);
-        e.webSet(17, e.spec.gearbox == Gearbox::DCT ? 0.28 : e.spec.inertia < 0.12 ? 0.10 : 0.18);
+        e.webSet(16, clampLive((e.spec.pedalTime - 0.18) * 0.55, -0.08, 0.16));
+        const double hang = e.spec.gearbox == Gearbox::DCT ? 0.25 : e.spec.gearbox == Gearbox::Sequential ? 0.06 : 0.12;
+        e.webSet(17, clampLive(hang + e.spec.inertia * 0.18, 0.06, 0.55));
     }
+    e.webBudget(layerBudget);
 }
 void selectSpec(const EngineSpec& s) {
     eng = std::make_unique<Engine>(s); eng->start(); eng->setValveMode(valveMode); applyStreet(*eng);
@@ -188,6 +194,16 @@ void fo_street_set(int k, float v) {
     if (eng) eng->webSet(k, v);
 }
 float fo_street_get(int k) { return eng ? static_cast<float>(eng->webGet(k)) : 0; }
+void fo_layer_budget(int v) { layerBudget = v < 0 ? 0 : (v > 3 ? 3 : v); if (eng) eng->webBudget(layerBudget); }
+float fo_firing_phase() { return eng ? static_cast<float>(eng->firingPhase()) : 0; }
+int fo_firing_events() { return eng ? eng->firingEvents() : 0; }
+float fo_cycle() { return eng ? static_cast<float>(eng->crankCycle()) : 720; }
+int fo_cylinder_info(float* out, int n) {
+    if (!eng) return 0;
+    const int count = std::min(n, static_cast<int>(eng->spec.cyl.size()));
+    for (int i = 0; i < count; ++i) { const auto& c = eng->spec.cyl[i]; out[i * 3] = static_cast<float>(c.fireDeg); out[i * 3 + 1] = static_cast<float>(c.headerLen); out[i * 3 + 2] = static_cast<float>(c.bank); }
+    return count;
+}
 int fo_simd() { return
 #if defined(__wasm_simd128__)
     1;
@@ -202,6 +218,7 @@ void fo_pulse_wave(float* out, int n) {
     if (!s.exhaust.empty()) dia /= s.exhaust.size(); else dia = 0.06;
     const double resonance = 0.42 + std::min(1.4, len * 0.38) + dia * 3.0;
     const int cyl = std::max(1, static_cast<int>(s.cyl.size()));
+    const double cycle = eng->crankCycle();
     for (int j = 0; j < n; ++j) {
         const double ph = j * 2.0 * PI / n; float sum = 0;
 #if defined(__wasm_simd128__)
@@ -209,7 +226,7 @@ void fo_pulse_wave(float* out, int n) {
         for (int c = 0; c < cyl; c += 4) {
             float q[4] = {0, 0, 0, 0};
             for (int k = 0; k < 4 && c + k < cyl; ++k) {
-                const auto& cylSpec = s.cyl[c + k]; const double a = ph + cylSpec.fireDeg * PI / 360.0 + cylSpec.headerLen * 0.35;
+                const auto& cylSpec = s.cyl[c + k]; const double a = ph - cylSpec.fireDeg * 2.0 * PI / cycle - cylSpec.headerLen * 0.35;
                 const double x = (1 + std::cos(a)) * 0.5, x2 = x * x, x4 = x2 * x2;
                 q[k] = static_cast<float>(x4 * x4 * 0.9 + std::sin(a * 2 + resonance) * 0.08 - 0.14);
             }
@@ -218,7 +235,7 @@ void fo_pulse_wave(float* out, int n) {
         float v[4]; wasm_v128_store(v, lanes); sum = v[0] + v[1] + v[2] + v[3];
 #else
         for (int c = 0; c < cyl; ++c) {
-            const auto& cylSpec = s.cyl[c]; const double a = ph + cylSpec.fireDeg * PI / 360.0 + cylSpec.headerLen * 0.35;
+            const auto& cylSpec = s.cyl[c]; const double a = ph - cylSpec.fireDeg * 2.0 * PI / cycle - cylSpec.headerLen * 0.35;
             const double x = (1 + std::cos(a)) * 0.5, x2 = x * x, x4 = x2 * x2;
             sum += static_cast<float>(x4 * x4 * 0.9 + std::sin(a * 2 + resonance) * 0.08 - 0.14);
         }

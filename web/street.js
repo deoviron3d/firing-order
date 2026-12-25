@@ -1,7 +1,7 @@
-export const KEYS = { mode: 0, two: 1, launch: 2, als: 3, rollAls: 4, rollRpm: 5, brakeBoost: 6, transbrake: 7, gearBoost: 8, nosArm: 9, nosSpray: 10, nosPurge: 11, surface: 12, tire: 13, chute: 14, window: 15, curve: 16, revHang: 17, refill: 18, burnout: 19, corner: 20 };
-export const GET = { mode: 0, launch: 1, limiter: 2, heat: 3, grip: 4, smoke: 5, wheelie: 6, weight: 7, sideways: 8, pressure: 9, spray: 10, purge: 11, flame: 12, rolling: 13, load: 14, lift: 15, starter: 16, flare: 17, deact: 18, boost: 19, als: 20, slip: 21, window: 22 };
+export const KEYS = { mode: 0, two: 1, launch: 2, als: 3, rollAls: 4, rollRpm: 5, brakeBoost: 6, transbrake: 7, gearBoost: 8, nosArm: 9, nosSpray: 10, nosPurge: 11, surface: 12, tire: 13, chute: 14, window: 15, curve: 16, revHang: 17, refill: 18, burnout: 19, corner: 20, misfire: 21 };
+export const GET = { mode: 0, launch: 1, limiter: 2, heat: 3, grip: 4, smoke: 5, wheelie: 6, weight: 7, sideways: 8, pressure: 9, spray: 10, purge: 11, flame: 12, rolling: 13, load: 14, lift: 15, starter: 16, flare: 17, deact: 18, boost: 19, als: 20, slip: 21, window: 22, surface: 23, tire: 24, burnout: 25, corner: 26, misfire: 27, missed: 28, lash: 29, gearWhine: 30, limiterStyle: 31, curve: 32, revHang: 33, inertia: 34, deactCapable: 35, burnVar: 36 };
 export const TIRES = ['STREET', 'DRAG RADIAL', 'SLICK'];
-export const SURFACES = ['STREET', 'NO PREP', 'PREPPED'];
+export const SURFACES = ['ASPHALT', 'NO PREP', 'PREPPED', 'CONCRETE', 'WET'];
 export const SPLITS = [60, 330, 660, 1000];
 export const MODES = { dig: 'DIG', roll40: '40 MPH ROLL', roll60: '60 MPH ROLL', roll130: '60–130 TIMER', burnout: 'BURNOUT' };
 export const LADDER = [32, 80, 66, -5, -30, -31];
