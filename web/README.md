@@ -10,13 +10,17 @@ The legacy C ABI remains available to headless hosts. The terminal is unchanged.
 ```sh
 # needs wasi-sdk clang++ (https://github.com/WebAssembly/wasi-sdk/releases)
 WASI_SDK_PREFIX=/path/to/wasi-sdk ./web/build-wasm.sh
-python3 -m http.server --directory web 4173
+python3 web/server.py --host 0.0.0.0 --port 4173
 # open http://localhost:4173 and tap Start sound
 ```
 
-The output is `web/firing-order-core.wasm` (generated, ignored by Git). Serve
-`web/` as the site root; use HTTPS outside localhost for AudioWorklet and wake
-lock. The worklet graph has a ScriptProcessor fallback for older browsers.
+The build emits `firing-order-core.wasm` (scalar fallback),
+`firing-order-core-simd.wasm` (preferred when supported) and `street-dsp.wasm`
+(optional shared-memory layer workers); all are generated and ignored by Git.
+Serve `web/` as the site root; use HTTPS outside localhost for AudioWorklet and
+wake lock. `server.py` sends COOP/COEP for shared-memory threads. If a host or
+embedded preview is not cross-origin isolated, the same layers run in the
+worklet without threads. Older browsers retain the ScriptProcessor fallback.
 
 ## Audio graph
 
@@ -32,24 +36,62 @@ lock. The worklet graph has a ScriptProcessor fallback for older browsers.
   effects: gentle RMS compression, a 2 ms look-ahead limiter and slight
   saturation. It does not normalize engines to one loudness.
 - Optional family textures are lazy/cached; see [samples/README.md](samples/README.md).
+  Cache Storage also stores generated stereo impulses and the selected core;
+  a service worker caches the shell for offline reload after the first visit.
+- The live worklet uses 128-frame output and 128-frame core blocks. Per-engine
+  exhaust pulse tables are precomputed at selection; SIMD sums cylinder lanes.
+  Dedicated workers use shared memory and atomics for road, wind and cabin
+  rattle layers when isolated. Minor layers and optional textures fade down
+  under CPU pressure; the engine and limiter stay live.
+- Only nonlinear crackle and master saturation use 2× processing with a
+  decimation filter. Clean layers stay at 48 kHz; the physical engine retains
+  its existing 2× simulation rate.
 - **RECORD WAV** captures the mastered stereo output (up to 60 seconds).
   **DRIVE-BY WAV** renders a separate 10-second HRTF pass with Doppler and
   downloads stereo PCM; it does not disturb the live engine or race.
+
+## Street controls
+
+- **TWO-STEP** is a mobile toggle: arm it, hold BRAKE + GAS in first gear,
+  then release BRAKE. **STREET** exposes launch RPM, transbrake (autos), gear
+  boost, off-throttle/rolling ALS, brake boost, tires, surface and nitrous.
+- **RACE** adds pre-stage/stage beams, a red-light foul, 1/8 and 1/4 mile digs,
+  60/330/660/1000 ft splits, trap speed, 40/60 mph rolls with three honks, a
+  60–130 timer and burnout. Rematch keeps the rival; NEW RIVAL advances the
+  callout ladder. Finish controls deploy the chute and apply shutdown braking.
+- The picker has a **STREET BUILDS** tab: 35 variants including Supra 2JZ,
+  R32/R34/R35/Alpha GT-R, K Civic, FD 13B/20B, Evo/STI, Foxbody LS, Hellcat/
+  Demon/Trackhawk, Corvette/Camaro, BMW/Audi, K swaps, turbo S2000, 240SX,
+  300ZX, DSM, UGR V10s, diesel and Ace’s sleeper J-series TL/Accord. The 92
+  original engines and their numbers are unchanged.
+- Tire heat changes cold/hot grip and smoke; no-prep adds sideways wheelspin
+  and lift-to-save. Window-down buffeting and RPM-specific rattles are cabin
+  only. Idle/limiter haptics run where the browser supports vibration.
 
 ## Tests
 
 ```sh
 node --experimental-wasi-unstable-preview1 web/smoke-test.mjs
 node --experimental-wasi-unstable-preview1 web/audio-test.mjs
-# optional real Chromium test (serve web/ first):
+node --experimental-wasi-unstable-preview1 web/street-test.mjs
+node --experimental-wasi-unstable-preview1 web/perf-test.mjs
+# optional real Chromium tests (serve web/ first):
 PUPPETEER_MODULE=/path/to/puppeteer-core CHROME_PATH=/path/to/chromium node web/browser-test.mjs
+PUPPETEER_MODULE=/path/to/puppeteer-core CHROME_PATH=/path/to/chromium node web/street-browser-test.mjs
+PUPPETEER_MODULE=/path/to/puppeteer-core CHROME_PATH=/path/to/chromium node web/mobile-browser-test.mjs
 ```
 
 The Node audio test checks all 92 engine selections, split/rival rendering,
 load timbre, lift-off/BOV, mastering, loop seams, WAV headers and all pack
 sizes. The browser test checks real AudioWorklet/HRTF, one convolver, lazy
 loading/cache, mid-load switching, a full race, real multitouch, WAV exports and
-synth fallback. The native `./firing-order --test` remains separate.
+synth fallback. The street tests cover builds, two-step, burnout, staging and
+fouls, launch, roll honks, brake/rolling ALS, nitrous, splits, rematch and
+threaded layers; the street browser test also checks offline reload. The mobile
+browser test checks iPhone 15 portrait/Safari chrome and landscape, fixed pedals,
+scrollable panels, picker, real multitouch and a two-channel audio fallback. It
+emulates iOS in Chromium; physical Safari hardware is not required for the test.
+The native `./firing-order --test` remains separate.
 
 ## Size report
 
@@ -72,3 +114,22 @@ Measured against `e5a78e5e02cb5eab2cd8398ec211489462a842a9` (same compiler):
 A first visit that selects one family is about **5,349,435 B raw** (+207,940 B
 versus before); unselected families are not requested. The packs are procedural
 textures, not field recordings; the manifest supports licensed replacements.
+
+Expansion measured against `80de3ae` (same compiler, `FO_BASE=80de3ae` and
+`BASELINE_WASM` set to that revision’s generated core):
+
+| Scope | Before | After | Added |
+|---|---:|---:|---:|
+| Browser runtime + SIMD core | 5,199,095 B | 5,252,446 B | 53,351 B |
+| With optional threaded layer module | 5,199,095 B | 5,258,159 B | 59,064 B |
+| Gzip, runtime + threads | 1,058,585 B | 1,086,351 B | 27,766 B |
+| Optional texture, each family | 147,324 B | 147,324 B | 0 B |
+
+The scalar fallback is not downloaded by SIMD browsers; the 5,713 B threaded
+module is only fetched when cross-origin isolation is available. The 128-frame
+worklet reduces the old 256-frame internal buffer to 2.67 ms at 48 kHz.
+
+Node 22, 1,900 × 128-frame blocks (Hellcat WOT): renderer mean **0.705 ms →
+0.828 ms**, p95 **1.706 ms → 1.238 ms**; master mean **0.042 ms → 0.016 ms**.
+Chromium mobile RAF, 179 frames: **16.666 ms before and 16.666 ms after**
+(p95 16.80 → 16.67 ms). These are sandbox measurements, not device guarantees.

@@ -7,6 +7,8 @@
 *.obj
 /firing-order
 /web/firing-order-core.wasm
+/web/firing-order-core-simd.wasm
+/web/street-dsp.wasm
 .vs/
 .vscode/
 .DS_Store

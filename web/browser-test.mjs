@@ -24,7 +24,7 @@ try {
   await page.click('#startBtn'); await page.waitForFunction(() => document.querySelector('#startBtn').hidden, { timeout: 10000 });
   await page.waitForFunction(() => document.querySelector('#audioStatus').textContent.includes('TEXTURE'), { timeout: 15000 });
   assert.equal(await page.$eval('#audioStatus', (e) => e.dataset.mode), 'worklet');
-  assert.equal(requests.filter((u) => u.endsWith('/firing-order-core.wasm')).length, 1, 'WASM must download once');
+  assert.equal(requests.filter((u) => /\/firing-order-core(?:-simd)?\.wasm$/.test(u)).length, 1, 'WASM must download once');
   assert.equal(requests.filter((u) => u.includes('/packs/supercharged/')).length, 6); assert.equal(requests.filter((u) => u.includes('/packs/v8/')).length, 0);
   assert.deepEqual(await page.evaluate(() => ({ p: window.__audio.panners.map((n) => n.panningModel), c: window.__audio.convolvers.length })), { p: ['HRTF'], c: 1 });
   await page.click('#audioBtn'); await page.click('[data-mic="cabin"]'); await page.click('[data-space="tunnel"]'); await page.click('#wetUp');
@@ -53,8 +53,8 @@ try {
   await page.click('#drivebyBtn'); await page.waitForFunction(() => window.__downloads.length === 2, { timeout: 60000 });
   const drive = await page.evaluate(async () => { const b = window.__downloads[1], v = new DataView(await b.arrayBuffer()); return { size: b.size, rate: v.getUint32(24, true), data: v.getUint32(40, true) }; }); assert.equal(drive.rate, 48000); assert.equal(drive.data / 4 / drive.rate, 10);
   assert.deepEqual(errors, []);
-  const fallback = await browser.newPage(); await fallback.setRequestInterception(true); fallback.on('request', (r) => r.url().includes('/samples/manifest.json') ? r.abort() : r.continue());
+  const context = await browser.createBrowserContext(), fallback = await context.newPage(); await fallback.setRequestInterception(true); fallback.on('request', (r) => r.url().includes('/samples/manifest.json') ? r.abort() : r.continue());
   await fallback.goto(url, { waitUntil: 'networkidle2' }); await fallback.waitForFunction(() => !document.querySelector('#startBtn').disabled); await fallback.click('#startBtn'); await fallback.waitForFunction(() => document.querySelector('#audioStatus').textContent.includes('texture unavailable'), { timeout: 10000 });
-  assert.equal(await fallback.$eval('#audioStatus', (e) => e.dataset.mode), 'worklet'); await fallback.close();
+  assert.equal(await fallback.$eval('#audioStatus', (e) => e.dataset.mode), 'worklet'); await context.close();
   console.log('BROWSER TEST OK: worklet, HRTF, one convolver, lazy/cache packs, load switch, lift, race, WAV/drive-by, synth fallback');
 } finally { await browser.close(); }
