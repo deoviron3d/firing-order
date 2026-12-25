@@ -77,3 +77,25 @@ Pushing a `v` tag publishes a release straight away, so only the owner does it.
    the notes replaces all of the text, so keep the link.
 
 The demo video in the README is a GitHub upload, not a file in the repository.
+
+## Ace's fast lane (owner's AI updates)
+
+Owner-directed work on `arena/9038cb66-firing-order` skips the plan-and-wait
+steps above. Speed rules:
+
+- Work on arena directly or one short-lived branch per item. Small diffs.
+  Never merge `main` into arena (PR #16 traffic/cockpit line stays out).
+- Do all of what the owner asked in one pass, every numbered section, not a
+  sample. If part is impossible, say exactly what and why, finish the rest.
+- Work silently. Report once at the end: diff stat, tests run, what is
+  untested. No re-explaining the repo, no asking what is already in this file.
+- Keep the old classic terminal style and same web layout. Red only for
+  shift/limiter/alerts. No cockpit, navy, drift, or pseudo-3D.
+- Terminal-fit only: sound, numbers, text. iPhone web must stay smooth:
+  no per-tick DOM churn, meters cheap, audio lazy-loaded and cached.
+- Native engine per build with researched specs; real gearbox ratios;
+  rev limiter that sounds like a limiter; real audio layers as short
+  RPM-band loops crossfaded under the synth, ~200 KB per engine, lazy-load.
+- Test before pushing: `-Wall -Wextra` clean, `./firing-order --test`,
+  web smoke/street tests. Unchanged engines byte-identical WAV.
+- Push, then stop. Owner merges/imports; do not merge without his word.
