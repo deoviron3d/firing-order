@@ -376,6 +376,7 @@ void setRivalControls(int frames) {
     }
     aiEng->setThrottle(aiGas); aiEng->setBrake(aiBrake); aiEng->setClutch(aiClutch);
     aiEng->setAutomatic(false); aiEng->setTraction(tractionOn);
+    if (std::fabs(raceGap) > 60) aiEng->setFar(true); else if (std::fabs(raceGap) < 45) aiEng->setFar(false);
 }
 void splitEffects(float* out, int frames) {
     const double dt = frames / 48000.0;

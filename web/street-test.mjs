@@ -88,4 +88,10 @@ const budget = new VoiceBudget(); for (let i = 0; i < 40; i++) budget.sample(10,
 const threadBytes = await readFile(new URL('street-dsp.wasm', root)), module = await WebAssembly.compile(threadBytes), memory = new WebAssembly.Memory({ initial: 16, maximum: 16, shared: true });
 const a = (await WebAssembly.instantiate(module, { env: { memory } })).exports, b = (await WebAssembly.instantiate(module, { env: { memory } })).exports;
 assert.equal(a.fo_thread_ready(), 0); assert.equal(b.fo_thread_ready(), 1); a.fo_layer(DATA, 128, 0, 25, 0.8, 1, 1); b.fo_layer(DATA + RING * 4, 128, 1, 25, 1, 0, 2); assert.ok(new Float32Array(memory.buffer, DATA, 128).some((v) => v !== 0)); assert.ok(new Float32Array(memory.buffer, DATA + RING * 4, 128).some((v) => v !== 0));
+{
+  const { RaceLog } = await import('./log.js'), store = new Map(); globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  store.set('fo-races', '{"broken":1}'); const log = new RaceLog(); assert.equal(log.text(), '');
+  assert.equal(log.time('a', 'dig/402', 12), null); assert.ok(Math.abs(log.time('a', 'dig/402', 12.5) - 0.5) < 1e-9); assert.ok(log.time('a', 'dig/402', 11.5) < 0); assert.equal(new RaceLog().best['a/dig/402'], 11.5);
+  for (let i = 0; i < 7; i++) log.add('me', `r${i}`, 'WIN', '12.00 s'); assert.equal(new RaceLog().races.length, 5); assert.equal(new RaceLog().races[0].rival, 'r6'); log.star('a'); assert.ok(new RaceLog().stars.has('a')); log.star('a'); assert.ok(!new RaceLog().stars.has('a'));
+}
 console.log('STREET TEST OK: 269 builds, metadata, SIMD waves, two-step, burnout, brake/rolling ALS, nitrous, staging/foul, splits, roll honks, independent speed timers, ladder and threaded layers');

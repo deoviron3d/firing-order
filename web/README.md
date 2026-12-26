@@ -68,7 +68,7 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
   0–60 mph, 60–130 mph and 100–200 km/h head-to-head timers, and burnout.
   Speed timers track each car independently and show live progress. **RIVAL**
   opens the picker to call out a specific car; **RANDOM RIVAL** returns to the
-  pool. The core's `RivalDriver` drives him. He practises in a worker (`garage.js`, `garage-worker.js`) while no race is running and keeps what he learned per car in browser storage; **NEW RIVAL** advances a 12-car callout ladder.
+  pool. More than 60 m away he runs a lighter simulation without the small sounds. The core's `RivalDriver` drives him. He practises in a worker (`garage.js`, `garage-worker.js`) while no race is running and keeps what he learned per car in browser storage (favourites, best times and the last five races are in `log.js`); **NEW RIVAL** advances a 12-car callout ladder.
   Finish controls deploy the chute and apply shutdown braking.
 - The picker has a **STREET BUILDS** tab: 269 variants (70 legacy, 145 stock and 54 tuned/custom), including Supra 2JZ,
   R32/R33/R34/R35/Alpha GT-R, K Civic, FD 13B/20B, Evo/STI, Foxbody LS,

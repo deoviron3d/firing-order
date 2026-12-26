@@ -87,7 +87,7 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 
 **Launch control:** in first gear, hold the brake and the gas together, then let go of the brake. Most of the cars and bikes have it.
 
-**Cold start:** press `K` to stop the engine and restart it cold. Changing engines starts the new one warm.
+**Cold start:** press `K` to stop the engine and restart it cold: it idles higher and deeper on late spark, then settles as it warms. Changing engines starts the new one warm.
 
 **Racing:** press `M` to choose the race and `F` to stage against a car about as quick as yours.
 

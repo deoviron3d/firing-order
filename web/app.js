@@ -19,6 +19,7 @@ import { FiringHaptics } from './haptics.js';
 import { TunePage } from './tune.js';
 import { Garage } from './garage.js';
 import { readHabits } from './habits.js';
+import { RaceLog } from './log.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -27,7 +28,7 @@ const els = {
   speed: $('speed'), gear: $('gear'), autoBtn: $('autoBtn'), tracBtn: $('tracBtn'), crackleBtn: $('crackleBtn'),
   ignBtn: $('ignBtn'), vol: $('vol'), startBtn: $('startBtn'),
   raceBtn: $('raceBtn'), racePanel: $('racePanel'), raceInfo: $('raceInfo'), raceRivalInfo: $('raceRivalInfo'),
-  raceGo: $('raceGo'), raceAgain: $('raceAgain'), raceNew: $('raceNew'), raceExit: $('raceExit'), raceChute: $('raceChute'), raceShutdown: $('raceShutdown'), raceStage: $('raceStage'), raceHonk: $('raceHonk'), raceSplits: $('raceSplits'), raceLive: $('raceLive'), raceRival: $('raceRival'), raceProgress: $('raceProgress'), racePlayerBar: $('racePlayerBar'), raceAiBar: $('raceAiBar'), racePlayerProgress: $('racePlayerProgress'), raceAiProgress: $('raceAiProgress'),
+  raceGo: $('raceGo'), raceLog: $('raceLog'), pickerStar: $('pickerStar'), pickerStars: $('pickerStars'), raceAgain: $('raceAgain'), raceNew: $('raceNew'), raceExit: $('raceExit'), raceChute: $('raceChute'), raceShutdown: $('raceShutdown'), raceStage: $('raceStage'), raceHonk: $('raceHonk'), raceSplits: $('raceSplits'), raceLive: $('raceLive'), raceRival: $('raceRival'), raceProgress: $('raceProgress'), racePlayerBar: $('racePlayerBar'), raceAiBar: $('raceAiBar'), racePlayerProgress: $('racePlayerProgress'), raceAiProgress: $('raceAiProgress'),
   streetBtn: $('streetBtn'), streetPanel: $('streetPanel'), twoStepBtn: $('twoStepBtn'), launchDown: $('launchDown'), launchUp: $('launchUp'), launchValue: $('launchValue'),
   transbrakeBtn: $('transbrakeBtn'), gearBoostBtn: $('gearBoostBtn'), alsBtn: $('alsBtn'), rollAlsBtn: $('rollAlsBtn'), rollRpmDown: $('rollRpmDown'), rollRpmUp: $('rollRpmUp'), rollRpmValue: $('rollRpmValue'), brakeBoostBtn: $('brakeBoostBtn'), windowBtn: $('windowBtn'),
   tireBtn: $('tireBtn'), surfaceBtn: $('surfaceBtn'), cornerBtn: $('cornerBtn'), chuteBtn: $('chuteBtn'), nosArmBtn: $('nosArmBtn'), nosSprayBtn: $('nosSprayBtn'), nosPurgeBtn: $('nosPurgeBtn'), nosRefillBtn: $('nosRefillBtn'), misfireBtn: $('misfireBtn'), feelReadout: $('feelReadout'), streetReadout: $('streetReadout'),
@@ -47,7 +48,7 @@ let autoOn = true, tracOn = true, muted = false, crackleOn = true;
 let race = null, forceBrake = false;   // head-to-head race state (see raceTick below)
 let workletNode = null, workletOk = false, uiTimer = null, threads = null;
 const street = { mode: 1, two: 0, launch: 3500, als: 0, rollAls: 0, rollRpm: 3500, brakeBoost: 0, transbrake: 0, gearBoost: 0, nosArm: 0, nosSpray: 0, nosPurge: 0, surface: 0, tire: 0, chute: 0, window: 0, burnout: 0, corner: 0, misfire: 0 };
-let pickerBuilds = false, pickerRival = false, pickerFilter = -1, pickerSearch = '', builds = [], buildInfo = [], ladder = 0, customRival = null, raceMode = 'dig', raceDistance = 402.336;
+let pickerStars = false, pickerBuilds = false, pickerRival = false, pickerFilter = -1, pickerSearch = '', builds = [], buildInfo = [], ladder = 0, customRival = null, raceMode = 'dig', raceDistance = 402.336;
 const BUILD_CATEGORIES = ['JDM', 'US', 'EURO', 'SLEEPER', 'DIESEL', 'AUS', 'DRIFT', 'TRACK', 'RALLY', 'DRAG', 'NA', 'SWAP'], BUILD_TIERS = ['', 'STREET', 'TUNED', 'BUILT', 'EXTREME'], DRIVES = ['RWD', 'FWD', 'AWD'];
 const haptics = new FiringHaptics(typeof navigator.vibrate === 'function' ? navigator.vibrate.bind(navigator) : null);
 let telem = { rpm: 0, kmh: 0, gear: 0, aiRpm: 0, aiKmh: 0, aiGear: 0, aiRedline: 0, aiGears: 0, valve: 1 };
@@ -83,7 +84,7 @@ function readCString(ptr) {
 function ctl(m) { if (workletOk && workletNode) workletNode.port.postMessage(m); }
 function ctlStreet(k, v) { if (workletOk) ctl({ t: 'street', k, v }); if (ex && ex.fo_street_set) ex.fo_street_set(k, v); }
 function sendPedals() { const g = pedals.gas, b = forceBrake ? 1 : pedals.brake, c = pedals.clutch; if (workletOk) ctl({ t: 'pedals', g, b, c }); else if (ex) ex.fo_pedals(g, b, c); }
-let lastShift = 0, streak = 0; const bestET = new Map();   // race score, this visit only
+let lastShift = 0, streak = 0; const raceLog = new RaceLog();
 function ctlLine(me, rival) { if (workletOk) ctl({ t: 'line', p: me, a: rival }); else if (ex && ex.fo_set_line) ex.fo_set_line(me, rival); }
 function ctlShift(d) { lastShift = d; if (workletOk) ctl({ t: 'shift', d }); else if (ex) ex.fo_shift(d); }
 function ctlIgnite() { if (workletOk) ctl({ t: 'ignite' }); else if (ex) ex.fo_ignite(); }
@@ -409,12 +410,12 @@ $('pageNext').addEventListener('click', () => { pickerPage = Math.min(pageCount(
 function pickerList() {
   const list = pickerBuilds ? builds : names, q = pickerSearch.trim().toLowerCase();
   return list.map((name, i) => ({ name, i, idx: pickerBuilds ? -i - 1 : i })).filter(({ name, i, idx }) =>
-    (!pickerRival || (idx !== currentIdx && ex.fo_raceable(idx))) && (!pickerBuilds || pickerFilter < 0 || buildInfo[i].category === pickerFilter) && (!q || name.toLowerCase().includes(q)));
+    (!pickerRival || (idx !== currentIdx && ex.fo_raceable(idx))) && (!pickerBuilds || pickerFilter < 0 || buildInfo[i].category === pickerFilter) && (!q || name.toLowerCase().includes(q)) && (!pickerStars || raceLog.stars.has(name)));
 }
 function pageCount() { return Math.max(1, Math.ceil(pickerList().length / PAGE)); }
 function showPicker(forRival = false) {
   if (!ex || (forRival ? !race || race.phase !== 'setup' : raceBusy())) return;
-  pickerRival = forRival; pickerBuilds = forRival || currentIdx < 0; pickerFilter = -1; pickerSearch = ''; els.pickerSearch.value = '';
+  pickerRival = forRival; pickerBuilds = forRival || currentIdx < 0; pickerFilter = -1; pickerStars = false; pickerSearch = ''; els.pickerSearch.value = '';
   pickerPage = forRival ? 0 : Math.floor((currentIdx < 0 ? -currentIdx - 1 : currentIdx) / PAGE);
   renderPicker(); els.picker.hidden = false; (forRival ? els.raceRival : els.engineBtn).setAttribute('aria-expanded', 'true');
   const selected = els.pickerGrid.querySelector('.sel') || els.pickerGrid.querySelector('.carbtn') || els.pickerSearch; selected.focus({ preventScroll: true });
@@ -441,14 +442,15 @@ function renderPicker() {
   list.slice(start, start + PAGE).forEach(({ name, i, idx }) => {
     const b = document.createElement('button'), selected = idx === (pickerRival ? race?.aiIdx : currentIdx);
     b.className = 'carbtn' + (selected ? ' sel' : ''); b.setAttribute('aria-pressed', String(selected)); b.setAttribute('aria-label', name); b.dataset.index = String(idx);
-    const title = document.createElement('span'); title.className = 'car-name'; title.textContent = `${i + 1}. ${name}`; b.appendChild(title);
+    const title = document.createElement('span'); title.className = 'car-name'; title.textContent = `${i + 1}. ${name}${raceLog.stars.has(name) ? ' ★' : ''}`; b.appendChild(title);
     if (pickerBuilds) { const info = buildInfo[i], meta = document.createElement('span'); meta.className = 'car-meta'; meta.textContent = `${BUILD_CATEGORIES[info.category] || ''} · ${BUILD_TIERS[info.tier] || ''} · ${DRIVES[info.drive] || ''}`; b.appendChild(meta); b.title = `${name} · ${info.mass} kg · ${DRIVES[info.drive]}`; }
     b.addEventListener('click', () => { if (pickerRival) { customRival = idx; race.aiIdx = idx; raceMatchup(); } else selectEngine(idx); closePicker(); });
     grid.appendChild(b);
   });
-  if (!list.length) { const empty = document.createElement('p'); empty.className = 'picker-empty'; empty.textContent = 'No matches. Try another name or category.'; grid.appendChild(empty); }
+  if (!list.length) { const empty = document.createElement('p'); empty.className = 'picker-empty'; empty.textContent = pickerStars && !raceLog.stars.size ? 'No favourites yet. Tap ☆ CAR to add the car you are in.' : 'No matches. Try another name or category.'; grid.appendChild(empty); }
   els.pickerTitle.textContent = pickerRival ? 'PICK A RIVAL' : pickerBuilds ? 'STREET BUILDS' : 'ENGINES'; els.buildToggle.textContent = pickerBuilds ? `${names.length} ENGINES` : 'STREET BUILDS'; els.buildToggle.setAttribute('aria-pressed', String(pickerBuilds));
-  els.pickerFilters.hidden = !pickerBuilds; els.pickerRandom.hidden = !pickerRival;
+  els.pickerFilters.hidden = !pickerBuilds; els.pickerRandom.hidden = !pickerRival; els.pickerStar.hidden = pickerRival;
+  const starred = raceLog.stars.has(raceName(currentIdx, names, builds)); els.pickerStar.textContent = `${starred ? '★' : '☆'} CAR`; for (const [b, on] of [[els.pickerStar, starred], [els.pickerStars, pickerStars]]) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
   for (const b of els.pickerFilters.querySelectorAll('[data-category]')) { const on = Number(b.dataset.category) === pickerFilter; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
   els.pageInfo.textContent = `${pickerPage + 1} / ${count} · ${list.length}`; $('pagePrev').disabled = pickerPage === 0; $('pageNext').disabled = pickerPage === count - 1;
 }
@@ -456,6 +458,8 @@ els.buildToggle.addEventListener('click', () => { pickerBuilds = !pickerBuilds; 
 els.pickerSearch.addEventListener('input', () => { pickerSearch = els.pickerSearch.value; pickerPage = 0; renderPicker(); });
 for (const b of els.pickerFilters.querySelectorAll('[data-category]')) b.addEventListener('click', () => { pickerFilter = Number(b.dataset.category); pickerPage = 0; renderPicker(); });
 els.pickerRandom.addEventListener('click', () => { if (!race || !pickerRival) return; customRival = null; race.aiIdx = pickRival(); raceMatchup(); closePicker(); });
+els.pickerStar.addEventListener('click', () => { raceLog.star(raceName(currentIdx, names, builds)); renderPicker(); });
+els.pickerStars.addEventListener('click', () => { pickerStars = !pickerStars; pickerPage = 0; renderPicker(); });
 els.prevEng.addEventListener('click', () => stepEngine(-1));
 els.nextEng.addEventListener('click', () => stepEngine(1));
 els.startBtn.addEventListener('click', () => { if (ex && !actx) startAudio().catch((e) => { console.error('Audio start failed:', e.stack || e.message); recordStatus('Audio start failed'); }); });
@@ -488,6 +492,7 @@ function raceMatchup() {
 }
 function raceShowBtns(go, again, nw, dists) {
   els.raceGo.hidden = !go; els.raceAgain.hidden = !again; els.raceNew.hidden = !nw; els.raceChute.hidden = !race || race.phase !== 'done'; els.raceShutdown.hidden = !race || race.phase !== 'done'; els.raceStage.hidden = !race || !isStanding(race.mode) || race.phase !== 'staging'; els.raceHonk.hidden = !race || isStanding(race.mode) || race.mode === 'burnout' || race.phase !== 'staging';
+  const past = race && (race.phase === 'setup' || race.phase === 'done') ? raceLog.text() : ''; els.raceLog.textContent = past; els.raceLog.hidden = !past;
   els.raceRival.hidden = !race || race.phase !== 'setup' || race.mode === 'burnout'; els.raceProgress.hidden = !race || race.phase === 'setup' || race.mode === 'burnout';
   document.querySelectorAll('.rdist').forEach(b => b.hidden = !dists || raceRule(raceMode).type !== 'distance');
   document.querySelectorAll('.rmode').forEach(b => b.hidden = !dists); panelHints();
@@ -527,8 +532,9 @@ function raceFinish() {
   forceBrake = false; const win = race.winner === 'player', draw = race.winner === 'draw'; ctlBeep(win ? 659 : 440, 0.18); ctlThump(0.3); setTimeout(() => ex && ctlBeep(win ? 880 : 330, 0.24), 160);
   const photo = !draw && Math.abs(race.etP - race.etA) < 0.1 ? ' · PHOTO FINISH' : '', outcome = draw ? 'DRAW' : win ? 'YOU WIN' : 'RIVAL WINS';
   streak = win ? streak + 1 : 0;
-  const key = `${currentIdx}/${race.mode}/${race.dist}`, old = bestET.get(key), clean = !race.timedOutP && race.etP > 0, record = clean && old && race.etP < old; if (clean && (!old || record)) bestET.set(key, race.etP);
-  const extra = `${race.shifts ? ` · ${race.perfect}/${race.shifts} perfect shifts` : ''}${record ? ' · NEW BEST' : ''}${streak > 1 ? ` · ${streak} in a row` : ''}`;
+  const me = raceName(currentIdx, names, builds), clean = !race.timedOutP && race.etP > 0, versus = clean ? raceLog.time(me, `${race.mode}/${race.dist}`, race.etP) : null;
+  raceLog.add(me, raceName(race.aiIdx, names, builds), draw ? 'DRAW' : win ? 'WIN' : 'LOSS', raceTime(race.etP, race.timedOutP));
+  const extra = `${race.shifts ? ` · ${race.perfect}/${race.shifts} perfect shifts` : ''}${versus === null ? '' : versus < 0 ? ` · NEW BEST ${versus.toFixed(2)} s` : ` · +${versus.toFixed(2)} s vs best`}${streak > 1 ? ` · ${streak} in a row` : ''}`;
   const trap = race.trap ? ` · trap ${(race.trap / 1.609344).toFixed(1)} mph` : '';
   els.raceInfo.textContent = isTimed(race.mode) ? `${MODES[race.mode]} — ${outcome} · you ${raceTime(race.etP, race.timedOutP)} · rival ${raceTime(race.etA, race.timedOutA)}${photo}${extra}` : `${outcome} — you ${race.etP.toFixed(2)} s · rival ${race.etA.toFixed(2)} s · reaction ${race.reactP.toFixed(2)} s${trap}${photo}${extra}`;
   els.raceSplits.textContent = formatSplits(race.splits); raceLive(els.raceInfo.textContent); raceProgress(); raceShowBtns(false, true, true, false); ctlRivalLearn(win ? 0 : 1);

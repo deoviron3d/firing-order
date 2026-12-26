@@ -169,6 +169,7 @@ public:
     // Mixes the rival into out. gap: metres he is ahead of you.
     void mix(Engine& me, Engine& him, double gap, float* out, int frames) {
         const double dist = std::sqrt(gap * gap + 16.0);
+        if (dist > 60) him.setFar(true); else if (dist < 45) him.setFar(false);
         double g = std::min(1.0, 14.0 / dist);
         if (dist > 400) g *= clampd((600.0 - dist) / 200.0, 0, 1);
         air.set(clampd(14000.0 * std::pow(6.0 / dist, 0.45), 1200, 12000) * (gap < 0 ? 0.85 : 1.0), RATE);   // behind you: a touch duller
@@ -727,7 +728,7 @@ static std::string engineGroup(const EngineSpec& s) {
 static std::atomic<bool> g_quit{false};
 
 // The five lines the race takes over from the key help: status, two lanes, splits, keys.
-static std::vector<std::string> raceScreen(const DragRace::View& v, const char* mode, const std::string& rivalName, int streak, bool best, double now) {
+static std::vector<std::string> raceScreen(const DragRace::View& v, const char* mode, const std::string& rivalName, int streak, bool best, double behind, double now) {
     using Phase = DragRace::Phase; using Rate = DragRace::Rate;
     const std::string grey = "\x1b[38;5;245m", green = "\x1b[1;38;5;78m", amber = "\x1b[1;38;5;214m", red = "\x1b[1;38;5;196m", off = "\x1b[0m";
     char b[200]; std::vector<std::string> out;
@@ -775,6 +776,7 @@ static std::vector<std::string> raceScreen(const DragRace::View& v, const char* 
     std::snprintf(b, sizeof b, "  %s vs %s", mode, rivalName.c_str()); std::string info = grey + b + off;
     if (v.shifts) { std::snprintf(b, sizeof b, "  %d of %d shifts perfect", v.perfect, v.shifts); info += b; }
     if (best && std::fmod(now, 0.8) < 0.55) info += "  " + green + "NEW BEST" + off;
+    else if (behind > 0) { std::snprintf(b, sizeof b, "  +%.2f to best", behind); info += b; }
     out.push_back(info);
     out.push_back(v.phase == Phase::Done ? "  \x1b[1mF\x1b[0m new rival  \x1b[1mY\x1b[0m rematch  \x1b[1mM\x1b[0m mode  \x1b[1mEsc\x1b[0m back to driving"
                                          : "  \x1b[1mSpace\x1b[0m launch  \x1b[1mW\x1b[0m gas  \x1b[1mX\x1b[0m shift up  \x1b[1mG\x1b[0m auto gearbox  \x1b[1mEsc\x1b[0m give up");
@@ -819,7 +821,7 @@ static int runInteractive(int startEngine = 0) {
     DragRace::View raceShown;
     DragRace race; RaceSound raceSound; std::unique_ptr<Engine> rival;       // audio thread only
     int raceModeIdx = 0, rivalIdx = -1, ladder = 0, streak = 0;              // from here on: screen thread only
-    bool raceScored = true, newBest = false; Garage garage;
+    bool raceScored = true, newBest = false; double offBest = 0; Garage garage;
     std::map<std::pair<int, int>, double> bestET;        // engine and distance to best time this session
     Rng pickRng; pickRng.s = static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count()) | 1u;
     double peakG = 0;                                    // since this engine was chosen
@@ -970,13 +972,13 @@ static int runInteractive(int startEngine = 0) {
         { std::lock_guard<std::mutex> l(mx); t = shown; rv = raceShown; after = learned; if (cmdRace) rv.phase = Phase::Off; rec.swap(recorded); dead = std::move(outgoing); deadRival = std::move(rivalOut); isRec = recording; }
         dead.reset(); deadRival.reset();
         if (rv.phase == Phase::Done && !raceScored) {                       // keep score once per race
-            raceScored = true; latched = 0;
+            raceScored = true; latched = 0; offBest = 0;
             garage.put(specs[rivalIdx].name, after); garage.practise(specs[rivalIdx], pickRng.next());
             if (rv.won) { ++streak; if (RACE_MODES[raceModeIdx].skill == 3) ++ladder; }
             else { streak = 0; if (RACE_MODES[raceModeIdx].skill == 3 && ladder > 0) --ladder; }
             if (rv.me.et() > 0) {
                 double& best = bestET[{current, static_cast<int>(rv.metres)}];
-                newBest = best > 0 && rv.me.et() < best;
+                newBest = best > 0 && rv.me.et() < best; offBest = best > 0 && !newBest ? rv.me.et() - best : 0;
                 if (best <= 0 || newBest) best = rv.me.et();
             }
         }
@@ -1033,7 +1035,7 @@ static int runInteractive(int startEngine = 0) {
         std::snprintf(line, sizeof line, "  %s  %s  %s", t.running ? "\x1b[38;5;78mengine running\x1b[0m" : "\x1b[38;5;214mengine off (E to start)\x1b[0m",
                       isRec ? "\x1b[38;5;196m\u25CF recording\x1b[0m " : "", doing.c_str());
         if (rv.phase == Phase::Off) put(line);
-        else for (const std::string& x : raceScreen(rv, RACE_MODES[raceModeIdx].name, specs[rivalIdx].name, streak, newBest, T)) put(x);
+        else for (const std::string& x : raceScreen(rv, RACE_MODES[raceModeIdx].name, specs[rivalIdx].name, streak, newBest, offBest, T)) put(x);
         if (rv.phase == Phase::Off) {
         put("");
         put("  \x1b[1mW\x1b[0m/\u2191 gas  \x1b[1mS\x1b[0m/\u2193 brake  \x1b[1mV\x1b[0m clutch  \x1b[1mSpace\x1b[0m blip  \x1b[1m0-9\x1b[0m hold throttle  \x1b[1mX\x1b[0m/\x1b[1mZ\x1b[0m gear up/down");

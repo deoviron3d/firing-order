@@ -70,6 +70,7 @@
   #raceModes, #raceSplits { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin: 5px 0; }
   #raceSplits { color: #9aa0b0; font-size: 11px; font-variant-numeric: tabular-nums; }
   #raceSplits:empty { display: none; }
+  #raceLog { margin: 5px 0; color: #8a8a8a; font-size: 10px; line-height: 1.5; text-align: center; white-space: pre-line; }
   #streetPanel { background: #1c1e24; border: 1px solid #343845; border-radius: 10px; padding: 8px; }
   .street-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
   .street-row .label { color: #9aa0b0; font-size: 10px; letter-spacing: .12em; min-width: 50px; }
@@ -156,7 +157,7 @@
   #pickerTools { display: flex; gap: 6px; }
   #pickerSearch { flex: 1; min-width: 0; min-height: 44px; border: 1px solid #3c4252; border-radius: 8px; padding: 7px 10px; background: #1c1e24; color: #fff; font: inherit; font-size: 13px; }
   #pickerSearch::placeholder { color: #8b93a5; }
-  #pickerRandom { flex: 0 0 auto; min-height: 44px; }
+  #pickerRandom, #pickerStar, #pickerStars { flex: 0 0 auto; min-width: 44px; min-height: 44px; }
   #pickerFilters { display: flex; flex-wrap: wrap; gap: 4px; }
   #pickerFilters .tog { flex: 1 1 auto; min-width: 52px; min-height: 44px; padding: 4px 6px; font-size: 10px; }
   #pickerGrid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
@@ -352,7 +353,7 @@
       <button id="buildToggle" class="tog" aria-pressed="false">STREET BUILDS</button>
       <button id="pickerClose" class="navbtn" aria-label="Close">&#10005;</button>
     </div>
-    <div id="pickerTools"><input id="pickerSearch" type="search" placeholder="Search cars or engines" aria-label="Search cars or engines" autocomplete="off"><button id="pickerRandom" class="tog" hidden>RANDOM RIVAL</button></div>
+    <div id="pickerTools"><input id="pickerSearch" type="search" placeholder="Search cars or engines" aria-label="Search cars or engines" autocomplete="off"><button id="pickerRandom" class="tog" hidden>RANDOM RIVAL</button><button id="pickerStar" class="tog" aria-pressed="false" aria-label="Favourite this car">&#9734; CAR</button><button id="pickerStars" class="tog" aria-pressed="false" aria-label="Show favourites only">&#9733;</button></div>
     <div id="pickerFilters" aria-label="Build categories" hidden><button class="tog on" data-category="-1" aria-pressed="true">ALL</button><button class="tog" data-category="0" aria-pressed="false">JDM</button><button class="tog" data-category="1" aria-pressed="false">US</button><button class="tog" data-category="2" aria-pressed="false">EURO</button><button class="tog" data-category="3" aria-pressed="false">SLEEPER</button><button class="tog" data-category="4" aria-pressed="false">DIESEL</button><button class="tog" data-category="5" aria-pressed="false">AUS</button><button class="tog" data-category="6" aria-pressed="false">DRIFT</button><button class="tog" data-category="7" aria-pressed="false">TRACK</button><button class="tog" data-category="8" aria-pressed="false">RALLY</button><button class="tog" data-category="9" aria-pressed="false">DRAG</button><button class="tog" data-category="10" aria-pressed="false">NA</button><button class="tog" data-category="11" aria-pressed="false">SWAP</button></div>
     <div id="pickerGrid"></div>
     <div id="pickerFoot">
@@ -435,6 +436,7 @@
       <button class="tog rdist" data-dist="1000" aria-pressed="false">1000 m</button>
       <button id="raceChute" class="tog" hidden aria-pressed="false">PARACHUTE</button><button id="raceShutdown" class="tog" hidden>SHUTDOWN</button>
     </div>
+    <div id="raceLog" aria-label="Last five races" hidden></div>
   </section>
 
   <p class="hint">
