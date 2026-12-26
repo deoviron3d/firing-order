@@ -18,7 +18,6 @@ export class VoiceBudget {
     if (layer === 'rattle') return this.level >= 3 ? 1 : 0;
     if (layer === 'wind' || layer === 'tick' || layer === 'cylinder') return this.level >= 2 ? 1 : 0;
     if (layer === 'road' || layer === 'intake') return this.level >= 1 ? 1 : 0;
-    if (layer === 'samples') return [0, 0.35, 0.7, 1][this.level];
     return 1;
   }
 }

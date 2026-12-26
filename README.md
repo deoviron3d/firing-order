@@ -1,6 +1,6 @@
 # Firing Order
 
-114 engines you can drive from your terminal. Every sound is simulated live in C++, with no audio samples and no third-party libraries.
+245 engines you can drive from your terminal. Every sound is simulated live in C++, with no recorded audio samples and no third-party libraries.
 
 ![The terminal dashboard while driving the Grand Prix V10](media/screenshot.png)
 
@@ -38,6 +38,7 @@ So the V8 burble comes from its firing order, and the boxer rumble from headers 
 | **Rotaries and oddballs** | Twin-rotor Rotary, 13B-REW Turbo, 20B Three-rotor, Bugatti W16, Fart Engine, Rotax Kart 125 |
 | **Bikes** | Cruiser V-twin, Superbike Four, Two-stroke Dirt Bike, Yamaha R1 CP4, Triumph 765 Triple, Aprilia RSV4, Kawasaki H2 SC, Mach IV Triple, GP250 Two-stroke, BMW Boxer Twin, Honda CB750 Four, Panigale V4 |
 | **Diesels and airborne** | Semi-truck Diesel, Cummins 5.9 Diesel, Power Stroke Diesel, Radial Aircraft, Fighter-plane V12, Lycoming Flat-4 |
+| **New native cars** | Silvia S13/S14/S15, 180SX, Skyline R32/R33/R34, 300ZX, 350Z/370Z, AE86, MR2, Celica GT-Four, Chaser/Aristo, NSX, S2000, Integra/Civic/Prelude, DSM/3000GT, GC8/GDB/EJ257, RX-7/8, Miata NA/NB/NC/ND, Cosmo 20B; Foxbody/SN95/Terminator, GT500, Camaro, Corvette, Hellcat/Redeye/Demon 170, Viper, TRX/Raptor, GNX/WS6, CTS-V/ATS-V; BMW M3/M2/M4/M5/1M, Audi RS2/RS4/RS6/TT RS/R8, Golf R32/R/GTI, Mercedes C63/E55/SLR, Porsche Turbo/GT3/RS/GT4, Ferrari F355/F430/458/488/F8, Lamborghini V10/V12, McLaren 720S/765LT/P1, Aston V12, Jaguar SVR, Volvo 850R, Saab Viggen, Genesis/Stinger/G70, Holden/Falcon, Patrol/Land Cruiser, Cummins/Duramax/Power Stroke, four-rotor custom. |
 
 ## Build
 
@@ -107,7 +108,7 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 
 ## WebAssembly
 
-The same simulation is available as a WebAssembly module with a C ABI and a button-only browser host (AudioWorklet, microphones, reverb, HRTF rival and optional family textures). The web-only street expansion adds 70 searchable builds, rival callouts, two-step, burnout, dig/roll races, 0–60/60–130/100–200 timers, ALS, nitrous and offline caching; the terminal’s original controls and 92 engine IDs are unchanged and existing ABI calls remain compatible. See [web/README.md](web/README.md) for build, preview and tests.
+The same simulation is available as a WebAssembly module with a C ABI and a button-only browser host (AudioWorklet, microphones, reverb, HRTF rival and synthesized engine/component layers). The web-only street expansion adds 231 searchable builds (70 legacy, 131 stock and 30 tuned/custom builds), rival callouts, two-step, burnout, dig/roll races, 0–60/60–130/100–200 timers, ALS, nitrous and offline caching; the terminal’s original controls and 114 engine IDs are unchanged and existing ABI calls remain compatible. See [web/README.md](web/README.md) for build, preview and tests.
 
 ## Add your own engine
 

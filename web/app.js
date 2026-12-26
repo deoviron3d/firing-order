@@ -9,13 +9,14 @@
 // one finger does not cancel another finger still holding the same pedal.
 
 import { WASI, File, OpenFile, ConsoleStdout } from './vendor/wasi-shim/index.js';
-import { FoGraph, SamplePlayer, createFallbackMaster, RIVAL_LEVELS, RIVAL_DEFAULT, mixRivalStereo } from './audio-graph.js';
-import { FoEngineRenderer, LiftTracker, LAYER_DEFAULTS, telemetry, rivalDoppler, wavBlob } from './audio-dsp.js';
+import { FoGraph, createFallbackMaster, RIVAL_LEVELS, RIVAL_DEFAULT, mixRivalStereo } from './audio-graph.js';
+import { FoEngineRenderer, LiftTracker, LAYER_DEFAULTS, telemetry, wavBlob } from './audio-dsp.js';
 import { renderDriveby } from './driveby.js';
 import { cachedFetch, offlineReady } from './cache.js';
 import { StreetThreads, simdSupported } from './street-threads.js';
 import { StreetRace, KEYS, MODES, TIRES, SURFACES, LADDER, ladderRival, raceName, formatSplits, raceRule, raceTarget, isStanding, isTimed } from './street.js';
 import { FiringHaptics } from './haptics.js';
+import { TunePage } from './tune.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -30,12 +31,13 @@ const els = {
   tireBtn: $('tireBtn'), surfaceBtn: $('surfaceBtn'), cornerBtn: $('cornerBtn'), chuteBtn: $('chuteBtn'), nosArmBtn: $('nosArmBtn'), nosSprayBtn: $('nosSprayBtn'), nosPurgeBtn: $('nosPurgeBtn'), nosRefillBtn: $('nosRefillBtn'), misfireBtn: $('misfireBtn'), feelReadout: $('feelReadout'), streetReadout: $('streetReadout'),
   buildToggle: $('buildToggle'), pickerTitle: $('pickerTitle'), pickerSearch: $('pickerSearch'), pickerFilters: $('pickerFilters'), pickerRandom: $('pickerRandom'), preBeam: $('preBeam'), stageBeam: $('stageBeam'), flame: $('twoStepFlame'),
   prevEng: $('prevEng'), nextEng: $('nextEng'), gbLabel: $('gbLabel'), muteBtn: $('muteBtn'), valveBtn: $('valveBtn'),
-  audioBtn: $('audioBtn'), audioPanel: $('audioPanel'), wetValue: $('wetValue'), wetDown: $('wetDown'), wetUp: $('wetUp'),
+  audioBtn: $('audioBtn'), audioPanel: $('audioPanel'), tuneBtn: $('tuneBtn'), tunePanel: $('tunePanel'), wetValue: $('wetValue'), wetDown: $('wetDown'), wetUp: $('wetUp'),
   audioStatus: $('audioStatus'), perfStatus: $('perfStatus'), recordBtn: $('recordBtn'), drivebyBtn: $('drivebyBtn'), recordStatus: $('recordStatus'), mobileStatus: $('mobileStatus'), workspace: $('workspace'), shiftLamp: $('shiftLamp'), specReadout: $('specReadout'),
 };
 
 let ex = null, wasmBytes = null;  // main-thread names/specs; bytes are copied to the worklet
-let actx = null, graph = null, samples = null, rivalSamples = null, masterNode = null, fallbackRenderer = null, starting = false;
+let tunePage = null;
+let actx = null, graph = null, masterNode = null, fallbackRenderer = null, starting = false;
 let redline = 6500;
 const pedals = { gas: 0, brake: 0, clutch: 0 };
 const pedalPtrs = { gas: new Set(), brake: new Set(), clutch: new Set() };
@@ -61,8 +63,8 @@ function panelScroll(panel) {
   els.workspace.scrollTop = top;
 }
 function panelHome() { if (mobileLayout.matches) els.workspace.scrollTop = 0; }
-function panelHints() { if (!mobileLayout.matches) return; for (const panel of [els.audioPanel, els.streetPanel, els.racePanel]) if (!panel.hidden) panel.dataset.scrollable = String(panel.scrollHeight > els.workspace.clientHeight); }
-function setPanel(button, panel, open) { panel.hidden = !open; button.classList.toggle('on', open); button.setAttribute('aria-expanded', String(open)); els.workspace.classList.toggle('has-panel', !els.audioPanel.hidden || !els.streetPanel.hidden || !els.racePanel.hidden); if (open) { panelScroll(panel); panelHints(); } else panelHome(); }
+function panelHints() { if (!mobileLayout.matches) return; for (const panel of [els.audioPanel, els.streetPanel, els.racePanel, els.tunePanel]) if (!panel.hidden) panel.dataset.scrollable = String(panel.scrollHeight > els.workspace.clientHeight); }
+function setPanel(button, panel, open) { panel.hidden = !open; button.classList.toggle('on', open); button.setAttribute('aria-expanded', String(open)); els.workspace.classList.toggle('has-panel', !els.audioPanel.hidden || !els.streetPanel.hidden || !els.racePanel.hidden || !els.tunePanel.hidden); if (open) { panelScroll(panel); panelHints(); } else panelHome(); }
 function recordStatus(text) { els.recordStatus.textContent = text; els.mobileStatus.textContent = text; panelHints(); }
 function raceLive(text) { els.raceLive.textContent = text; }
 const GB_NAMES = ['MANUAL', 'AUTOMATIC', 'DCT', 'SEQUENTIAL', 'CVT'];
@@ -115,18 +117,21 @@ async function initWasm() {
   for (let i = 0; i < count; i++) names.push(readCString(ex.fo_name(i)));
   if (ex.fo_build_count) for (let i = 0; i < ex.fo_build_count(); i++) { builds.push(readCString(ex.fo_build_name(i))); buildInfo.push({ category: ex.fo_build_category ? ex.fo_build_category(i) : 0, tier: ex.fo_build_tier ? ex.fo_build_tier(i) : 2, drive: ex.fo_build_drive ? ex.fo_build_drive(i) : 0, mass: ex.fo_build_mass ? ex.fo_build_mass(i) : 0 }); }
   for (const [k, v] of Object.entries(street)) ctlStreet(KEYS[k], v);
+  tunePage = new TunePage({ ex, read: readCString, send: (k, v) => { if (workletOk) ctl({ t: 'tune', k, v }); if (ex && ex.fo_tune_set) ex.fo_tune_set(k, v); }, audio: (k, v) => { if (k === 40) { mic = ['exhaust', 'intake', 'cabin'][Math.round(v)] || 'exhaust'; ctlSet('mic', mic); if (graph) graph.setMic(mic); } if (k === 41) { wet = v; if (graph) graph.setWet(wet); els.wetValue.textContent = `${Math.round(wet * 100)}%`; } if (k === 42) { rivalLevel = v; if (graph) graph.setRivalLevel(v); } } });
   selectEngine(count > 32 ? 32 : 0);      // start on the Hellcat
   els.startBtn.disabled = false; offlineReady(path).then((ok) => { els.audioStatus.dataset.offline = String(ok); });
 }
 
-function selectEngine(i) {
-  currentIdx = i; haptics.reset();
+function selectEngine(i, preserveTune = false) {
+  const previous = currentIdx; currentIdx = i; haptics.reset();
   const title = i < 0 ? builds[-i - 1] : names[i];
   els.engineBtn.textContent = i < 0 ? `STREET · ${title || ''}` : `${i + 1}. ${title || ''}`;
   els.engineBtn.title = title || ''; els.engineBtn.setAttribute('aria-label', `Choose engine: ${title || ''}`);
   if (i < 0 && ex.fo_build_select) ex.fo_build_select(-i - 1); else ex.fo_select(i);
   if (fallbackRenderer) fallbackRenderer.reset();
+  if (workletOk) ctl({ t: 'tune', reset: true });
   if (workletOk) ctl({ t: 'select', i });
+  if (tunePage) tunePage.select(i, preserveTune && previous === i);
   const gb = ex.fo_gearbox ? ex.fo_gearbox() : 0;      // -1 propeller, 0 manual, 1 auto, 2 DCT, 3 sequential
   const gears = ex.fo_gears ? ex.fo_gears() : 0;
   autoBefore = gb > 0; setAuto(gb > 0 && $('shifter').hidden);   // row it yourself only in the manual cars
@@ -158,7 +163,6 @@ function selectEngine(i) {
     els.specReadout.dataset.scale = scale.toFixed(3);
   } else els.specReadout.textContent = '';
   if (threads) { threads.configure(ex.fo_cylinders()); threads.setTelemetry(telemetry(ex)); }
-  if (samples) samples.select(i < 0 ? ex.fo_build_base(-i - 1) : i, title, telemetry(ex), i < 0 ? -i - 1 : null);
   if (race && race.phase === 'setup') { if (race.aiIdx === i) { if (customRival === i) customRival = null; race.aiIdx = pickRival(); } raceMatchup(); }
 }
 
@@ -182,7 +186,7 @@ function updateHud() {
   const t = workletOk ? telem : (fallbackRenderer ? fallbackRenderer.telemetry() : telemetry(ex, race ? race.gap || 0 : 0));
   const shift = g > 0 && g < (ex.fo_gears ? ex.fo_gears() : 0) && rpm >= redline * (ex.fo_spec_info && ex.fo_spec_info(0) ? ex.fo_spec_info(15) - 0.04 : 0.93);
   els.shiftLamp.classList.toggle('on', shift); els.shiftLamp.setAttribute('aria-hidden', String(!shift)); setData($('dash'), 'shift', shift);
-  if (++hudTick % 4) { if (samples) samples.budget(t.budget ?? 3); if (rivalSamples) rivalSamples.budget(t.budget ?? 3); if (threads) threads.setTelemetry(t); return; }  // datasets/readouts ~8 Hz, meters every tick
+  if (++hudTick % 4) { if (threads) threads.setTelemetry(t); return; }  // datasets/readouts ~8 Hz, meters every tick
   setData($('dash'), 'limiterTarget', String(Math.round(t.limiterTarget || 0))); setData($('dash'), 'cutCount', String(t.cutCount || 0)); setData($('dash'), 'cutRate', String(t.cutRate || 0)); setData($('dash'), 'converterSlip', (t.converterSlip || 0).toFixed(3)); setData($('dash'), 'shiftProgress', (t.shiftProgress || 0).toFixed(3)); setData($('dash'), 'rattle', (t.rattle || 0).toFixed(3)); setData($('dash'), 'drone', (t.drone || 0).toFixed(3));
   setData($('dash'), 'throttle', (t.throttle || 0).toFixed(3)); setData($('dash'), 'boost', (t.boost || 0).toFixed(3));
   setData(els.racePanel, 'aiRpm', String(Math.round(t.aiRpm || 0))); setData(els.racePanel, 'gap', String(t.gap || 0)); raceHud();
@@ -193,9 +197,8 @@ function updateHud() {
   els.perfStatus.textContent = `${t.simd ? 'SIMD' : 'SCALAR'} · ${els.audioStatus.dataset.threads || 'THREADS OFF'} · ${t.block || 64}f · CPU ${(t.cpu || 0).toFixed(2)} ms · BUDGET ${t.budget ?? 3}/3 · ${els.audioStatus.dataset.offline === 'true' ? 'OFFLINE READY' : 'ONLINE'}`;
   els.feelReadout.textContent = `THROTTLE ${(t.curve || 0) > 0.03 ? 'PROGRESSIVE' : (t.curve || 0) < -0.03 ? 'DIRECT' : 'LINEAR'} · HANG ${Math.round((t.revHang || 0) * 100)}% · FLY ${Number(t.inertia || 0).toFixed(2)}`;
   const ignition = !!(t.running || t.starter); els.ignBtn.classList.toggle('on', ignition); els.ignBtn.setAttribute('aria-pressed', String(ignition));
-  if (samples) samples.budget(t.budget ?? 3);
-  if (rivalSamples) rivalSamples.budget(t.budget ?? 3);
   if (threads) threads.setTelemetry(t);
+  if (tunePage && !els.tunePanel.hidden) tunePage.tick(t);
   valveLabel();
 }
 
@@ -244,31 +247,29 @@ async function startAudio() {
       source.onaudioprocess = (ev) => {
         const out = ev.outputBuffer, l = out.getChannelData(0), r = out.getChannelData(1), t = performance.now();
         if (out.numberOfChannels > 2) fallbackRenderer.render(l, r, out.getChannelData(2), out.length);
-        else { if (rival.length !== out.length) rival = new Float32Array(out.length); fallbackRenderer.render(l, r, rival, out.length); mixRivalStereo(l, r, rival, rivalLevel, race ? race.gap || 0 : 0, (rivalSamples?.synthLevel ?? 1) / Math.max(0.1, samples?.synthLevel ?? 1)); }
+        else { if (rival.length !== out.length) rival = new Float32Array(out.length); fallbackRenderer.render(l, r, rival, out.length); mixRivalStereo(l, r, rival, rivalLevel, race ? race.gap || 0 : 0); }
         fallbackRenderer.setCost(performance.now() - t, out.length); if (fallbackRenderer.fired) haptics.handle(fallbackRenderer.telemetry());
       };
       masterNode = createFallbackMaster(actx, recordChunk, (peak) => { els.audioStatus.dataset.peak = peak.toFixed(3); }, finishRecord);
     }
     graph = new FoGraph(actx, source, masterNode); graph.setMic(mic); graph.setSpace(space); graph.setWet(wet); graph.setRivalLevel(rivalLevel);
-    samples = new SamplePlayer(actx, graph.sampleInput(), (s) => { els.audioStatus.textContent = s; els.audioStatus.dataset.state = s; els.audioStatus.dataset.playerPack = samples.current?.packKey || ''; els.audioStatus.dataset.playerFit = samples.current?.fit || samples.selection?.fit || ''; els.audioStatus.dataset.playerNote = samples.current?.note || samples.selection?.note || ''; els.audioStatus.title = samples.current?.note || samples.selection?.note || ''; }, { synth: (v) => graph.setPlayerSynth(v) });
-    rivalSamples = new SamplePlayer(actx, graph.rivalSampleInput(), (s) => { els.audioStatus.dataset.rivalState = s; els.audioStatus.dataset.rivalPack = rivalSamples.current?.packKey || ''; els.audioStatus.dataset.rivalFit = rivalSamples.current?.fit || rivalSamples.selection?.fit || ''; els.audioStatus.dataset.rivalNote = rivalSamples.current?.note || rivalSamples.selection?.note || ''; }, { cache: samples.cache, buffers: samples.buffers, synth: (v) => graph.setRivalSynth(v) });
-    rivalSamples.loadManifest = () => samples.loadManifest();
+    audioStatus('SYNTH ONLY');
     if (workletOk) {
       ctl({ t: 'select', i: currentIdx }); ctlSet('auto', autoOn ? 1 : 0); ctlSet('trac', tracOn ? 1 : 0); ctlSet('crackle', crackleOn ? 1 : 0); ctlSet('valve', valveMode);
       ctlSet('volume', muted ? 0 : (Number(els.vol.value) / 100) * 1.2); ctlSet('mic', mic); ctlSet('layers', layerGains);
       for (const [k, v] of Object.entries(street)) ctlStreet(KEYS[k], v);
+      if (tunePage) tunePage.replay();
     }
     threads = new StreetThreads((s) => { els.audioStatus.dataset.threads = s; }); threads.configure(ex.fo_cylinders()); threads.setTelemetry(telemetry(ex));
     threads.init().then((ok) => { if (ok && threads.memory) { if (workletOk) ctl({ t: 'threads', memory: threads.memory }); else if (fallbackRenderer) fallbackRenderer.setThreads(threads.memory); } });
-    samples.select(currentIdx < 0 ? ex.fo_build_base(-currentIdx - 1) : currentIdx, raceName(currentIdx, names, builds), telemetry(ex), currentIdx < 0 ? -currentIdx - 1 : null);
     uiTimer = setInterval(() => {
       sendPedals(); raceTick();
       if (!workletOk) telem = fallbackRenderer ? fallbackRenderer.telemetry() : telemetry(ex, race ? race.gap || 0 : 0);
-      updateHud(); sampleTick();
+      updateHud(); audioTick();
     }, 33);
     els.startBtn.hidden = true; panelHints();
   } catch (e) {
-    if (actx) actx.close().catch(() => {}); actx = null; graph = null; samples = null; rivalSamples = null; masterNode = null; workletNode = null; workletOk = false; fallbackRenderer = null;
+    if (actx) actx.close().catch(() => {}); actx = null; graph = null; masterNode = null; workletNode = null; workletOk = false; fallbackRenderer = null;
     els.startBtn.hidden = false; recordStatus('Audio start failed'); throw e;
   } finally { starting = false; }
 }
@@ -441,6 +442,7 @@ els.launchDown.addEventListener('click', () => launchChange(-100)); els.launchUp
 function rollChange(d) { street.rollRpm = Math.max(1500, Math.min(redline * 0.95, street.rollRpm + d)); ctlStreet(KEYS.rollRpm, street.rollRpm); els.rollRpmValue.textContent = `${Math.round(street.rollRpm)} RPM`; }
 els.rollRpmDown.addEventListener('click', () => rollChange(-100)); els.rollRpmUp.addEventListener('click', () => rollChange(100));
 els.streetBtn.addEventListener('click', () => setPanel(els.streetBtn, els.streetPanel, els.streetPanel.hidden));
+els.tuneBtn.addEventListener('click', () => { setPanel(els.tuneBtn, els.tunePanel, els.tunePanel.hidden); if (!els.tunePanel.hidden && tunePage) tunePage.tick(telem); });
 for (const [k, el] of [['als', els.alsBtn], ['rollAls', els.rollAlsBtn], ['brakeBoost', els.brakeBoostBtn], ['transbrake', els.transbrakeBtn], ['gearBoost', els.gearBoostBtn], ['window', els.windowBtn], ['chute', els.chuteBtn], ['nosArm', els.nosArmBtn], ['misfire', els.misfireBtn]]) el.addEventListener('click', () => streetToggle(k, el));
 function momentary(el, k) {
   const held = new Set();
@@ -522,7 +524,7 @@ els.pickerRandom.addEventListener('click', () => { if (!race || !pickerRival) re
 els.prevEng.addEventListener('click', () => stepEngine(-1));
 els.nextEng.addEventListener('click', () => stepEngine(1));
 els.startBtn.addEventListener('click', () => { if (ex && !actx) startAudio().catch((e) => { console.error('Audio start failed:', e.stack || e.message); recordStatus('Audio start failed'); }); });
-document.querySelectorAll('[data-close-panel]').forEach((b) => b.addEventListener('click', () => { if (b.dataset.closePanel === 'race') raceExit(); else if (b.dataset.closePanel === 'street') setPanel(els.streetBtn, els.streetPanel, false); else setPanel(els.audioBtn, els.audioPanel, false); }));
+document.querySelectorAll('[data-close-panel]').forEach((b) => b.addEventListener('click', () => { if (b.dataset.closePanel === 'race') raceExit(); else if (b.dataset.closePanel === 'street') setPanel(els.streetBtn, els.streetPanel, false); else if (b.dataset.closePanel === 'tune') setPanel(els.tuneBtn, els.tunePanel, false); else setPanel(els.audioBtn, els.audioPanel, false); }));
 
 // No keyboard controls: this is a touch-first UI and every function has a button
 // (pedals, shift, ignition and the gear/traction/crackle toggles above).
@@ -565,15 +567,15 @@ function raceSetup() {
 }
 function raceExit() {
   if (workletOk) { ctl({ t: 'raceStop' }); ctl({ t: 'drag', v: 1 }); } else if (ex) { ex.fo_race_stop(); ex.fo_set_drag(1); }
-  forceBrake = false; race = null; if (graph) graph.setRival(0); if (rivalSamples) { rivalSamples.clear(); els.audioStatus.dataset.rivalState = 'OFF'; els.audioStatus.dataset.rivalPack = ''; els.audioStatus.dataset.rivalFit = ''; els.audioStatus.dataset.rivalNote = ''; } street.burnout = 0; street.chute = 0; ctlStreet(KEYS.burnout, 0); ctlStreet(KEYS.chute, 0); els.chuteBtn.classList.remove('on'); els.chuteBtn.setAttribute('aria-pressed', 'false'); els.raceChute.classList.remove('on'); els.raceChute.setAttribute('aria-pressed', 'false'); sendPedals();
+  forceBrake = false; race = null; if (graph) graph.setRival(0); els.audioStatus.dataset.rivalState = 'OFF'; street.burnout = 0; street.chute = 0; ctlStreet(KEYS.burnout, 0); ctlStreet(KEYS.chute, 0); els.chuteBtn.classList.remove('on'); els.chuteBtn.setAttribute('aria-pressed', 'false'); els.raceChute.classList.remove('on'); els.raceChute.setAttribute('aria-pressed', 'false'); sendPedals();
   setPanel(els.raceBtn, els.racePanel, false); raceHud(); raceLive('');
 }
 function raceBegin() {
   if (!ex) return; if (!actx) { els.raceInfo.textContent = 'Tap ▶ Start sound first, then START RACE'; raceLive(els.raceInfo.textContent); return; }
   const ai = race.aiIdx, mode = race.mode, dist = race.dist; race = new StreetRace({ mode, dist, now: performance.now() / 1000, level: ladder }); race.aiIdx = ai;
-  selectEngine(currentIdx); street.burnout = mode === 'burnout' ? 1 : 0; ctlStreet(KEYS.burnout, street.burnout); street.chute = 0; ctlStreet(KEYS.chute, 0); els.chuteBtn.classList.remove('on'); els.chuteBtn.setAttribute('aria-pressed', 'false'); els.raceChute.classList.remove('on'); els.raceChute.setAttribute('aria-pressed', 'false');
-  if (mode !== 'burnout') { if (workletOk) { ctl({ t: 'raceStart', i: race.aiIdx }); ctlShift(1); } else { ex.fo_race_start(race.aiIdx); if (ex.fo_gear() === 0) ex.fo_shift(1); if (ex.fo_rpm() < 60) ex.fo_ignite(); } selectRivalSamples(ai); }
-  else { if (workletOk) ctl({ t: 'raceStop' }); else ex.fo_race_stop(); if (rivalSamples) rivalSamples.clear(); ctlShift(1); }
+  selectEngine(currentIdx, true); street.burnout = mode === 'burnout' ? 1 : 0; ctlStreet(KEYS.burnout, street.burnout); street.chute = 0; ctlStreet(KEYS.chute, 0); els.chuteBtn.classList.remove('on'); els.chuteBtn.setAttribute('aria-pressed', 'false'); els.raceChute.classList.remove('on'); els.raceChute.setAttribute('aria-pressed', 'false');
+  if (mode !== 'burnout') { if (workletOk) { ctl({ t: 'raceStart', i: race.aiIdx, tune: tunePage ? tunePage.rival(race.aiIdx) : {} }); ctlShift(1); } else { ex.fo_race_start(race.aiIdx); if (tunePage) for (const [k, v] of Object.entries(tunePage.rival(race.aiIdx))) ex.fo_ai_tune_set(k, v); if (ex.fo_gear() === 0) ex.fo_shift(1); if (ex.fo_rpm() < 60) ex.fo_ignite(); } els.audioStatus.dataset.rivalState = 'SYNTH ONLY'; }
+  else { if (workletOk) ctl({ t: 'raceStop' }); else ex.fo_race_stop(); els.audioStatus.dataset.rivalState = 'OFF'; ctlShift(1); }
   race.start(performance.now() / 1000); raceHud(); forceBrake = isStanding(mode); sendPedals(); setLamps(-1); els.preBeam.classList.remove('on'); els.stageBeam.classList.remove('on'); els.raceSplits.textContent = ''; raceProgress();
   raceShowBtns(false, false, false, false);
   els.raceInfo.textContent = isStanding(mode) ? 'Hold BRAKE + floor the GAS… release BRAKE at green!' : mode === 'burnout' ? 'Hold BRAKE + GAS — heat builds, tires spin; lift to save.' : 'Auto-roll to speed; three honks, then GO!'; raceLive(els.raceInfo.textContent);
@@ -644,21 +646,19 @@ els.raceChute.addEventListener('click', () => { if (race && race.phase === 'done
 els.raceShutdown.addEventListener('click', () => { if (race && race.phase === 'done' && !race.shutdown) { race.shutdown = true; street.chute = 1; ctlStreet(KEYS.chute, 1); els.raceChute.classList.add('on'); els.raceChute.setAttribute('aria-pressed', 'true'); els.chuteBtn.classList.add('on'); els.chuteBtn.setAttribute('aria-pressed', 'true'); forceBrake = true; sendPedals(); ctlAiPedals(0, 1, 0); if (workletOk ? telem.running : ex.fo_running()) ctlIgnite(); els.raceInfo.textContent = 'SHUTDOWN — parachute + brakes'; raceLive(els.raceInfo.textContent); } });
 els.raceExit.addEventListener('click', raceExit);
 
-// --- audio positions, spaces and optional textures --------------------------
-function audioStatus(s) { els.audioStatus.textContent = s; els.audioStatus.dataset.state = s; }
-function selectRivalSamples(index) {
-  if (!rivalSamples || !ex) return;
-  const base = index < 0 ? ex.fo_build_base(-index - 1) : index, build = index < 0 ? -index - 1 : null;
-  rivalSamples.select(base, raceName(index, names, builds), { cylinders: telem.aiCylinders, kind: telem.aiKind, blown: telem.aiBlown, diesel: telem.aiDiesel, propeller: telem.aiPropeller, flap: telem.aiFlap }, build);
+// --- audio positions, spaces and component diagnostics ---------------------
+function audioStatus(s) {
+  els.audioStatus.textContent = s; els.audioStatus.dataset.state = s;
+  els.audioStatus.dataset.playerSynth = '1'; els.audioStatus.dataset.rivalSynth = '1';
+  els.audioStatus.dataset.playerFit = 'synth'; els.audioStatus.dataset.rivalFit = 'synth';
+  els.audioStatus.dataset.playerPack = ''; els.audioStatus.dataset.rivalPack = ''; els.audioStatus.dataset.rivalState = 'OFF';
 }
-function sampleTick() {
-  if (!samples || !actx) return;
+function audioTick() {
+  if (!actx) return;
   const t = workletOk ? telem : telemetry(ex, race ? race.gap || 0 : 0), lift = liftTracker.update(t, 0.033).lift;
-  samples.tick(t, lift); els.audioStatus.dataset.lift = lift.toFixed(3); els.audioStatus.dataset.playerSynth = samples.synthLevel.toFixed(2);
-  if (rivalSamples) {
-    const rt = { rpm: t.aiRpm || 0, throttle: t.aiThrottle || 0, idle: t.aiIdle || 800, redline: t.aiRedline || 6500, cylinders: t.aiCylinders || 0, kind: t.aiKind || 0, blown: t.aiBlown || 0, boost: t.aiBoost || 0, bov: t.aiBov || 0, running: !!t.raceActive && !!(t.aiRunning || t.aiRpm > 0), starter: t.aiStarter || 0, limiter: t.aiLimiter || 0, cut: t.aiCut || 0, shifting: t.aiShifting || 0, shiftProgress: t.aiShiftProgress || 0, valve: t.aiValve || 0, doppler: rivalDoppler(t) };
-    const rl = rivalLiftTracker.update(rt, 0.033).lift; rivalSamples.tick(rt, rl); els.audioStatus.dataset.rivalLift = rl.toFixed(3); els.audioStatus.dataset.rivalSynth = rivalSamples.synthLevel.toFixed(2);
-  }
+  els.audioStatus.dataset.lift = lift.toFixed(3);
+  const rt = { rpm: t.aiRpm || 0, throttle: t.aiThrottle || 0, idle: t.aiIdle || 800, redline: t.aiRedline || 6500, running: !!t.raceActive && !!(t.aiRunning || t.aiRpm > 0) };
+  els.audioStatus.dataset.rivalLift = rivalLiftTracker.update(rt, 0.033).lift.toFixed(3);
 }
 function setMic(v) {
   mic = v; if (graph) graph.setMic(v); ctlSet('mic', v);

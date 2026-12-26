@@ -315,6 +315,29 @@
   #shifter.grind #knob { background: #e5322d; border-color: #e5322d; }
   @keyframes grind { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
   @media (prefers-reduced-motion: reduce) { #shifter.grind { animation: none; } #knob { transition: none; } }
+  #tunePanel { background: #1c1e24; border: 1px solid #343845; border-radius: 10px; padding: 8px; }
+  #tunePanel[hidden] { display: none; }
+  #tunePanel .panel-head { display: flex; align-items: center; justify-content: space-between; color: #ffb000; font-size: 11px; font-weight: 800; letter-spacing: .1em; }
+  .tune-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+  .tune-actions .tog { flex: 1 1 70px; min-height: 34px; font-size: 10px; }
+  .tune-actions select, #tuneCode { min-width: 0; min-height: 34px; border: 1px solid #3c4252; border-radius: 6px; background: #101114; color: #e8e8e8; font: 11px ui-monospace, monospace; padding: 4px 6px; }
+  #tuneCode { flex: 1 1 140px; }
+  #tuneGroups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .tune-group { min-width: 0; border: 1px solid #343845; border-radius: 6px; padding: 5px; }
+  .tune-group h3 { margin: 0 0 4px; color: #ffb000; font-size: 10px; letter-spacing: .09em; }
+  .tune-field { display: grid; grid-template-columns: minmax(66px, 1fr) minmax(62px, 1fr) 56px; gap: 4px; align-items: center; min-height: 28px; font-size: 10px; color: #c9cedb; }
+  .tune-field label { min-width: 0; }
+  .tune-field input { width: 100%; min-width: 0; accent-color: #ffb000; }
+  .tune-field output { text-align: right; color: #e8e8e8; font: 10px ui-monospace, monospace; white-space: nowrap; }
+  #tuneDyno { margin: 6px 0 0; white-space: pre; overflow-x: auto; color: #b9f2c0; background: #101114; padding: 6px; border-radius: 5px; font: 11px/1.25 ui-monospace, monospace; }
+  #tuneStatus { margin: 4px 0; min-height: 15px; color: #9aa0b0; font-size: 10px; }
+  @media (max-width: 700px), (max-height: 520px) and (pointer: coarse) {
+    #tunePanel { flex: none; margin: 0; order: 0; }
+    #tuneGroups { grid-template-columns: 1fr; }
+    .tune-field { min-height: 44px; grid-template-columns: minmax(90px, 1fr) minmax(80px, 1.2fr) 65px; }
+    .tune-field input { height: 44px; }
+    .tune-actions .tog { min-height: 44px; }
+  }
 </style>
 </head>
 <body>
@@ -370,6 +393,7 @@
     <button id="raceBtn" class="tog" aria-expanded="false" aria-controls="racePanel">RACE</button>
     <button id="twoStepBtn" class="tog" aria-pressed="false">TWO-STEP 3500</button>
     <button id="streetBtn" class="tog" aria-expanded="false" aria-controls="streetPanel">STREET</button>
+    <button id="tuneBtn" class="tog" aria-expanded="false" aria-controls="tunePanel">TUNE</button>
     <button id="ignBtn" class="tog" aria-pressed="false">IGNITION</button>
     <button id="muteBtn" class="tog" aria-pressed="false">MUTE</button>
     <button id="audioBtn" class="tog" aria-expanded="false" aria-controls="audioPanel">AUDIO</button>
@@ -390,7 +414,7 @@
     <div class="audio-row"><span class="label">LAYERS</span>
       <button class="tog on" data-layer="intake" data-label="INTAKE">INTAKE 100%</button><button class="tog on" data-layer="tick" data-label="TICK">TICK 100%</button><button class="tog on" data-layer="turbo" data-label="TURBO">TURBO 100%</button><button class="tog on" data-layer="supercharger" data-label="WHINE">WHINE 100%</button><button class="tog on" data-layer="rival" data-label="RIVAL" aria-pressed="true" title="Rival racer volume">RIVAL 150%</button>
     </div>
-    <p id="audioStatus" aria-live="polite">SYNTH ONLY</p><p id="perfStatus">PERFORMANCE: START SOUND</p><p id="recordStatus" aria-live="polite"></p>
+    <p id="audioStatus" aria-live="polite" data-state="SYNTH ONLY" data-player-synth="1" data-rival-synth="1" data-player-fit="synth" data-rival-fit="synth" data-player-pack="" data-rival-pack="" data-rival-state="OFF" title="Engine and component sounds are synthesized live">SYNTH ONLY</p><p id="perfStatus">PERFORMANCE: START SOUND</p><p id="recordStatus" aria-live="polite"></p>
   </section>
 
   <section id="streetPanel" hidden aria-label="Street controls">
@@ -401,6 +425,12 @@
     <div class="street-row nitrous-row"><span class="label">NITROUS</span><button id="nosArmBtn" class="tog" aria-pressed="false">ARM</button><button id="nosSprayBtn" class="tog" aria-pressed="false">HOLD SPRAY</button><button id="nosPurgeBtn" class="tog" aria-pressed="false">HOLD PURGE</button><button id="nosRefillBtn" class="tog">REFILL</button></div>
     <div class="street-row sound-row"><span class="label">SOUND</span><button id="misfireBtn" class="tog" aria-pressed="false">MISFIRE</button><span id="feelReadout" class="feel-readout">THROTTLE / REV HANG / FLYWHEEL</span></div>
     <p id="streetReadout">HEAT 0% · GRIP 1.00 · N₂O 100%</p>
+  </section>
+
+  <section id="tunePanel" hidden aria-label="Tune page">
+    <div class="panel-head"><span>TUNE / LIVE DYNO</span><button class="panel-close" data-close-panel="tune" aria-label="Close tune page">×</button></div>
+    <div class="tune-actions"><label class="sr-only" for="tunePreset">Tune preset</label><select id="tunePreset"><option value="">PRESET</option><option>Stock</option><option>Street</option><option>Track</option><option>Drag</option><option>Drift</option><option>Sleeper</option><option>Max Effort</option></select><button id="tuneReset" class="tog">RESET</button><button id="tuneSave" class="tog">SAVE</button><button id="tuneLoad" class="tog">LOAD</button><button id="tuneShare" class="tog">SHARE</button><button id="tuneImport" class="tog">IMPORT</button><input id="tuneCode" aria-label="Tune share code" placeholder="Share code / FO1-…" autocomplete="off"></div>
+    <p id="tuneMeta" class="feel-readout"></p><div id="tuneGroups"></div><pre id="tuneDyno" aria-label="Live ASCII dyno"></pre><p id="tuneStatus" aria-live="polite">Changes apply live; stock values are restored on reset.</p>
   </section>
 
   <section id="racePanel" hidden data-mode="dig" aria-label="Race controls">
@@ -425,7 +455,7 @@
   <p class="hint">
     Hold GAS + BRAKE for launch control; TWO-STEP arms an adjustable limiter. Release BRAKE at green.
     Every control works held down and with several fingers at once — hold +/− to run through the gears.
-    Tap the engine name for 114 engines and 70 street builds, or ‹ › to flick through them.
+    Tap the engine name for 245 engines and 231 street builds, or ‹ › to flick through them.
     RACE adds dig, roll, speed timers, burnout and rival callouts; STREET controls boost, tires and nitrous. Headphones recommended.
   </p>
   </div>
