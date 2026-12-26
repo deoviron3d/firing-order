@@ -31,8 +31,8 @@ export class LiftTracker {
 }
 
 class Filter {
-  constructor() { this.z = 0; }
-  low(x, hz, rate = 48000) { const a = 1 - Math.exp(-2 * Math.PI * hz / rate); this.z += a * (x - this.z); return this.z; }
+  constructor() { this.z = 0; this.hz = 0; this.a = 0; }
+  low(x, hz, rate = 48000) { if (hz !== this.hz) { this.hz = hz; this.a = 1 - Math.exp(-2 * Math.PI * hz / rate); } this.z += this.a * (x - this.z); return this.z; }
   high(x, hz, rate = 48000) { return x - this.low(x, hz, rate); }
 }
 
@@ -44,6 +44,7 @@ export class FoMixer {
     this.blowerFilter = new Filter(); this.airLow = new Filter(); this.airHigh = new Filter(); this.bovFilter = new Filter();
     this.delay = new Float32Array(32); this.delayPos = 0; this.phase = 0; this.tickPhase = 0; this.tick = 0; this.pop = 0;
     this.seed = 0x6d2b79f5; this.crackle2x = new Crackle2x();
+    this.tickFall = Math.exp(-1 / (rate * 0.006)); this.popFall = Math.exp(-1 / (rate * 0.018));
   }
   noise() { let x = this.seed; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed = x >>> 0; return (this.seed / 0x100000000) * 2 - 1; }
   config(mic, gains, crackle) {
@@ -71,7 +72,7 @@ export class FoMixer {
       const tickRate = Math.max(8, rpm / 60 * Math.max(2, (t.cylinders || 4) / 2));
       this.tickPhase += tickRate / this.rate;
       if (this.tickPhase >= 1) { this.tickPhase -= 1; this.tick = 1; }
-      this.tick *= Math.exp(-1 / (this.rate * 0.006));
+      this.tick *= this.tickFall;
       const tickNoise = this.mechFilter.high(noise, 650, this.rate);
       tick = mech * mic.tick + (this.budget >= 2 ? tickNoise * this.tick * idleWeight * (1 - throttle * 0.75) * 0.026 : 0);
       const rawBlower = this.blowerFilter.low(blower, 6500, this.rate) * mic.blower;
@@ -93,7 +94,7 @@ export class FoMixer {
         const density = (2 + 13 * tune) * this.liftValue * n;
         if (this.noise() > 1 - density / this.rate * 2) this.pop = 0.6 + 0.4 * Math.abs(this.noise());
       }
-      this.pop *= Math.exp(-1 / (this.rate * 0.018));
+      this.pop *= this.popFall;
       if (this.crackle && this.pop > 0.0001) {
         const crackle = this.crackle2x.process(this.pop * this.noise() * 0.055 * tune * (this.mic === 'cabin' ? 0.4 : 1));
         l += crackle; r += crackle * 0.8;
@@ -137,7 +138,7 @@ export function telemetry(x, gap = 0) {
     aiBoost: x.fo_ai_get ? x.fo_ai_get(16) : 0, aiBoostMax: x.fo_ai_get ? x.fo_ai_get(17) : 0,
     aiBov: x.fo_ai_get ? x.fo_ai_get(18) : 0, aiCrackleTune: x.fo_ai_get ? x.fo_ai_get(19) : 0,
     aiPropeller: x.fo_ai_get ? x.fo_ai_get(20) : 0, aiFlap: x.fo_ai_get ? x.fo_ai_get(21) : 0,
-    aiShiftProgress: x.fo_ai_get ? x.fo_ai_get(22) : 0,
+    aiShiftProgress: x.fo_ai_get ? x.fo_ai_get(22) : 0, aiFault: x.fo_ai_get ? x.fo_ai_get(23) : 0,
     webMode: x.fo_street_get ? x.fo_street_get(0) : 0, launch: x.fo_street_get ? x.fo_street_get(1) : 0,
     limiter: x.fo_street_get ? x.fo_street_get(2) : 0, heat: x.fo_street_get ? x.fo_street_get(3) : 0,
     grip: x.fo_street_get ? x.fo_street_get(4) : 0, smoke: x.fo_street_get ? x.fo_street_get(5) : 0,
@@ -192,14 +193,17 @@ export class FoEngineRenderer {
       this.left[j] = this.mixed[0][0]; this.right[j] = this.mixed[1][0]; this.rival[j] = a[i];
     }
   }
+  at(b, j, f) {                                    // cubic between samples: a 44.1 kHz phone keeps its treble
+    const m = this.mask, x1 = b[j & m]; if (!f) return x1;
+    const x0 = b[(j - 1) & m], x2 = b[(j + 1) & m], x3 = b[(j + 2) & m], c = (x2 - x0) * 0.5, v = x1 - x2, w = c + v, a = w + v + (x3 - x1) * 0.5;
+    return (((a * f) - (w + a)) * f + c) * f + x1;
+  }
   render(l, r, rival, frames) {
     this.fired = false;
-    while (this.writePos - this.readPos < Math.ceil(frames * this.ratio)) this.core();
+    while (this.writePos - this.readPos < Math.ceil(frames * this.ratio) + (this.ratio === 1 ? 0 : 3)) this.core();
     for (let n = 0; n < frames; n++) {
-      const j = Math.floor(this.readPos), f = this.readPos - j, a = j & this.mask, b = (j + 1 < this.writePos ? j + 1 : j) & this.mask;
-      l[n] = this.left[a] * (1 - f) + this.left[b] * f;
-      r[n] = this.right[a] * (1 - f) + this.right[b] * f;
-      if (rival) rival[n] = this.rival[a] * (1 - f) + this.rival[b] * f;
+      const j = Math.floor(this.readPos), f = this.readPos - j;
+      l[n] = this.at(this.left, j, f); r[n] = this.at(this.right, j, f); if (rival) rival[n] = this.at(this.rival, j, f);
       this.readPos += this.ratio;
     }
     if (this.readPos > 1e9) { const drop = Math.floor(this.readPos); this.readPos -= drop; this.writePos -= drop; }
@@ -212,14 +216,25 @@ export class FoMaster {
     this.delay = Math.max(1, Math.round(rate * 0.002)); this.l = new Float32Array(this.delay); this.r = new Float32Array(this.delay);
     this.qv = new Float32Array(this.delay + 2); this.qp = new Int32Array(this.delay + 2); this.qh = 0; this.qt = 0;
     this.satPrevL = 0; this.satPrevR = 0; this.satZL = 0; this.satZR = 0; this.peak = 0; this.peakFrames = 0;
+    this.up = 1 - Math.exp(-1 / (rate * 0.012)); this.down = 1 - Math.exp(-1 / (rate * 0.16)); this.free = 1 - Math.exp(-1 / (rate * 0.12));
+    this.bass = false; this.bassMix = 0; this.lo = [new Filter(), new Filter(), new Filter()]; this.hi = [new Filter(), new Filter(), new Filter()]; this.loEnv = 0;
+  }
+  // The ear hears a low note from its overtones alone. Small speakers get those in place of the bass they cannot play.
+  phoneBass(m) {
+    const f = this.lo, h = this.hi, rate = this.rate, low = f[2].high(f[1].low(f[0].low(m, 130, rate), 130, rate), 28, rate), size = Math.abs(low);
+    this.loEnv += (size - this.loEnv) * (size > this.loEnv ? 0.004 : 0.0006);
+    const drive = low / (this.loEnv + 1e-3), over = this.loEnv * (Math.abs(drive) + 0.6 * drive * Math.abs(drive) / (1 + 0.3 * Math.abs(drive)));
+    return 1.5 * h[2].low(h[1].high(h[0].high(over, 150, rate), 110, rate), 750, rate) - 0.45 * low;
   }
   process(l, r, outL, outR) {
     const n = l.length, qlen = this.qv.length;
     for (let i = 0; i < n; i++) {
-      const x = l[i] || 0, y = r[i] || 0, power = (x * x + y * y) * 0.5;
-      this.env += (power - this.env) * (power > this.env ? 1 - Math.exp(-1 / (this.rate * 0.012)) : 1 - Math.exp(-1 / (this.rate * 0.16)));
+      let x = l[i] || 0, y = r[i] || 0;
+      if (this.bass || this.bassMix > 1e-4) { this.bassMix += ((this.bass ? 1 : 0) - this.bassMix) * 0.0005; const b = this.phoneBass((x + y) * 0.5) * this.bassMix; x += b; y += b; }
+      const power = (x * x + y * y) * 0.5;
+      this.env += (power - this.env) * (power > this.env ? this.up : this.down);
       const rms = Math.sqrt(this.env), target = rms > 0.52 ? Math.pow(0.52 / rms, 1 - 1 / 2.2) : 1;
-      this.comp += (target - this.comp) * (target < this.comp ? 1 - Math.exp(-1 / (this.rate * 0.012)) : 1 - Math.exp(-1 / (this.rate * 0.16)));
+      this.comp += (target - this.comp) * (target < this.comp ? this.up : this.down);
       const sat = (v) => v / (1 + 0.045 * Math.abs(v)), xl = x * this.comp, xr = y * this.comp;
       const halfL = sat((this.satPrevL + xl) * 0.5), halfR = sat((this.satPrevR + xr) * 0.5), fullL = sat(xl), fullR = sat(xr);
       this.satZL += (halfL - this.satZL) * 0.65; this.satZR += (halfR - this.satZR) * 0.65; const firstL = this.satZL, firstR = this.satZR;
@@ -232,7 +247,7 @@ export class FoMaster {
       this.qv[this.qt] = v; this.qp[this.qt] = this.pos; this.qt = (this.qt + 1) % qlen;
       const peak = this.qv[this.qh]; this.pos++;
       const want = peak > 0.94 ? 0.94 / peak : 1;
-      this.limit += (want - this.limit) * (want < this.limit ? 0.45 : 1 - Math.exp(-1 / (this.rate * 0.12)));
+      this.limit += (want - this.limit) * (want < this.limit ? 0.45 : this.free);
       const d = this.pos % this.delay, gl = this.l[d] * this.limit, gr = this.r[d] * this.limit;
       outL[i] = Math.abs(gl) < 0.97 ? gl : Math.sign(gl) * (0.97 + 0.02 * Math.tanh((Math.abs(gl) - 0.97) / 0.02));
       outR[i] = Math.abs(gr) < 0.97 ? gr : Math.sign(gr) * (0.97 + 0.02 * Math.tanh((Math.abs(gr) - 0.97) / 0.02));

@@ -40,6 +40,7 @@ export class StreetAudio {
     this.rattleZ = 0; this.rattlePhase = 0; this.rattleEnv = 0; this.dronePhase = 0; this.prevPedal = 0; this.pedalSmooth = 0; this.lash = 0; this.lastLash = 0;
     this.pop = 0; this.crackle = new Crackle2x(); this.budget = new VoiceBudget(); this.gains = { road: 1, wind: 1, rattle: 1, cylinder: 1 };
     this.shared = null; this.header = null; this.layers = null; this.read = 0; this.available = 0; this.threadGeneration = -1; this.threadIndex = 0; this.threadHits = 0; this.threadMiss = 0; this.cylinderHits = 0;
+    this.frame = [0, 0, 0]; this.lashFall = Math.exp(-1 / (rate * 0.035)); this.popFall = Math.exp(-1 / (rate * 0.014));
   }
   noise() { let x = this.seed; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed = x >>> 0; return this.seed / 0x100000000 * 2 - 1; }
   setWave(wave) { this.wave = wave; this.wavePhase = 0; }
@@ -59,7 +60,7 @@ export class StreetAudio {
     const generation = Atomics.load(this.header, 2); if (generation !== this.threadGeneration) { this.threadGeneration = generation; this.read = Atomics.load(this.header, 0); this.available = 0; }
     if (this.read >= this.available) this.available = Atomics.load(this.header, 1);
     if (this.available <= this.read) { this.threadMiss++; return null; }
-    const j = this.read % RING; this.threadIndex = j; this.read++; Atomics.store(this.header, 0, this.read); this.threadHits++; return [this.layers[0][j], this.layers[1][j], this.layers[2][j]];
+    const j = this.read % RING; this.threadIndex = j; this.read++; Atomics.store(this.header, 0, this.read); this.threadHits++; const o = this.frame; o[0] = this.layers[0][j]; o[1] = this.layers[1][j]; o[2] = this.layers[2][j]; return o;
   }
   cylinder(c, fallback) {
     if (this.budget.level < 2) return 0;
@@ -98,7 +99,7 @@ export class StreetAudio {
     this.pedalSmooth += (pedal - this.pedalSmooth) * 0.0007;
     if (Math.abs(pedal - this.pedalSmooth) > 0.12 && gear && speed > 3 && !this.lash) this.lash = Math.min(1, Math.abs(pedal - this.pedalSmooth) * 3);
     if ((t.lash || 0) !== this.lastLash) { if (gear && speed > 3) this.lash = Math.max(this.lash, 0.7); this.lastLash = t.lash || 0; }
-    this.prevPedal = pedal; this.lash *= Math.exp(-1 / (this.rate * 0.035));
+    this.prevPedal = pedal; this.lash *= this.lashFall;
     const lash = this.lash * n * 0.10;
     let pulse = 0;
     if (this.wave && rpm > 100) {
@@ -118,7 +119,7 @@ export class StreetAudio {
       const density = (t.flame > 0.05 ? 26 : (3 + 9 * (t.crackleTune || 0)) * (0.30 + 0.70 * (t.load || 0))) * Math.max(t.flame || 0, t.lift || 0);
       if (this.noise() > 1 - density / this.rate * 2) this.pop = 0.65 + 0.35 * Math.abs(this.noise());
     }
-    this.pop *= Math.exp(-1 / (this.rate * 0.014));
+    this.pop *= this.popFall;
     if (crackle && this.pop > 0.0001) pop = this.crackle.process(this.pop * n * 0.10 * (mic === 'cabin' ? 0.45 : 1));
     const purge = t.purge ? n * 0.055 : 0;
     const buffet = t.window && mic === 'cabin' ? ((this.buffetZ - this.buffetY) * 0.8 + Math.sin(this.phase * 2 * Math.PI) * 0.12) * sp * sp * 0.18 : 0;

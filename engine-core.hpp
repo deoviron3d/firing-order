@@ -505,6 +505,9 @@ public:
             const double n = clampd(rpm() / spec.redline, 0, 1.05);
             const double swell = 1 + thr * (0.66 * n - 0.48) - (1 - thr) * std::max(idleHush, 0.38 * smooth01((n - 0.18) / 0.4)), k = 0.9 * spec.steep;
             exL = ::bite(exL * swell, k); exR = ::bite(exR * swell, k);
+            // Thin steel rings when the pulses hit it: the rasp of a hard-worked exhaust.
+            const double hit = steel * thr * thr * n;
+            exL += hit * (wallL[0].run(exL) + 0.7 * wallL[1].run(exL)); exR += hit * (wallR[0].run(exR) + 0.7 * wallR[1].run(exR));
         }
         exL *= spec.exLevel; exR *= spec.exLevel;
         layerBlower = blowerSound();
@@ -534,6 +537,7 @@ private:
         bool   armed = true, burning = false, firing = false;
         double Ux = 0;                                     // last exhaust flow
         double trim = 1;                                   // each cylinder is a little different
+        double drift = 0;                                  // and wanders over a few cycles
         int    idx = 0; bool dead = false;                   // firing index; dead = deactivated
         double Pcc = PATM;                                 // crankcase pressure (two-stroke)
         double lastPh = 0;
@@ -591,7 +595,8 @@ private:
     double bovPhase = 0, bovT = 0, bovAmp = 0, lastThr = 0;
     double phTurbo = 0, phBlower = 0, phGear = 0, phStart = 0, phProp = 0;
     OnePole bovLp, bovHp, propLp, propHp, whLp, roadLp, windLp, windHp, scrubLp, valveLpL, valveLpR;
-    Biquad sq1, sq2;
+    Biquad sq1, sq2, wallL[2], wallR[2];               // squeal; the ring of the exhaust's walls
+    double steel = 0;
     double sqEnv = 0, sqWander = 0, clunk = 0;
     int    sqTick = 0;
     double wob = 0;
@@ -679,6 +684,10 @@ private:
         valveLpL.set(1100); valveLpR.set(1100);   // shut valve: bright exhaust turned to a cruise murmur
         roadLp.set(260); windLp.set(900); windHp.set(250); scrubLp.set(2600);
         sway.set(2.5); soft.set(2600); wet.set(3500); cheeks.bandpass(250, 1.1, SR);
+        const double own = std::fmod(spec.litres * 7.31 + n * 0.37, 1.0);                      // every system rings at its own notes
+        wallL[0].bandpass(1450 + 700 * own, 7, SR); wallR[0].bandpass(1510 + 700 * own, 7, SR);
+        wallL[1].bandpass(2700 + 900 * own, 9, SR); wallR[1].bandpass(2830 + 900 * own, 9, SR);
+        steel = spec.diesel ? 1.2 : 2.8 * clampd(1.7 - 0.7 * spec.steep, 0.3, 1.0);    // open race pipes are bright enough
         sq1.bandpass(815, 14, SR); sq2.bandpass(1240, 11, SR);
 
         const double perCycle = spec.kind == Kind::TwoStroke ? 2 : 1;
@@ -1020,6 +1029,8 @@ private:
         const double fuelMix = 2.55e6;                                   // J per kg of mixture
         double eff = 1, late = 0;
         c.burning = false;
+        c.drift = 0.88 * c.drift + 0.475 * rng.gauss();                 // slow swirl and mixture changes, about 1 wide
+        const double each = clampd(1 + 0.045 * c.drift, 0.86, 1.14) * c.trim;
         if (web.mode && web.two && launchHold && limiting && spec.diesel) return;
 
         if (spec.diesel) {
@@ -1027,7 +1038,7 @@ private:
             if (spec.limitStyle != Limit::Soft && limiting) return;
             if (web.mode && web.misfire && rng.uni() < 0.07 * (1 - 0.6 * pedal)) { ++web.missed; return; }
             double full = c.mf * 1.75e6;
-            c.Q = full * std::min(1.0, thr) * (1 + spec.burnVar * (1 + 0.8 * coldNow) * rng.gauss()) * c.trim;
+            c.Q = full * std::min(1.0, thr) * (1 + spec.burnVar * (1 + 0.8 * coldNow) * rng.gauss()) * each;
             c.Q *= 1 - 0.35 * shiftEase;
             if (softCut > 0) c.Q *= 1 - 0.92 * softCut;
             if (rpm() > spec.redline * 0.97) c.Q *= clampd((spec.redline * 1.03 - rpm()) / (spec.redline * 0.06), 0, 1);
@@ -1063,13 +1074,13 @@ private:
             if (catchT <= 0) banks[c.s.bank].fuel += c.mf * (0.25 + crack);        // unburnt mixture leaves
             return;
         }
-        c.Q = c.mf * fuelMix * clampd(eff, 0.1, 1.25) * c.trim * idleSpark;
+        c.Q = c.mf * fuelMix * clampd(eff, 0.1, 1.25) * each * idleSpark;
         double adv = 9 + 17 * n + 6 * (1 - clampd(pPlenum / PATM, 0, 1)) - 6 * dil;
         if (spec.boostBar > 0) adv -= 5 * boost / (spec.boostBar * 1e5);
         adv += tune.timing - 10 * shiftEase;
         if (softCut > 0) adv -= 42 * softCut;                 // retarded towards (and past) TDC
         if (lagOn) adv -= 18 * spec.antilag;
-        c.burnStart = -adv + late;
+        c.burnStart = -adv + late + 1.3 * c.drift;
         c.burnDur = spec.burnDur * (1 + 0.55 * dil) * (1 + 0.08 * steady * rng.gauss());
         c.burning = c.firing = true; c.xb = 0;
         c.mf *= 0.02;                                                    // burnt: no longer fresh mixture
@@ -3337,7 +3348,7 @@ public:
         for (auto& f : dcOut) f.z = 0;
         for (int c = 0; c < 2; ++c) { clearBiquad(boom[c]); clearBiquad(wall[c]); clearBiquad(exLp[c]); clearBiquad(exLpO[c]); clearBiquad(shelf[c]); clearBiquad(pres[c]); }
         clearBiquad(inLp); clearBiquad(meLp); clearBiquad(inLpO); clearBiquad(meLpO);
-        std::memset(hist, 0, sizeof hist); pos = 0; env = 0; gain = 0.3; presDb = 0; limGain = 1; limPos = 0; limHold = 0; limPeak = 0; std::memset(limHist, 0, sizeof limHist);
+        std::memset(hist, 0, sizeof hist); pos = 0; env = 0; gain = 0.3; presDb = 0; airTick = 0; airRng = Rng{}; for (int c = 0; c < 2; ++c) air[c] = airNow[c] = 0; limGain = 1; limPos = 0; limHold = 0; limPeak = 0; std::memset(limHist, 0, sizeof limHist);
     }
 
     void render(Engine& e, float* out, int frames, double fade0 = 1, double fade1 = 1, float* layers = nullptr) {
@@ -3399,6 +3410,8 @@ public:
             for (int i = 0; i < 4; ++i) fdn[i].write((i & 1 ? R : L) * 0.5 + f[i] - 0.5 * sum);
             L += wet * (f[0] + f[2] - f[3]) * 1.4; R += wet * (f[1] + f[3] - f[2]) * 1.4;
             if (m != 2) {   // chest weight + load presence (the cabin already booms)
+                if ((airTick++ & 63) == 0) for (double& a : air) a += 0.024 * (airRng.gauss() * 6.5 - a);   // open air shimmers at a few Hz
+                L *= 1 + 0.05 * (airNow[0] += 0.002 * (air[0] - airNow[0])); R *= 1 + 0.05 * (airNow[1] += 0.002 * (air[1] - airNow[1]));
                 L = pres[0].run(shelf[0].run(L));
                 R = pres[1].run(shelf[1].run(R));
             }
@@ -3450,6 +3463,7 @@ private:
     OnePole fdLp[4], dcOut[2], slapLp[2];
     Biquad boom[2], wall[2], exLp[2], exLpO[2], shelf[2], pres[2], inLp, meLp, inLpO, meLpO;
     double env = 0.0, gain = 0.3;
+    Rng airRng; double air[2]{}, airNow[2]{}; unsigned airTick = 0;
     double presDb = 0;               // smoothed load-presence gain, set per render() call
     static double limit(double x) {                                           // safety only: clean to 0.88, then rounds off
         const double a = std::fabs(x);
@@ -3559,10 +3573,115 @@ struct RaceMode { const char* name; double metres; int skill; };              //
     return 6.27 * std::cbrt(s.mass * 2.2046 / std::max(hp, 5.0)) + 1.2 / std::max(s.grip, 0.3) - 1.2;
 }
 
+enum class Fault { None, Bog, Spin, MissedShift, RedLight, Lift };
+
+// The rival behind the wheel. Nothing here is scripted: feet and hands work late and a little wrong,
+// so wheelspin, bogging and missed gears happen when the driver earns them.
+class RivalDriver {
+public:
+    Fault fault = Fault::None;
+    double react = 0.3;                                        // seconds after green; below zero is a red light
+
+    void meet(double skillNow, uint32_t seed) {                // somebody new
+        rng.s = seed | 1u; for (int i = 0; i < 4; ++i) rng.next();
+        skill = clampd(skillNow + 0.08 * rng.gauss(), 0, 1); hurry = 0; launchTrim = 1 + mix(0.16, 0.03) * rng.gauss(); quits = rng.uni() < mix(0.5, 0.05);
+        line();
+    }
+    void line() {                                              // back on the start line
+        fault = Fault::None; blipT = 0; blip = 0.5; felt = foot = spinT = bogT = missT = limT = 0; gearSeen = 0; revs = 0.3; lost = false;
+        const double slow = -mix(0.13, 0.015) * std::log(1 - 0.98 * rng.uni());        // most starts are alike, a few are asleep
+        react = std::max(0.02, mix(0.30, 0.045) + mix(0.07, 0.022) * rng.gauss() + slow - 0.05 * hurry);
+        if (rng.uni() < 0.03 + 0.10 * std::max(0.0, hurry)) react = -0.03 - 0.12 * rng.uni();      // went on the last amber
+    }
+    void learn(bool won) {                                     // remembers the last run
+        if (fault == Fault::Spin) launchTrim *= 0.86;
+        if (fault == Fault::Bog)  launchTrim *= 1.15;
+        launchTrim = clampd(launchTrim, 0.6, 1.4);
+        hurry = clampd(fault == Fault::RedLight ? hurry - 0.6 : won ? 0.5 * hurry : hurry + 0.35, -0.5, 1);
+    }
+    // since: seconds since letting go (below zero: on the line). ahead: metres in front. left: metres to the finish.
+    void drive(Engine& him, double since, double ahead, double left, double dt, bool standing = true) {
+        const Telemetry b = him.telemetry(); const EngineSpec& s = him.spec;
+        const double red = s.limiterRpm > 0 ? s.limiterRpm : s.redline;
+        const bool selfShift = s.converter || s.gearbox == Gearbox::Auto || s.gearbox == Gearbox::CVT;
+        him.setAutomatic(selfShift); him.setClutch(0);
+        if (standing) him.setLine(since < 0);
+        if (since < 0 && !standing) { foot = 0.4; him.setBrake(0); him.setThrottle(foot); return; }  // rolling side by side, waiting for the horn
+        if (since < 0) { stage(him, b, since, red, dt); return; }
+        if (fault == Fault::None && react < 0) fault = Fault::RedLight;
+        him.setBrake(left < -60 ? 0.35 : 0);
+        if (left <= 0) { foot = std::max(0.0, foot - dt / 0.12); him.setThrottle(foot); return; }    // over the line: lift, then brake
+
+        // The right foot: squeezes on, feels wheelspin a moment late, backs out, and creeps in again.
+        felt += (std::fabs(b.slip) - felt) * std::min(1.0, dt / mix(0.26, 0.09));
+        const double ease = clampd((felt - mix(0.30, 0.15)) * 2.6, 0, mix(0.62, 0.80));
+        double to = 1 - ease;
+        if (ahead > 45 && left < 80) to = 0.55;                                                       // won it: coasts home
+        if (!lost && quits && ahead < -45 && left > 20) { lost = true; if (fault == Fault::None) fault = Fault::Lift; }
+        if (lost) to = 0.35;
+        foot += clampd(to - foot, -dt / 0.12, dt / (foot < 0.75 ? mix(0.55, 0.22) : 0.30));
+
+        if (standing && since < 2.5 && fault == Fault::None) {
+            spinT = std::fabs(b.slip) > 0.50 ? spinT + dt : std::max(0.0, spinT - dt);
+            bogT  = !s.converter && since > 0.25 && b.rpm < s.idle + 0.08 * (red - s.idle) && b.gear == 1 ? bogT + dt : 0;
+            if (spinT > 0.60) fault = Fault::Spin; else if (bogT > 0.40) fault = Fault::Bog;
+        }
+        double gas = foot, clutch = 0;
+        if (!selfShift) gas = hands(him, b, s, red, ahead, left, dt, gas, clutch);
+        him.setClutch(clutch); him.setThrottle(gas);
+    }
+
+private:
+    Rng rng;
+    double skill = 0.5, hurry = 0, launchTrim = 1;             // hurry: how badly this one wants it
+    double blipT = 0, blip = 0.5, felt = 0, foot = 0, spinT = 0, bogT = 0, missT = 0, limT = 0, revs = 0.3, point = 0.96;
+    int gearSeen = 0; bool quits = false, lost = false, slips = false;
+
+    double mix(double rookie, double pro) const { return rookie + (pro - rookie) * skill; }
+
+    void stage(Engine& him, const Telemetry& b, double since, double red, double dt) {
+        const EngineSpec& s = him.spec;
+        him.setBrake(1); him.setTraction(false);
+        if (since < -1.9) {                                     // nerves: blips at the line
+            blipT -= dt;
+            if (blipT <= 0) { blip = blip > 0.1 ? 0 : 0.30 + 0.45 * rng.uni(); blipT = blip > 0 ? 0.12 + 0.14 * rng.uni() : 0.35 + 0.8 * rng.uni(); }
+            him.setThrottle(blip); foot = 0; return;
+        }
+        if (s.launchCtl && skill > 0.35) { him.setThrottle(1); foot = 0.8; return; }     // the car holds the revs
+        // By foot: chase the launch revs, never quite steady. Grip and a turbo ask for more.
+        const double at = (s.converter ? 0.24 : 0.20 + 0.16 * s.grip * (s.drive == Drive::All ? 1.7 : 1.0) + (s.blown == Blown::Turbo ? 0.12 : 0)) * launchTrim;
+        const double want = s.idle + clampd(at, 0.12, 0.75) * (red - s.idle) * (1 + mix(0.07, 0.02) * std::sin(since * 7.3));
+        revs = clampd(revs + (want - b.rpm) / red * 2.2 * dt, 0.03, 0.7);
+        foot = clampd(revs + (want - b.rpm) / red * 1.6, 0, 0.72);
+        him.setThrottle(foot);
+    }
+    double hands(Engine& him, const Telemetry& b, const EngineSpec& s, double red, double ahead, double left, double dt, double gas, double& clutch) {
+        const bool stick = s.gearbox == Gearbox::Manual && s.shiftTime >= 0.1;
+        const double heat = 1 + 0.6 * std::max(0.0, hurry) + (std::fabs(ahead) < 6 && left < 200 ? 0.5 : 0);     // a close race makes hands clumsy
+        if (missT > 0) {                                         // it did not go in: clutch down, revs flare, try again
+            missT -= dt; clutch = 1;
+            if (missT <= 0) { him.shift(+1); clutch = 0; }
+            return missT > 0.25 ? 0.45 : 0.1;
+        }
+        if (b.shifting || b.gear <= 0 || b.gear >= s.gears) { limT = 0; return gas; }
+        if (gearSeen != b.gear) {                                 // decide where to change this one
+            gearSeen = b.gear; limT = 0;
+            point = mix(0.935, 0.978) + mix(0.035, 0.008) * heat * rng.gauss();
+            slips = stick && rng.uni() < mix(0.075, 0.006) * heat;
+        }
+        limT = b.rpm > red * 0.90 && (b.limiter || b.rpm > red * 0.985) ? limT + dt : std::max(0.0, limT - 0.5 * dt);   // ran into the limiter: a beat later the hand moves
+        if (b.rpm > red * point || limT > mix(0.22, 0.05) || (b.gear == 1 && felt > 0.35 && b.rpm > red * 0.80)) {
+            if (slips) { slips = false; missT = 0.35 + 0.35 * rng.uni(); if (fault == Fault::None) fault = Fault::MissedShift; clutch = 1; return 0.2; }
+            him.shift(+1);
+        }
+        return gas;
+    }
+};
+
 class DragRace {
 public:
     enum class Phase { Off, Staging, Running, Done };
-    enum class Fault { None, Bog, Spin, MissedShift, RedLight };
+    using Fault = ::Fault;
     enum class Rate  { None, Early, Perfect, Late };
     enum class Cue   { None, Amber, Green, Foul, Pass, Win, Lose };
     struct Car { double metres = 0, react = -1, ft60 = 0, eighth = 0, line = 0, trap = 0; double et() const { return line > 0 ? line - react : 0; } };
@@ -3573,22 +3692,17 @@ public:
         int shifts = 0, perfect = 0; Rate rate = Rate::None; Fault fault = Fault::None;
     } v;
 
-    void start(double metres, int skill, uint32_t seed) {
+    void start(double metres, int skill, uint32_t seed, bool again = false) {      // again: same rival, with a memory
         v = View{}; v.phase = Phase::Staging; v.metres = metres; rng.s = seed | 1u; for (int i = 0; i < 4; ++i) rng.next();
-        t = 0; firstAmber = 1.2 + 1.3 * rng.uni(); faultT = 0; blipT = 0; blip = 0.6; dragMe = dragHim = 1; wasShifting = drafting = missed = limited = false; cue = Cue::None;
-        const double lo[] = {0.35, 0.18, 0.06}, hi[] = {0.75, 0.45, 0.17}, slips[] = {0.55, 0.28, 0.08}, at[] = {0.90, 0.965, 0.98};
-        const int k = std::max(0, std::min(2, skill));
-        react = lo[k] + (hi[k] - lo[k]) * rng.uni(); shiftAt = at[k]; gas = k == 0 ? 0.9 : 1.0;
-        if (rng.uni() < slips[k]) {
-            const double u = rng.uni();
-            next = u < 0.30 ? Fault::Bog : u < 0.60 ? Fault::Spin : u < 0.88 ? Fault::MissedShift : Fault::RedLight;
-        } else next = Fault::None;
-        if (next == Fault::RedLight) react = -0.04 - 0.10 * rng.uni();
+        t = 0; firstAmber = 1.2 + 1.3 * rng.uni(); dragMe = dragHim = 1; wasShifting = drafting = limited = false; cue = Cue::None;
+        const double level[] = {0.12, 0.55, 0.93};
+        if (again) { driver.learn(rivalWon); driver.line(); } else driver.meet(level[std::max(0, std::min(2, skill))], seed);
+        react = driver.react; rivalWon = false;
     }
     void stop() { v = View{}; }
     // The player lets go of the line. Too soon is a red light.
     void launch() {
-        if (v.phase == Phase::Staging) { v.foul = true; v.lights = 0; finish(Cue::Foul); }
+        if (v.phase == Phase::Staging) { v.foul = true; v.lights = 0; rivalWon = true; finish(Cue::Foul); }
         else if (v.phase == Phase::Running && v.me.react < 0) v.me.react = v.clock;
     }
     bool held() const { return v.phase == Phase::Staging || (v.phase == Phase::Running && v.me.react < 0); }
@@ -3602,14 +3716,16 @@ public:
         const double green = firstAmber + 1.5;
         v.clock = t - green;
         if (held()) me.setBrake(1);
-        me.setLine(held()); him.setLine(v.clock < react && v.phase != Phase::Done);
+        me.setLine(held());
         if (v.phase == Phase::Staging) {
             const int want = t < firstAmber ? 0 : std::min(4, 1 + static_cast<int>((t - firstAmber) / 0.5));
             if (want > v.lights) { v.lights = want; cue = want == 4 ? Cue::Green : Cue::Amber; if (want == 4) v.phase = Phase::Running; }
         }
-        if (v.phase == Phase::Done) { him.setThrottle(0.15); him.setBrake(0); me.setDragScale(1); him.setDragScale(1); v.rival.metres += b.kmh / 3.6 * dt; v.me.metres += a.kmh / 3.6 * dt; return; }
+        if (v.phase == Phase::Done) { driver.drive(him, v.clock - react, 0, v.foul ? 1e3 : -v.rival.metres, dt); me.setDragScale(1); him.setDragScale(1); v.rival.metres += b.kmh / 3.6 * dt; v.me.metres += a.kmh / 3.6 * dt; return; }
 
-        driveRival(him, b, dt);
+        if (v.clock >= react && v.rival.react <= -1) v.rival.react = react;
+        driver.drive(him, v.clock - react, v.rival.metres - v.me.metres, v.metres - v.rival.metres, dt);
+        v.fault = driver.fault;
         if (v.phase == Phase::Running && v.me.react >= 0) advance(v.me, a.kmh / 3.6, dt);
         if (v.rival.react > -1) advance(v.rival, b.kmh / 3.6, dt);
 
@@ -3627,15 +3743,15 @@ public:
         if ((meIn && himIn) || (meIn && v.clock > v.me.line + 6) || v.clock > 90) {
             v.won = meIn && (v.fault == Fault::RedLight || !himIn || v.me.line < v.rival.line);
             v.holeshot = meIn && himIn && v.fault != Fault::RedLight && (v.me.line < v.rival.line) != (v.me.et() < v.rival.et());
-            finish(v.won ? Cue::Win : Cue::Lose);
+            rivalWon = !v.won; finish(v.won ? Cue::Win : Cue::Lose);
         }
     }
 
 private:
     Rng rng;
-    double t = 0, firstAmber = 1.2, react = 0.3, shiftAt = 0.97, gas = 1, faultT = 0, blipT = 0, blip = 0.6, dragMe = 1, dragHim = 1, shiftFrom = 0;
-    bool wasShifting = false, drafting = false, missed = false, limited = false;
-    Fault next = Fault::None; Cue cue = Cue::None;
+    double t = 0, firstAmber = 1.2, react = 0.3, dragMe = 1, dragHim = 1, shiftFrom = 0;
+    bool wasShifting = false, drafting = false, limited = false, rivalWon = false;
+    RivalDriver driver; Cue cue = Cue::None;
 
     void finish(Cue c) { v.phase = Phase::Done; v.draft = false; cue = c; }
     void advance(Car& c, double speed, double dt) {
@@ -3644,27 +3760,6 @@ private:
         if (const double x = crossed(18.288)) c.ft60 = x - c.react;
         if (const double x = crossed(201.168)) c.eighth = x - c.react;
         if (const double x = crossed(v.metres)) if (c.line <= 0) { c.line = x; c.trap = speed * 3.6; }
-    }
-    void driveRival(Engine& him, const Telemetry& b, double dt) {
-        if (v.clock < react) {                                                  // staged: blips, then holds the revs for the lights
-            blipT -= dt;
-            if (blipT <= 0) { blip = 0.35 + 0.55 * rng.uni(); blipT = 0.30 + 0.70 * rng.uni(); }
-            him.setBrake(1); him.setThrottle(v.clock > -0.8 ? 1.0 : blip);
-            return;
-        }
-        if (v.rival.react <= -1) { v.rival.react = react; if (next == Fault::RedLight) v.fault = next; }
-        him.setBrake(v.rival.line > 0 && v.rival.metres > v.metres * 1.5 ? 0.3 : 0);
-        const double since = v.clock - react;
-        double g = v.rival.line > 0 ? 0.2 : gas;
-        if (next == Fault::Bog && since < 0.9) { g = 0.32; v.fault = next; }
-        if (next == Fault::Spin && since < 1.3) { g = 0.45 + 0.35 * std::sin(since * 17); v.fault = next; }
-        const EngineSpec& s = him.spec;
-        if (!b.shifting && b.gear > 0 && b.gear < s.gears && b.rpm > (s.limiterRpm > 0 ? s.limiterRpm : s.redline) * shiftAt) {
-            if (next == Fault::MissedShift && b.gear == 2 && !missed) { missed = true; faultT = 0.55; v.fault = next; }
-            if (faultT <= 0) him.shift(+1);
-        }
-        if (faultT > 0) { faultT -= dt; g = 0.5; if (faultT <= 0) him.shift(+1); }
-        him.setThrottle(g);
     }
     void rateShift(const Telemetry& a, const EngineSpec& s, bool manual) {
         const double red = s.limiterRpm > 0 ? s.limiterRpm : s.redline;

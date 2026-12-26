@@ -2,6 +2,7 @@ export const KEYS = { mode: 0, two: 1, launch: 2, als: 3, rollAls: 4, rollRpm: 5
 export const GET = { mode: 0, launch: 1, limiter: 2, heat: 3, grip: 4, smoke: 5, wheelie: 6, weight: 7, sideways: 8, pressure: 9, spray: 10, purge: 11, flame: 12, rolling: 13, load: 14, lift: 15, starter: 16, flare: 17, deact: 18, boost: 19, als: 20, slip: 21, window: 22, surface: 23, tire: 24, burnout: 25, corner: 26, misfire: 27, missed: 28, lash: 29, gearWhine: 30, limiterStyle: 31, curve: 32, revHang: 33, inertia: 34, deactCapable: 35, burnVar: 36, limiterTarget: 37, cutCount: 38, cutRate: 39, converterSlip: 40, rattle: 41, drone: 42, clutchBite: 43, converterStall: 44, converterLock: 45, shiftProgress: 46 };
 export const TIRES = ['STREET', 'DRAG RADIAL', 'SLICK'];
 export const SURFACES = ['ASPHALT', 'NO PREP', 'PREPPED', 'CONCRETE', 'WET'];
+export const FAULTS = ['', 'BOGGED', 'SPINNING', 'MISSED A GEAR', 'RED LIGHT', 'GAVE UP'];
 export const SPLITS = [60, 330, 660, 1000];
 const mph = (n) => n * 1.609344;
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -20,15 +21,14 @@ export function isTimed(mode) { return raceRule(mode).type === 'timer'; }
 export class StreetRace {
   constructor({ mode = 'dig', dist = 402.336, now = 0, random = Math.random, level = 0 } = {}) {
     this.mode = mode; this.dist = dist; this.random = random; this.level = level;
-    this.style = ['clean', 'jump', 'spin', 'bog', 'miss', 'early'][Math.min(5, Math.floor(random() * 6))];
-    this.react = Math.max(0.08, 0.24 + random() * 0.22 - Math.min(level, 11) * 0.025); if (this.style === 'jump') this.react = -0.10;
+    this.react = 0.3;             // set from the rival's driver, see app.js
     this.hold = random() * 0.9;   // the starter never waits the same time twice
     this.reset(now); this.phase = 'setup';
   }
   reset(now) {
     this.phase = 'setup'; this.pre = false; this.staged = false; this.lights = 0; this.honks = 0; this.events = []; this.splits = {}; this.trap = 0;
     this.distP = 0; this.distA = 0; this.etP = 0; this.etA = 0; this.reactP = 0; this.gap = 0; this.last = now; this.t0 = now; this.greenAt = null;
-    this.wasBrake = false; this.released = false; this.movedP = false; this.movedA = false; this.aiLaunched = false; this.rollReady = false; this.nextHonk = 0;
+    this.wasBrake = false; this.released = false; this.movedP = false; this.movedA = false; this.rollReady = false; this.nextHonk = 0;
     this.rivalEvent = ''; this.rivalFault = ''; this.timer = 0; this.timerA = 0; this.timerStart = null; this.timerEnd = null; this.timerStartA = null; this.timerEndA = null;
     this.trapSum = 0; this.trapN = 0; this.speedP = 0; this.speedA = 0; this.timedOutP = false; this.timedOutA = false; this.winner = null; this.shutdown = false;
     this.shifts = 0; this.perfect = 0; this.wasShifting = false; this.shiftAt = 0; this.shiftLate = false;
@@ -59,7 +59,6 @@ export class StreetRace {
         const tl = te - this.hold, want = tl >= 3 ? 4 : tl >= 2.2 ? 3 : tl >= 1.4 ? 2 : tl >= 0.6 ? 1 : 0;
         if (want > this.lights) { this.lights = want; this.event(want === 4 ? 'green' : 'amber', want); }
         if (want === 4) this.go(now);
-        if (this.style === 'jump' && tl > 2.75 && !this.aiLaunched) { this.aiLaunched = true; this.rivalFault = 'JUMP'; this.event('rival', 'JUMP'); }
         if (this.phase === 'staging' && te > 0.4 && pedals.gas > 0.4 && !pedals.brake && (this.wasBrake || te > 0.9)) this.foul(now);
         return;
       }
@@ -71,11 +70,8 @@ export class StreetRace {
     }
     const elapsed = now - this.greenAt, rule = raceRule(this.mode);
     this.rateShift(player, pedals);
-    if (!this.aiLaunched && elapsed >= this.react) { this.aiLaunched = true; if (this.style === 'jump') { this.rivalFault = 'JUMP'; this.event('rival', 'JUMP'); } }
-    if (this.style === 'spin' && this.aiLaunched && elapsed < 1.3 && !this.rivalFault) { this.rivalFault = 'SPIN'; this.event('rival', 'SPIN'); }
-    if (this.style === 'bog' && this.aiLaunched && elapsed < 0.8 && !this.rivalFault) { this.rivalFault = 'BOG'; this.event('rival', 'BOG'); }
-    if (this.style === 'miss' && this.aiLaunched && (rival.rpm || 0) > (rival.redline || 6500) * 0.94 && !this.rivalFault) { this.rivalFault = 'MISSED SHIFT'; this.event('rival', 'MISSED SHIFT'); }
-    if (this.style === 'early' && this.distA > (rule.type === 'distance' ? this.dist : 300) * 0.72 && !this.rivalFault) { this.rivalFault = 'EARLY LIFT'; this.event('rival', 'EARLY LIFT'); }
+    const fault = FAULTS[Math.round(rival.fault || 0)] || '';
+    if (fault && fault !== this.rivalFault) { this.rivalFault = fault; this.event('rival', fault); }
     if (!this.movedP && speed > (isStanding(this.mode) ? 1 : rule.start + 2)) { this.movedP = true; if (!this.reactP) this.reactP = elapsed; }
     if (!this.movedA && aiSpeed > (isStanding(this.mode) ? 1 : rule.start + 2)) this.movedA = true;
     this.distP += speed / 3.6 * dt; this.distA += aiSpeed / 3.6 * dt;
@@ -102,7 +98,7 @@ export class StreetRace {
     }
     this.gap = this.distA - this.distP;
     if ((rule.type === 'timer' && this.timerEnd !== null && this.timerEndA !== null) || (rule.type === 'distance' && this.etP && this.etA)) {
-      this.phase = 'done'; this.winner = this.timedOutP || this.timedOutA ? (this.timedOutP && this.timedOutA ? 'draw' : this.timedOutP ? 'rival' : 'player') : Math.abs(this.etP - this.etA) < 0.005 ? 'draw' : this.etP < this.etA ? 'player' : 'rival';
+      this.phase = 'done'; this.winner = this.timedOutP || this.timedOutA ? (this.timedOutP && this.timedOutA ? 'draw' : this.timedOutP ? 'rival' : 'player') : this.rivalFault === 'RED LIGHT' ? 'player' : Math.abs(this.etP - this.etA) < 0.005 ? 'draw' : this.etP < this.etA ? 'player' : 'rival';
       this.event('finish', { player: this.etP, rival: this.etA, win: this.winner === 'player', winner: this.winner, timedOutP: this.timedOutP, timedOutA: this.timedOutA });
     }
   }
@@ -121,18 +117,9 @@ export class StreetRace {
     if (raceRule(this.mode).type === 'distance') return { player: clamp(this.distP / this.dist), rival: clamp(this.distA / this.dist) };
     return { player: 0, rival: 0 };
   }
-  rival(elapsed, rpm, redline, gear, gears) {
-    if (this.phase === 'staging') return this.aiLaunched && this.style === 'jump' ? { gas: 1, brake: 0, shift: 0 } : { gas: 0.45 + this.random() * 0.4, brake: 1, shift: 0 };
-    if (!this.aiLaunched) return { gas: 0, brake: 1, shift: 0 };
-    if ((isTimed(this.mode) ? this.timerEndA !== null : !!this.etA) && this.phase === 'run') return { gas: 0.2, brake: 0, shift: 0 };
-    let gas = 1, brake = 0, shift = 0;
-    if (this.style === 'spin' && elapsed < 1.3) gas = 0.35 + 0.3 * (Math.sin(elapsed * 18) + 1) / 2;
-    if (this.style === 'bog' && elapsed < 0.8) gas = 0.52;
-    if (this.style === 'early' && this.distA > (raceRule(this.mode).type === 'distance' ? this.dist : 300) * 0.72) gas = 0.18;
-    const threshold = this.style === 'miss' && elapsed < 2.0 ? 1.12 : 0.94 - Math.min(this.level, 11) * 0.008;
-    if (gear > 0 && gear < gears && rpm > redline * threshold) shift = 1;
-    return { gas, brake, shift };
-  }
+  // Seconds since the rival let go of the line; below zero he is still staged.
+  since(now) { return this.greenAt === null ? now - this.t0 - this.hold - 3 - this.react : now - this.greenAt - this.react; }
+  left() { const r = raceRule(this.mode); return r.type === 'distance' ? this.dist - this.distA : this.timerEndA !== null ? -1 : 9999; }
   rollPedals(speed, gas, brake) {
     if (this.phase !== 'staging' || isStanding(this.mode) || this.mode === 'burnout') return null;
     const target = raceTarget(this.mode);

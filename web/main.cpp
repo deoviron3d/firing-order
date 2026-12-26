@@ -33,6 +33,10 @@
 //    void        fo_race_stop()              remove the rival
 //    void        fo_ai_pedals(float,float,float)  rival throttle/brake/clutch
 //    void        fo_ai_shift(int dir)        rival gear change
+//    void        fo_rival_meet(float skill, int seed)  a new driver for the rival, skill 0..1
+//    void        fo_rival_again(int won)     the same driver, having learned from the last run
+//    float       fo_rival_react()            when that driver leaves, seconds from green
+//    void        fo_rival_drive(int mode, float since, float left)  0 off, 1 standing, 2 rolling; seconds since leaving, metres to go
 //    void        fo_race_gap(float m)        rival metres ahead (+ ahead)
 //    void        fo_set_drag(float s)        your slipstream drag scale
 //    void        fo_set_line(int me, int rival)  hold either car on the start line
@@ -337,6 +341,7 @@ void selectSpec(const EngineSpec& s) {
 
 // ---- head-to-head race: a second engine for the rival, heard in the right ear ----
 std::unique_ptr<Engine> aiEng;
+RivalDriver aiDriver; bool aiDrives = false, aiStanding = true; double aiSince = 0, aiLeft = 0;   // the rival's own hands and feet
 Studio aiStudio;
 float aiGas = 0, aiBrake = 0, aiClutch = 0, raceGap = 0;
 std::vector<float> aiBuf, aiRingL, aiRingR, aiSplitRing;  // rival Doppler delay lines
@@ -355,10 +360,15 @@ void setEngineControls() {
     eng->setAutomatic(autoGear); eng->setTraction(tractionOn);
     eng->setCrackle(crackleOn); eng->setValveMode(valveMode);
 }
-void setRivalControls() {
+void setRivalControls(int frames) {
+    aiEng->setCrackle(crackleOn); aiEng->setValveMode(2);   // the rival's valve works for a living
+    if (aiDrives) {
+        const double dt = frames / 48000.0; aiSince += dt; aiLeft -= aiEng->telemetry().kmh / 3.6 * dt;
+        aiDriver.drive(*aiEng, aiSince, raceGap, aiLeft, dt, aiStanding);
+        return;
+    }
     aiEng->setThrottle(aiGas); aiEng->setBrake(aiBrake); aiEng->setClutch(aiClutch);
     aiEng->setAutomatic(false); aiEng->setTraction(tractionOn);
-    aiEng->setCrackle(crackleOn); aiEng->setValveMode(2);
 }
 void splitEffects(float* out, int frames) {
     const double dt = frames / 48000.0;
@@ -573,12 +583,7 @@ void fo_render(float* out, int frames) {
     const double dtF = frames / 48000.0;
     auto clamp1 = [](double v) { return v > 1 ? 1.0 : (v < -1 ? -1.0 : v); };
     if (aiEng) {
-        aiEng->setThrottle(aiGas);
-        aiEng->setBrake(aiBrake);
-        aiEng->setClutch(aiClutch);
-        aiEng->setAutomatic(false);
-        aiEng->setTraction(tractionOn);
-        aiEng->setCrackle(crackleOn); aiEng->setValveMode(2);   // the rival's valve works for a living
+        setRivalControls(frames);
         for (int n = 0; n < frames; ++n) out[2 * n + 1] *= 0.42f;   // your car belts out of the left ear
         if (static_cast<int>(aiBuf.size()) < frames * 2) aiBuf.resize(frames * 2);
         // The rival rendered raw, not through a microphone chain: clean and present, while the
@@ -651,7 +656,7 @@ void fo_render_split(float* player, float* rival, float* layers, int frames) {
     splitStudio.separateLayers = true;
     splitStudio.render(*eng, player, frames, 1, 1, layers);
     if (aiEng) {
-        setRivalControls();
+        setRivalControls(frames);
         if (static_cast<int>(aiMono.size()) < frames) aiMono.resize(frames);
         for (int n = 0; n < frames; ++n) {
             double sum = 0;
@@ -696,7 +701,7 @@ void fo_race_start(int aiIdx) {
     aiEng->setTraction(tractionOn);
     aiEng->setCrackle(crackleOn); aiEng->setValveMode(2);   // the rival's valve works for a living
     aiStudio.mic = 0; aiStudio.volume = 0.85;
-    aiGas = aiBrake = aiClutch = 0; raceGap = 0;
+    aiGas = aiBrake = aiClutch = 0; raceGap = 0; aiDrives = false;
     aiRingL.assign(65536, 0.0f); aiRingR.assign(65536, 0.0f); aiSplitRing.assign(65536, 0.0f);
     aiWritePos = 40000; aiReadPos = 40000 - 560; aiRate = 1;
     splitWritePos = 40000; splitReadPos = 40000 - 560; splitRate = 1;
@@ -706,6 +711,18 @@ void fo_race_start(int aiIdx) {
 void fo_race_stop() { aiEng.reset(); }
 
 void fo_ai_pedals(float g, float b, float c) { aiGas = clamp01(g); aiBrake = clamp01(b); aiClutch = clamp01(c); }
+
+void fo_rival_meet(float skill, int seed) { aiDriver.meet(clamp01(skill), static_cast<uint32_t>(seed)); }
+
+void fo_rival_again(int won) { aiDriver.learn(won != 0); aiDriver.line(); }
+
+float fo_rival_react() { return static_cast<float>(aiDriver.react); }
+
+void fo_rival_drive(int mode, float since, float left) {
+    if (!aiDrives) aiSince = since;
+    else if (std::fabs(since - aiSince) > 0.25) aiSince = since;       // the page's clock is coarse: only fix real slips
+    aiDrives = mode > 0; aiStanding = mode == 1; aiLeft = left;
+}
 
 void fo_ai_shift(int dir) { if (aiEng) aiEng->userShift(dir); }
 
@@ -743,7 +760,7 @@ float fo_ai_get(int field) {
         case 16: return static_cast<float>(t.boost); case 17: return static_cast<float>(s.boostBar);
         case 18: return static_cast<float>(s.bov); case 19: return static_cast<float>(s.crackle);
         case 20: return s.propeller ? 1 : 0; case 21: return s.flap ? 1 : 0;
-        case 22: return static_cast<float>(aiEng->webGet(46)); default: return 0;
+        case 22: return static_cast<float>(aiEng->webGet(46)); case 23: return static_cast<float>(aiDriver.fault); default: return 0;
     }
 }
 

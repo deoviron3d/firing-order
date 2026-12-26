@@ -68,7 +68,7 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
   0–60 mph, 60–130 mph and 100–200 km/h head-to-head timers, and burnout.
   Speed timers track each car independently and show live progress. **RIVAL**
   opens the picker to call out a specific car; **RANDOM RIVAL** returns to the
-  pool. Rematch keeps the rival; **NEW RIVAL** advances a 12-car callout ladder.
+  pool. The core's `RivalDriver` drives him. Rematch keeps the rival and what he learned; **NEW RIVAL** advances a 12-car callout ladder.
   Finish controls deploy the chute and apply shutdown braking.
 - The picker has a **STREET BUILDS** tab: 231 variants (70 legacy, 131 stock and 30 tuned/custom), including Supra 2JZ,
   R32/R33/R34/R35/Alpha GT-R, K Civic, FD 13B/20B, Evo/STI, Foxbody LS,

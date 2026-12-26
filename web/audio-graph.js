@@ -65,7 +65,7 @@ export function createFallbackMaster(ctx, onRecord, onStats, onDone = () => {}) 
   const node = ctx.createScriptProcessor(256, 2, 2), master = new FoMaster(ctx.sampleRate);
   node.channelCount = 2; node.channelCountMode = 'explicit';
   let recording = false, chunksL = [], chunksR = [], count = 0, blocks = 0;
-  node.port = { postMessage: (m) => { if (m.t === 'record') { recording = !!m.v; if (!recording) { flush(); onDone(); } } } };
+  node.port = { postMessage: (m) => { if (m.t === 'bass') master.bass = !!m.v; if (m.t === 'record') { recording = !!m.v; if (!recording) { flush(); onDone(); } } } };
   const flush = () => { if (!count) return; const l = new Float32Array(count), r = new Float32Array(count); let p = 0; for (let i = 0; i < chunksL.length; i++) { l.set(chunksL[i], p); r.set(chunksR[i], p); p += chunksL[i].length; } onRecord(l, r); chunksL = []; chunksR = []; count = 0; };
   node.onaudioprocess = (e) => {
     const input = e.inputBuffer, out = e.outputBuffer, l = input.getChannelData(0), r = input.getChannelData(1);

@@ -15,7 +15,9 @@
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   [hidden] { display: none !important; }
   html, body { margin: 0; padding: 0; }
-  html { overscroll-behavior: none; }
+  html { overscroll-behavior: none; touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  input, #tuneDyno, #raceInfo { user-select: text; -webkit-user-select: text; }
   body {
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     background: #101114; color: #e8e8e8;
@@ -44,7 +46,7 @@
   #dash { background: #1c1e24; border: 1px solid #343845; border-radius: 12px; padding: 8px 12px; }
   #rpmwrap { position: relative; height: 14px; background: #0b0c0e; border-radius: 6px; overflow: hidden; }
   #rpmbar { height: 100%; width: 100%; transform: scaleX(0); transform-origin: left; will-change: transform; background: linear-gradient(90deg, #2fae5f, #ffb000 75%, #e5322d); }
-  #redline { position: absolute; top: 0; bottom: 0; width: 3px; background: #fff; opacity: .85; }
+  #redline { position: absolute; left: 92.6%; top: 0; bottom: 0; width: 3px; background: #fff; opacity: .85; }
   #readouts { display: flex; justify-content: space-between; margin-top: 8px; font-variant-numeric: tabular-nums; }
   #readouts b { font-size: 17px; }
   #readouts .lab { display: block; font-size: 10px; letter-spacing: .15em; color: #9aa0b0; }
@@ -100,7 +102,7 @@
   .race-track.rival { color: #ffb000; }
   .race-track > span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
   .track { height: 7px; border-radius: 6px; overflow: hidden; background: #0b0c0e; }
-  .track i { display: block; height: 100%; width: 0; background: #58c77a; transition: width 100ms linear; }
+  .track i { display: block; height: 100%; width: 100%; transform: scaleX(0); transform-origin: left; background: #58c77a; transition: transform 100ms linear; }
   .rival .track i { background: #ffb000; }
   #racePanel[data-mode="roll40"] #beams, #racePanel[data-mode="roll60"] #beams, #racePanel[data-mode="roll130"] #beams, #racePanel[data-mode="sprint200"] #beams { display: none; }
   #raceBtns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 6px; }
@@ -233,7 +235,7 @@
     #raceBtns .tog { min-width: 0; font-size: 9px; }
     #raceBtns .tog:not(.rdist) { grid-column: span 2; }
     #raceActions .tog { font-size: 10px; }
-    #raceInfo { margin: 2px 0; }
+    #raceInfo { margin: 2px 0; min-height: 2.6em; line-height: 1.3; font-size: 13px; }
     #drive { display: flex; flex: none; flex-direction: column; gap: 6px; min-width: 0; }
     #startBtn { order: -1; min-height: 44px; }
     #mobileStatus { display: block; order: -1; margin: 0; min-width: 0; color: #b9f2c0; font-size: 11px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -312,6 +314,7 @@
   #tuneStatus { margin: 4px 0; min-height: 15px; color: #9aa0b0; font-size: 10px; }
   @media (max-width: 700px), (max-height: 520px) and (pointer: coarse) {
     #tunePanel { flex: none; margin: 0; order: 0; }
+    .tune-actions select, #tuneCode { font-size: 16px; min-height: 44px; }   /* below 16px Safari zooms the page */
     #tuneGroups { grid-template-columns: 1fr; }
     .tune-field { min-height: 44px; grid-template-columns: minmax(90px, 1fr) minmax(80px, 1.2fr) 65px; }
     .tune-field input { height: 44px; }
@@ -389,7 +392,7 @@
     <div class="audio-row"><span class="label">SPACE</span>
       <button class="tog" data-space="garage">GARAGE</button><button class="tog" data-space="tunnel">TUNNEL</button><button class="tog" data-space="underpass">UNDERPASS</button><button class="tog on" data-space="open">OPEN ROAD</button>
     </div>
-    <div class="audio-row"><span class="label">WET</span><button id="wetDown" class="tog" aria-label="Less reverb">−</button><span id="wetValue">65%</span><button id="wetUp" class="tog" aria-label="More reverb">+</button></div>
+    <div class="audio-row"><span class="label">WET</span><button id="wetDown" class="tog" aria-label="Less reverb">−</button><span id="wetValue">65%</span><button id="wetUp" class="tog" aria-label="More reverb">+</button><button id="phoneBassBtn" class="tog" aria-pressed="false" title="Makes the low notes audible on small speakers">PHONE BASS</button></div>
     <div class="audio-row"><span class="label">LAYERS</span>
       <button class="tog on" data-layer="intake" data-label="INTAKE">INTAKE 100%</button><button class="tog on" data-layer="tick" data-label="TICK">TICK 100%</button><button class="tog on" data-layer="turbo" data-label="TURBO">TURBO 100%</button><button class="tog on" data-layer="supercharger" data-label="WHINE">WHINE 100%</button><button class="tog on" data-layer="rival" data-label="RIVAL" aria-pressed="true" title="Rival racer volume">RIVAL 150%</button>
     </div>

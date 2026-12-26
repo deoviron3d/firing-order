@@ -93,7 +93,8 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 - Hold the gas (`W` or `1`-`9`) to build revs. The transbrake keeps you on the line. Three ambers, then green: hit `Space` to launch. Too soon is a red light. Cars without launch control go off the line at the revs you choose, and flat out is not always best.
 - Shift with `X` just before the limiter. The dashboard rates every shift, or let `G` do it for you.
 - Tuck in behind the rival for a slipstream. Listen, too: he is placed by distance **and Doppler**.
-- Rivals react, bog, spin, miss gears and jump the lights, rookies more than pros.
+- The rival is a driver, not a script: he stages by foot, feels wheelspin a moment late, picks his own shift points,
+  gets clumsy when it is close, and remembers the last run when you press `Y`.
 - The first car to the line wins, so a better reaction can beat a quicker time. The slip shows reaction, 60 ft, eighth-mile, time and speed for both cars.
 - **Ladder** brings a quicker rival after every win. `F` finds a new rival, `Y` runs the same one again.
 

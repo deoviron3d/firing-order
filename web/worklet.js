@@ -45,6 +45,9 @@ class FoProcessor extends AudioWorkletProcessor {
       case 'tune': if (!this.tune) this.tune = {}; if (m.reset) this.tune = {}; if (m.k !== undefined) { this.tune[m.k] = m.v; if (x.fo_tune_set) x.fo_tune_set(m.k, m.v); } break;
       case 'raceStart': x.fo_race_start(m.i); if (m.tune && x.fo_ai_tune_set) for (const [k, v] of Object.entries(m.tune)) x.fo_ai_tune_set(Number(k), v); break;
       case 'raceStop': x.fo_race_stop(); break;
+      case 'rivalMeet': x.fo_rival_meet(m.skill, m.seed); this.port.postMessage({ t: 'react', v: x.fo_rival_react() }); break;
+      case 'rivalAgain': x.fo_rival_again(m.won); this.port.postMessage({ t: 'react', v: x.fo_rival_react() }); break;
+      case 'rivalDrive': x.fo_rival_drive(m.mode, m.since, m.left); break;
       case 'aiPedals': x.fo_ai_pedals(m.g, m.b, m.c); break;
       case 'aiShift': x.fo_ai_shift(m.d); break;
       case 'gap': this.gap = m.v; this.renderer.setGap(m.v); x.fo_race_gap(m.v); break;
@@ -76,6 +79,7 @@ class FoMasterProcessor extends AudioWorkletProcessor {
     super({ numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
     this.master = new FoMaster(sampleRate); this.record = false; this.recordL = []; this.recordR = []; this.recordCount = 0; this.blocks = 0;
     this.port.onmessage = (e) => {
+      if (e.data.t === 'bass') this.master.bass = !!e.data.v;
       if (e.data.t === 'record') { this.record = !!e.data.v; if (!this.record) { this.flush(); this.port.postMessage({ t: 'recordDone' }); } }
     };
   }

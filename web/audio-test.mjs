@@ -71,4 +71,13 @@ for (const [family, cfg] of Object.entries(manifest.families)) {
   for (const state of Object.values(cfg.states)) { assert.match(state.file, new RegExp(`^packs/${family}/`)); const path = new URL(`samples/${state.file}`, root), data = await readFile(path); total += (await stat(path)).size; assert.ok(data.length > 15000 && data.length < 35000); const head = data.indexOf('OpusHead'); assert.ok(head >= 0); assert.equal(data[head + 9], 1, 'mono Opus'); }
   assert.ok(total < 200000, `${family} exceeds 200 KB`); console.log(`${family}: ${total} bytes (legacy procedural)`);
 }
+// phone bass: a 55 Hz note grows overtones a small speaker can play, and nothing changes while it is off
+{
+  const over = (on) => { const m = new FoMaster(48000); m.bass = on; const a = new Float32Array(48000), b = new Float32Array(48000), c = new Float32Array(48000); for (let i = 0; i < 48000; i++) a[i] = 0.2 * Math.sin(i * 2 * Math.PI * 55 / 48000); m.process(a, a, b, c); const at = (hz) => { let u = 0, v = 0; for (let i = 24000; i < 48000; i++) { u += b[i] * Math.cos(i * 2 * Math.PI * hz / 48000); v += b[i] * Math.sin(i * 2 * Math.PI * hz / 48000); } return Math.hypot(u, v) / 12000; }; return { f: at(55), h: at(110) + at(165) + at(220) + at(330), peak: m.peak }; };
+  const off = over(false), on = over(true); assert.ok(on.h > off.h + 0.03, `overtones ${off.h} ${on.h}`); assert.ok(on.f < off.f && on.peak < 0.98); console.log('phone bass', off, on);
+}
+// a 44.1 kHz phone: the resampler keeps a clean tone clean
+{
+  const r = new FoEngineRenderer(x, 44100); for (let i = 0; i < 8192; i++) r.left[i] = Math.sin(i * 2 * Math.PI * 8000 / 48000); r.writePos = 8000; let err = 0; for (let n = 8; n < 7000; n++) { const p = n * 48000 / 44100, j = Math.floor(p); err = Math.max(err, Math.abs(r.at(r.left, j, p - j) - Math.sin(p * 2 * Math.PI * 8000 / 48000))); if (p > 7900) break; } assert.ok(err < 0.09, `resampler error ${err}`);
+}
 console.log('AUDIO TEST OK: 245 engines, 231 builds, synth-only playback, split/rival, component layers, load tone, lift/BOV, master and procedural archive integrity');

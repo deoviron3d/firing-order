@@ -242,7 +242,7 @@ static std::unique_ptr<Engine> raceCar(const EngineSpec& s) {
 }
 static const char* faultName(DragRace::Fault f) {
     using F = DragRace::Fault;
-    return f == F::Bog ? "bogged" : f == F::Spin ? "spun" : f == F::MissedShift ? "missed a gear" : f == F::RedLight ? "red light" : "";
+    return f == F::Bog ? "bogged" : f == F::Spin ? "spun" : f == F::MissedShift ? "missed a gear" : f == F::RedLight ? "red light" : f == F::Lift ? "gave up" : "";
 }
 
 // Writes a whole race to a file: you against a rival, launched with a good but human reaction.
@@ -739,7 +739,7 @@ static int runInteractive(int startEngine = 0) {
     // commands and reads a copy of the race, both under mx.
     using Phase = DragRace::Phase;
     std::unique_ptr<Engine> rivalIn, rivalOut, carIn;    // under mx: built and freed by the screen thread
-    double cmdMetres = 402.336; int cmdSkill = 1; uint32_t cmdSeed = 1; bool cmdRace = false, cmdRaceStop = false, cmdLaunch = false;
+    double cmdMetres = 402.336; int cmdSkill = 1; uint32_t cmdSeed = 1; bool cmdRace = false, cmdRaceStop = false, cmdAgain = false, cmdLaunch = false;
     DragRace::View raceShown;
     DragRace race; RaceSound raceSound; std::unique_ptr<Engine> rival;       // audio thread only
     int raceModeIdx = 0, rivalIdx = -1, ladder = 0, streak = 0;              // from here on: screen thread only
@@ -762,7 +762,7 @@ static int runInteractive(int startEngine = 0) {
                 cmdRace = false; cmdLaunch = false;
                 outgoing = std::move(running); running = std::move(carIn);
                 rivalOut = std::move(rival); rival = std::move(rivalIn);
-                race.start(cmdMetres, cmdSkill, cmdSeed); raceSound.reset(); level = 0;
+                race.start(cmdMetres, cmdSkill, cmdSeed, cmdAgain); raceSound.reset(); level = 0;
             }
             if (cmdRaceStop && !rivalOut) { cmdRaceStop = false; rivalOut = std::move(rival); race.stop(); running->setLine(false); running->setDragScale(1); }
             if (cmdLaunch) { cmdLaunch = false; race.launch(); }
@@ -819,12 +819,13 @@ static int runInteractive(int startEngine = 0) {
             if (!raceable(specs[current])) { say("Pick a car or bike to race"); return; }
             const RaceMode& m = RACE_MODES[raceModeIdx];
             const bool climb = m.skill == 3;
-            if (!rematch || rivalIdx < 0 || rivalIdx == current) rivalIdx = pickRival(specs, current, climb ? 1.06 - 0.015 * std::min(ladder, 8) : m.skill == 0 ? 1.05 : m.skill == 2 ? 0.98 : 1.0, pickRng);
+            const bool again = rematch && rivalIdx >= 0 && rivalIdx != current;
+            if (!again) rivalIdx = pickRival(specs, current, climb ? 1.06 - 0.015 * std::min(ladder, 8) : m.skill == 0 ? 1.05 : m.skill == 2 ? 0.98 : 1.0, pickRng);
             autoOn = false; latched = 0; raceScored = false; newBest = false;
             auto mine = raceCar(specs[current]), his = raceCar(specs[rivalIdx]);
             std::lock_guard<std::mutex> l(mx);
             carIn = std::move(mine); rivalIn = std::move(his);
-            cmdMetres = m.metres; cmdSkill = climb ? (ladder < 2 ? 0 : ladder < 5 ? 1 : 2) : m.skill; cmdSeed = pickRng.next(); cmdRace = true; cmdRaceStop = false;
+            cmdMetres = m.metres; cmdSkill = climb ? (ladder < 2 ? 0 : ladder < 5 ? 1 : 2) : m.skill; cmdSeed = pickRng.next(); cmdAgain = again; cmdRace = true; cmdRaceStop = false;
         };
         for (int k : con.poll()) {
             if (k >= 'A' && k <= 'Z') k += 32;
