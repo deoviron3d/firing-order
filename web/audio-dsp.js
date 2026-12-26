@@ -7,10 +7,10 @@ export const MICS = {
   roadside: { core: 0, low: -1.5, mid: -1, high: -3, wet: 1.65, intake: 0.3, tick: 0.35, blower: 0.35, width: 0.6 },
 };
 export const SPACES = {
-  garage: { duration: 1.15, decay: 3.8, wet: 0.17, early: 0.36, tone: 0.52, seed: 11 },
-  tunnel: { duration: 2.35, decay: 2.2, wet: 0.27, early: 0.55, tone: 0.72, seed: 23 },
-  underpass: { duration: 1.45, decay: 3.1, wet: 0.21, early: 0.58, tone: 0.42, seed: 37 },
-  open: { duration: 0.42, decay: 9, wet: 0.045, early: 0.16, tone: 0.25, seed: 53 },
+  garage: { duration: 1.15, decay: 3.8, wet: 0.11, early: 0.36, tone: 0.52, seed: 11 },
+  tunnel: { duration: 2.35, decay: 2.2, wet: 0.18, early: 0.55, tone: 0.72, seed: 23 },
+  underpass: { duration: 1.45, decay: 3.1, wet: 0.14, early: 0.58, tone: 0.42, seed: 37 },
+  open: { duration: 0.42, decay: 9, wet: 0.03, early: 0.16, tone: 0.25, seed: 53 },
 };
 export const LAYER_DEFAULTS = { intake: 1, tick: 1, turbo: 1, supercharger: 1 };
 export const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
@@ -36,6 +36,23 @@ class Filter {
   high(x, hz, rate = 48000) { return x - this.low(x, hz, rate); }
 }
 
+// Ringing modes of this car's own pipes: the header's quarter wave and the first two cross modes of the bore.
+class PipeModes {
+  constructor(rate) { this.rate = rate; this.header = 0.6; this.dia = 0.06; this.c = Array.from({ length: 3 }, () => new Float64Array(3)); this.z = new Float64Array(12); this.heat = -1; }
+  tune(header, dia) { this.header = clamp(header, 0.2, 1.6); this.dia = clamp(dia, 0.035, 0.14); this.heat = -1; }
+  warm(load) {   // hot gas is quicker, so the modes climb with load
+    if (Math.abs(load - this.heat) < 0.02) return; this.heat = load; const c = 430 + 170 * load;
+    [[3 * c / (4 * this.header), 4], [1.841 * c / (Math.PI * this.dia), 5], [3.054 * c / (Math.PI * this.dia), 6]].forEach(([hz, q], k) => {
+      const w = 2 * Math.PI * Math.min(9500, hz) / this.rate, al = Math.sin(w) / (2 * q), a0 = 1 + al; this.c[k][0] = al / a0; this.c[k][1] = -2 * Math.cos(w) / a0; this.c[k][2] = (1 - al) / a0;
+    });
+  }
+  run(x, ch) {
+    let sum = 0;
+    for (let k = 0; k < 3; k++) { const q = this.c[k], z = this.z, j = ch * 6 + k * 2, y = q[0] * x + z[j]; z[j] = z[j + 1] - q[1] * y; z[j + 1] = -q[0] * x - q[2] * y; sum += k ? y : y * 0.35; }
+    return sum;
+  }
+}
+
 export class FoMixer {
   constructor(rate = 48000) {
     this.rate = rate; this.mic = 'exhaust'; this.gains = { ...LAYER_DEFAULTS }; this.crackle = true;
@@ -45,6 +62,7 @@ export class FoMixer {
     this.delay = new Float32Array(32); this.delayPos = 0; this.phase = 0; this.tickPhase = 0; this.tick = 0; this.pop = 0;
     this.seed = 0x6d2b79f5; this.crackle2x = new Crackle2x();
     this.harmL = new Harmonics2x(); this.harmR = new Harmonics2x(); this.drive = 0; this.width = 1; this.sideLow = new Filter(); this.ringZ = 0; this.ringY = 0; this.tickGain = 1;
+    this.pipes = new PipeModes(rate); this.pipes.warm(0); this.load = 0; this.cylinder = 0; this.fire = 1; this.fireWant = 1; this.midL = new Filter(); this.midR = new Filter(); this.topL = new Filter(); this.topR = new Filter(); this.hissLow = new Filter(); this.hissHigh = new Filter(); this.breath = 0;
     this.intakeLevel = 0; this.intakePeak = 0; this.intakeUp = 1 / (rate * 0.3); this.intakeDown = 1 / rate; this.intakeHold = Math.exp(-1 / (rate * 0.03));
     this.tickDecay = Math.exp(-1 / (rate * 0.006)); this.popDecay = Math.exp(-1 / (rate * 0.018));
   }
@@ -60,7 +78,7 @@ export class FoMixer {
     if (gains) for (const k of Object.keys(LAYER_DEFAULTS)) if (Number.isFinite(gains[k])) this.gains[k] = clamp(gains[k], 0, 1.5);
     if (typeof crackle === 'boolean') this.crackle = crackle;
   }
-  telemetry(t, dt = 1 / 30) { this.t = t; this.budget = t.budget ?? 3; const x = this.lift.update(t, dt); this.liftValue = x.lift; this.bovValue = x.bov; }
+  telemetry(t, dt = 1 / 30) { this.t = t; this.budget = t.budget ?? 3; const x = this.lift.update(t, dt); this.liftValue = x.lift; this.bovValue = x.bov; this.pipes.warm(clamp(t.throttle || 0)); }
   process(l, r, intake, mech, blower, out, i) {
     const t = this.t, mic = MICS[this.mic], throttle = clamp(t.throttle || 0), rpm = Math.max(0, t.rpm || 0);
     const idle = t.idle || 750, red = t.redline || 6500, n = clamp(rpm / red), boost = clamp((t.boost || 0) / (t.boostMax || 1.2));
@@ -72,18 +90,29 @@ export class FoMixer {
     const enabled = t.running !== 0 && !t.propeller && !t.flap;
     // Harmonics follow load: clean at idle and on the overrun, hard-edged at full throttle.
     this.drive += ((enabled && this.budget >= 1 ? throttle * (0.35 + 0.65 * n) * (1 + 0.25 * boost) : 0) - this.drive) * 0.002;
-    l = this.harmL.process(l, this.drive); r = this.harmR.process(r, this.drive);
+    // Each firing burns a little differently: a fixed trim per cylinder plus the engine's own scatter.
+    this.fire += (this.fireWant - this.fire) * 0.02;
+    l = this.harmL.process(l, this.drive * this.fire); r = this.harmR.process(r, this.drive * this.fire);
+    if (enabled) {   // presence, 3-8 kHz: opens with load, nearly shut off the gas
+      this.load += (throttle * (0.6 + 0.4 * n) - this.load) * 0.002; const open = (0.04 + 1.6 * this.load) * this.fire;
+      const pl = this.topL.low(l - this.midL.low(l, 3000, this.rate), 8000, this.rate), pr = this.topR.low(r - this.midR.low(r, 3000, this.rate), 8000, this.rate);
+      const ring = this.budget >= 2 ? this.load : 0;
+      if (ring) { const a = this.pipes.run(l, 0) * ring, b = this.pipes.run(r, 1) * ring; l += a; r += b; }
+      l += pl * open; r += pr * open;
+    }
     let air = 0, tick = 0, forced = 0;
     if (enabled) {
       const noise = this.noise();
       if (this.budget >= 1 && this.gains.intake > 0) {
         const whoosh = this.airHigh.high(this.airLow.low(noise, 1600, this.rate), 170, this.rate);
-        air = this.inFilter.low(intake, 2400, this.rate) * mic.intake + whoosh * 0.024 * throttle * throttle * (0.3 + 0.7 * n);
+        this.breath += (Math.min(1, Math.abs(intake) * 2) - this.breath) * 0.01;   // hiss breathes with the intake pulses, silent off the gas
+        const hiss = this.hissHigh.high(this.hissLow.low(noise, 7000, this.rate), 2500, this.rate) * 0.03 * throttle * (0.3 + 0.7 * n) * (0.3 + 0.7 * this.breath);
+        air = (this.inFilter.low(intake, 2400 + 200 * Math.round(this.load * 20), this.rate) + hiss) * mic.intake + whoosh * 0.024 * throttle * throttle * (0.3 + 0.7 * n);
       }
       const idleWeight = clamp((idle * 2.2 - rpm) / (idle * 1.2));
       const tickRate = Math.max(8, rpm / 60 * Math.max(2, (t.cylinders || 4) / 2));
       this.tickPhase += tickRate / this.rate;
-      if (this.tickPhase >= 1) { this.tickPhase -= 1; this.tickGain = 0.65 + 0.35 * Math.abs(noise); this.tick = this.tickGain; this.ringY += 0.35 * this.tickGain; }
+      if (this.tickPhase >= 1) { this.tickPhase -= 1; const c = this.cylinder = (this.cylinder + 1) % Math.max(1, t.cylinders || 4); this.fireWant = clamp(1 + 0.10 * Math.sin(c * 2.4 + 1) + noise * clamp((t.burnVar || 0.04) * 4, 0.08, 0.4), 0.5, 1.5); this.tickGain = 0.65 + 0.35 * Math.abs(noise); this.tick = this.tickGain; this.ringY += 0.35 * this.tickGain; }
       this.tick *= this.tickDecay;
       const tickNoise = this.mechFilter.high(noise, 650, this.rate);
       this.ringZ += 0.40 * this.ringY; this.ringY += -0.40 * this.ringZ - 0.035 * this.ringY;   // tappet ring, about 3 kHz
@@ -140,7 +169,7 @@ export function telemetry(x, gap = 0) {
     throttle: get('fo_throttle'), pedal: get('fo_pedal'), boost: get('fo_boost'), boostMax: get('fo_boost_max'),
     idle: get('fo_idle'), redline: get('fo_redline'), blown: get('fo_blown'), bov: get('fo_bov'),
     cylinders: get('fo_cylinders'), kind: get('fo_kind'), diesel: get('fo_diesel'), propeller: get('fo_propeller'),
-    flap: get('fo_flap'), running: get('fo_running', 1), crackleTune: get('fo_crackle_tune'),
+    flap: get('fo_flap'), running: get('fo_running', 1), crackleTune: get('fo_crackle_tune'), burnVar: x.fo_tune_get ? x.fo_tune_get(36) : 0.04,
     aiRpm: get('fo_ai_rpm'), aiKmh: get('fo_ai_kmh'), aiGear: get('fo_ai_gear'), aiRedline: get('fo_ai_redline'),
     aiGears: get('fo_ai_gears'), raceActive: get('fo_race_active'), gap,
     aiThrottle: x.fo_ai_get ? x.fo_ai_get(0) : 0, aiPedal: x.fo_ai_get ? x.fo_ai_get(1) : 0,
@@ -193,8 +222,10 @@ export class FoEngineRenderer {
   config(mic, gains, crackle) { this.mixer.config(mic, gains, crackle); }
   reset() { const mic = this.mixer.mic, gains = this.mixer.gains, crackle = this.mixer.crackle; this.mixer = new FoMixer(48000); this.mixer.config(mic, gains, crackle); this.street.reset(); this.readPos = this.writePos = 0; this.left.fill(0); this.right.fill(0); this.rival.fill(0); this.last = {}; this.lastFiring = 0; this.fired = false; this.precompute(); if (this.x.fo_layer_budget) this.x.fo_layer_budget(this.street.budget.level); }
   precompute() {
+    let header = 0.6;
     if (this.x.fo_pulse_wave && this.wavePtr) { this.x.fo_pulse_wave(this.wavePtr, 2048); this.street.setWave(new Float32Array(this.x.memory.buffer, this.wavePtr, 2048).slice()); }
-    if (this.x.fo_cylinder_info && this.cylinderPtr) { const n = this.x.fo_cylinder_info(this.cylinderPtr, 16), data = new Float32Array(this.x.memory.buffer, this.cylinderPtr, n * 3), cycle = this.x.fo_cycle ? this.x.fo_cycle() : 720; this.street.setCylinders(Array.from({ length: n }, (_, c) => ({ angle: data[c * 3] / cycle, header: data[c * 3 + 1], bank: data[c * 3 + 2] }))); }
+    if (this.x.fo_cylinder_info && this.cylinderPtr) { const n = this.x.fo_cylinder_info(this.cylinderPtr, 16), data = new Float32Array(this.x.memory.buffer, this.cylinderPtr, n * 3), cycle = this.x.fo_cycle ? this.x.fo_cycle() : 720; for (let c = 0, s = 0; c < n; c++) { s += data[c * 3 + 1]; header = s / (c + 1); } this.street.setCylinders(Array.from({ length: n }, (_, c) => ({ angle: data[c * 3] / cycle, header: data[c * 3 + 1], bank: data[c * 3 + 2] }))); }
+    this.mixer.pipes.tune(header, this.x.fo_spec_info ? this.x.fo_spec_info(40) || 0.06 : 0.06);
   }
   setThreads(memory) { this.street.setThreads(memory); }
   setCost(ms, frames) { const old = this.street.budget.level; this.street.budget.sample(ms, frames, this.rate); if (this.adaptive) this.block = this.street.budget.level <= 1 ? 128 : 64; if (old !== this.street.budget.level && this.x.fo_layer_budget) this.x.fo_layer_budget(this.street.budget.level); }
@@ -243,7 +274,7 @@ export class FoMaster {
     this.lowL += this.aLow * (x - this.lowL); this.lowR += this.aLow * (y - this.lowR); this.topL += this.aHigh * (x - this.topL); this.topR += this.aHigh * (y - this.topR);
     const hl = x - this.topL, hr = y - this.topR, lp = (this.lowL * this.lowL + this.lowR * this.lowR) * 0.5, hp = (hl * hl + hr * hr) * 0.5;
     this.lowEnv += (lp - this.lowEnv) * (lp > this.lowEnv ? this.fast : this.slow); this.highEnv += (hp - this.highEnv) * (hp > this.highEnv ? this.fast : this.slow);
-    const lowWant = this.lowEnv > 0.0484 ? Math.sqrt(Math.sqrt(0.0484 / this.lowEnv)) : 1, highWant = this.highEnv > 0.0064 ? Math.sqrt(Math.sqrt(0.0064 / this.highEnv)) : 1;   // 2:1 over 0.22 and 0.08 rms
+    const lowWant = this.lowEnv > 0.0484 ? Math.sqrt(Math.sqrt(0.0484 / this.lowEnv)) : 1, highWant = this.highEnv > 0.0144 ? Math.sqrt(Math.sqrt(0.0144 / this.highEnv)) : 1;   // 2:1 over 0.22 and 0.12 rms
     this.lowGain += (Math.max(0.6, lowWant) - this.lowGain) * this.fast; this.highGain += (Math.max(0.5, highWant) - this.highGain) * this.fast;
     this.eqL = x + (this.lowGain - 1) * this.lowL + (this.highGain - 1) * hl; this.eqR = y + (this.lowGain - 1) * this.lowR + (this.highGain - 1) * hr;
   }
