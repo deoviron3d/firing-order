@@ -126,6 +126,18 @@ export function telemetry(x, gap = 0) {
     flap: get('fo_flap'), running: get('fo_running', 1), crackleTune: get('fo_crackle_tune'),
     aiRpm: get('fo_ai_rpm'), aiKmh: get('fo_ai_kmh'), aiGear: get('fo_ai_gear'), aiRedline: get('fo_ai_redline'),
     aiGears: get('fo_ai_gears'), raceActive: get('fo_race_active'), gap,
+    aiThrottle: x.fo_ai_get ? x.fo_ai_get(0) : 0, aiPedal: x.fo_ai_get ? x.fo_ai_get(1) : 0,
+    aiIdle: x.fo_ai_get ? x.fo_ai_get(2) : 0, aiBlown: x.fo_ai_get ? x.fo_ai_get(3) : 0,
+    aiCylinders: x.fo_ai_get ? x.fo_ai_get(4) : 0, aiKind: x.fo_ai_get ? x.fo_ai_get(5) : 0,
+    aiDiesel: x.fo_ai_get ? x.fo_ai_get(6) : 0, aiRunning: x.fo_ai_get ? x.fo_ai_get(7) : 0,
+    aiStarter: x.fo_ai_get ? x.fo_ai_get(8) : 0, aiLimiter: x.fo_ai_get ? x.fo_ai_get(9) : 0,
+    aiLimiterTarget: x.fo_ai_get ? x.fo_ai_get(10) : 0, aiCutCount: x.fo_ai_get ? x.fo_ai_get(11) : 0,
+    aiCutRate: x.fo_ai_get ? x.fo_ai_get(12) : 0, aiShifting: x.fo_ai_get ? x.fo_ai_get(13) : 0,
+    aiCut: x.fo_ai_get ? x.fo_ai_get(14) : 0, aiValve: x.fo_ai_get ? x.fo_ai_get(15) : 0,
+    aiBoost: x.fo_ai_get ? x.fo_ai_get(16) : 0, aiBoostMax: x.fo_ai_get ? x.fo_ai_get(17) : 0,
+    aiBov: x.fo_ai_get ? x.fo_ai_get(18) : 0, aiCrackleTune: x.fo_ai_get ? x.fo_ai_get(19) : 0,
+    aiPropeller: x.fo_ai_get ? x.fo_ai_get(20) : 0, aiFlap: x.fo_ai_get ? x.fo_ai_get(21) : 0,
+    aiShiftProgress: x.fo_ai_get ? x.fo_ai_get(22) : 0,
     webMode: x.fo_street_get ? x.fo_street_get(0) : 0, launch: x.fo_street_get ? x.fo_street_get(1) : 0,
     limiter: x.fo_street_get ? x.fo_street_get(2) : 0, heat: x.fo_street_get ? x.fo_street_get(3) : 0,
     grip: x.fo_street_get ? x.fo_street_get(4) : 0, smoke: x.fo_street_get ? x.fo_street_get(5) : 0,
@@ -141,6 +153,7 @@ export function telemetry(x, gap = 0) {
     misfire: x.fo_street_get ? x.fo_street_get(27) : 0, missed: x.fo_street_get ? x.fo_street_get(28) : 0, lash: x.fo_street_get ? x.fo_street_get(29) : 0, gearWhine: x.fo_street_get ? x.fo_street_get(30) : 0,
     limiterStyle: x.fo_street_get ? x.fo_street_get(31) : 0, curve: x.fo_street_get ? x.fo_street_get(32) : 0, revHang: x.fo_street_get ? x.fo_street_get(33) : 0, inertia: x.fo_street_get ? x.fo_street_get(34) : 0, deactCapable: x.fo_street_get ? x.fo_street_get(35) : 0, burnVar: x.fo_street_get ? x.fo_street_get(36) : 0,
     limiterTarget: x.fo_street_get ? x.fo_street_get(37) : 0, cutCount: x.fo_street_get ? x.fo_street_get(38) : 0, cutRate: x.fo_street_get ? x.fo_street_get(39) : 0, converterSlip: x.fo_street_get ? x.fo_street_get(40) : 0, rattle: x.fo_street_get ? x.fo_street_get(41) : 0, drone: x.fo_street_get ? x.fo_street_get(42) : 0, clutchBite: x.fo_street_get ? x.fo_street_get(43) : 0, converterStall: x.fo_street_get ? x.fo_street_get(44) : 0, converterLock: x.fo_street_get ? x.fo_street_get(45) : 0, shiftProgress: x.fo_street_get ? x.fo_street_get(46) : 0,
+    cut: x.fo_street_get ? x.fo_street_get(47) : 0, shifting: x.fo_street_get ? x.fo_street_get(48) : 0,
     firing: x.fo_firing_events ? x.fo_firing_events() : 0, phase: x.fo_firing_phase ? x.fo_firing_phase() : 0, cycle: x.fo_cycle ? x.fo_cycle() : 720,
     simd: x.fo_simd ? x.fo_simd() : 0,
   };
@@ -240,7 +253,41 @@ export function sampleWeights(rpm, throttle, idle = 800, redline = 6500, lift = 
   return weights;
 }
 
-export function familyFor(name, t) {
+export function recordedWeights(nodes, t, lift = 0, min = 0.45, max = 2.4) {
+  const rpm = Math.max(0, t.rpm || 0), idle = t.idle || 800, throttle = clamp(t.throttle || 0);
+  const cylinders = t.cylinders || 0, target = t.kind === 2 ? cylinders / 3 : t.kind === 1 ? cylinders : cylinders / 2;
+  const ref = (n) => n.firing && target ? n.ref * n.firing / target : n.ref;
+  const ratio = (n) => rpm / ref(n), rates = {}, weights = {};
+  for (const [k, n] of Object.entries(nodes)) { const r = ratio(n); rates[k] = clamp(r, min, max); weights[k] = 0; }
+  const base = Object.entries(nodes).filter(([k]) => k !== 'lift').sort((a, b) => ref(a[1]) - ref(b[1]));
+  if (base.length) {
+    const biased = rpm * (1 + 0.08 * throttle * smooth((rpm / idle - 1) / 0.6));
+    const at = base.map(([, n]) => ref(n)); let lo = 0, hi = base.length - 1;
+    for (let i = 0; i < at.length - 1; i++) if (biased >= at[i]) lo = i;
+    hi = Math.min(lo + 1, at.length - 1);
+    if (biased <= at[0]) { lo = hi = 0; } else if (biased >= at[at.length - 1]) { lo = hi = at.length - 1; }
+    const span = Math.log(Math.max(1, at[hi])) - Math.log(Math.max(1, at[lo]));
+    const blend = hi === lo || span === 0 ? 0 : clamp((Math.log(Math.max(1, biased)) - Math.log(Math.max(1, at[lo]))) / span);
+    weights[base[lo][0]] = 1 - blend; weights[base[hi][0]] += blend;
+  }
+  if (nodes.lift) {
+    const coast = Math.max(smooth(lift), 0.18) * (1 - throttle) * smooth((rpm / idle - 1.1) / 0.8);
+    for (const k of Object.keys(weights)) if (k !== 'lift') weights[k] *= 1 - coast;
+    weights.lift = coast;
+  }
+  for (const [k, n] of Object.entries(nodes)) {
+    const r = ratio(n), cover = smooth((r - min + 0.1) / 0.15) * smooth((max + 0.2 - r) / 0.2);
+    weights[k] *= cover;
+  }
+  Object.defineProperty(weights, 'rates', { value: rates }); return weights;
+}
+
+export function rivalDoppler(t = {}) {
+  const gap = Number.isFinite(t.gap) ? t.gap : 0, dist = Math.hypot(gap, 4), relative = ((t.aiKmh || 0) - (t.kmh || 0)) / 3.6 * gap / dist;
+  return clamp(1 - relative / 343, 0.8, 1.3);
+}
+
+export function familyFor(name = '', t = {}) {
   if (t.flap || t.propeller) return null;
   if (t.diesel) return 'diesel';
   if (t.blown === 1) return 'turbo';

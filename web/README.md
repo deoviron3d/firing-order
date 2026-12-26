@@ -25,18 +25,26 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
 ## Audio graph
 
 - The engine worklet renders player stereo, rival mono and independent intake,
-  mechanical and blower layers. Intake whoosh, idle ticks, turbo spool/BOV and
-  supercharger whine have separate gains in **AUDIO**.
-- The player and optional texture share microphone EQ and one `ConvolverNode`.
+  mechanical and blower layers. Open **AUDIO → LAYERS** for intake whoosh, idle
+  ticks, turbo spool/BOV, supercharger whine and rival volume. The rival starts
+  at 150% and can be cycled up to 200% or muted.
+- The player and optional real recording share microphone EQ and one `ConvolverNode`.
   Garage, tunnel, underpass and open road are generated impulses; wet/dry is
   adjustable. Cabin is muffled/bass-heavy and gets less reverb; roadside gets
   more. The rival uses Web Audio `PannerNode` HRTF with distance/pass-by; the
-  core retains Doppler and does not hard-pan it.
-- A second worklet masters the combined player, rival, texture, reverb and race
+  core retains Doppler and does not hard-pan it. The rival also gets its own
+  lazy recording, throttle, limiter/shift and Doppler; player and rival decode
+  shared clips only once.
+- A second worklet masters the combined player, rival, recordings, reverb and race
   effects: gentle RMS compression, a 2 ms look-ahead limiter and slight
   saturation. It does not normalize engines to one loudness.
-- Optional family textures are lazy/cached; see [samples/README.md](samples/README.md).
-  Cache Storage also stores generated stereo impulses and the selected core;
+- Licensed recordings are lazy/cached, with explicit exact/related/stand-in and
+  synth-only mappings; see [samples/README.md](samples/README.md) and
+  [samples/CREDITS.md](samples/CREDITS.md). Real steady-state audio is primary;
+  physical synth remains at 40% under it and returns to full for events or
+  unavailable states/files. The 48 original procedural files remain as optional
+  legacy assets, not as real recordings or automatic fallback. Cache Storage also stores
+  generated stereo impulses and the selected core;
   a service worker caches the shell for offline reload after the first visit.
 - The live worklet uses 128-frame output and 64-frame core blocks by default;
   it switches to 128-frame core blocks if CPU pressure persists. Per-engine
@@ -59,6 +67,8 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
 - **TWO-STEP** is a mobile toggle: arm it, hold BRAKE + GAS in first gear,
   then release BRAKE. **STREET** exposes launch RPM, transbrake (autos), gear
   boost, off-throttle/rolling ALS, brake boost, tires, surface and nitrous.
+- The dashboard shift light flashes red near the shift point; reduced-motion
+  preferences keep it steadily lit instead.
 - **RACE** adds pre-stage/stage beams, a red-light foul, 1/8, 1/4 and 1/2 mile
   digs plus 1000 m, 60/330/660/1000 ft splits, trap speed, 40/60 mph rolls with three honks,
   0–60 mph, 60–130 mph and 100–200 km/h head-to-head timers, and burnout.
@@ -104,9 +114,9 @@ PUPPETEER_MODULE=/path/to/puppeteer-core CHROME_PATH=/path/to/chromium node web/
 PUPPETEER_MODULE=/path/to/puppeteer-core CHROME_PATH=/path/to/chromium node web/mobile-browser-test.mjs
 ```
 
-The Node audio test checks all 114 engine selections, split/rival rendering,
-load timbre, lift-off/BOV, mastering, loop seams, WAV headers and all pack
-sizes. The browser test checks real AudioWorklet/HRTF, one convolver, lazy
+The Node audio test checks all 114 engine selections, 70 builds, split/rival
+rendering, recorded state RPMs and loop seams, load timbre, lift-off/BOV,
+mastering, WAV headers and all pack sizes. The browser test checks real AudioWorklet/HRTF, one convolver, lazy
 loading/cache, mid-load switching, a full race, real multitouch, WAV exports and
 synth fallback. The street tests cover build metadata and exhausts, two-step, burnout, staging
 and fouls, launch, roll honks, independent speed timers, brake/rolling ALS,
@@ -138,9 +148,20 @@ Measured against `e5a78e5e02cb5eab2cd8398ec211489462a842a9` (same compiler):
 | Complete browser site | 5,141,495 B | 6,380,703 B | 1,239,208 B |
 | Gzip, complete site | 1,037,619 B | 2,213,696 B | 1,176,077 B |
 
-A first visit that selects one family is about **5,349,435 B raw** (+207,940 B
-versus before); unselected families are not requested. The packs are procedural
-textures, not field recordings; the manifest supports licensed replacements.
+That historical first-visit measurement selected one procedural family; the
+old table is retained for comparison. Current recordings are separate:
+
+| Current media | Raw | Gzip |
+|---|---:|---:|
+| Manifest (all mappings/credits) | 54,865 B | 7,184 B |
+| 76 unique recorded loops | 1,804,010 B | 1,765,209 B |
+| 48 legacy procedural fallback loops | 1,178,592 B | 1,154,594 B |
+| Hellcat selected pack (3 clips) | 91,917 B | 91,954 B |
+| Supra selected pack (2 clips) | 40,486 B | 40,490 B |
+| R8 selected pack (5 clips) | 114,261 B | 114,114 B |
+
+Only selected player/rival packs are fetched; shared clip paths are decoded
+once. The 48 procedural assets remain available but are not labeled as real.
 
 Expansion measured against `80de3ae` (same compiler, `FO_BASE=80de3ae` and
 `BASELINE_WASM` set to that revision’s generated core):

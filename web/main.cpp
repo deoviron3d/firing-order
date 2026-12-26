@@ -47,6 +47,7 @@
 //    float       fo_idle() / fo_crackle_tune()  engine characteristics
 //    void        fo_set_mic(int)             0 outside, 1 engine bay, 2 cabin
 //    int         fo_race_active()            rival present
+//    float       fo_ai_get(int)              rival sample telemetry (0 throttle, 1 pedal, 2 idle, 3 blown, 4 cylinders, 5 kind, 6 diesel, 7 running, 8 starter, 9 limiter, 10 target, 11 cut count, 12 cut rate, 13 shifting, 14 cut, 15 valve, 16 boost, 17 boost max, 18 BOV, 19 crackle, 20 propeller, 21 flap, 22 shift progress)
 //    void        fo_render_split(float*, float*, float*, int)  player stereo, rival mono, layers (intake/tick/blower)
 //    void        fo_layer_budget(int)         0..3; web-only optional valve ticks
 //    float       fo_firing_phase() / fo_cycle(); int fo_firing_events()  crank phase and combustion events
@@ -452,7 +453,12 @@ void fo_street_set(int k, float v) {
     if (k != 18) streetControls[k] = v;
     if (eng) eng->webSet(k, v);
 }
-float fo_street_get(int k) { return eng ? static_cast<float>(eng->webGet(k)) : 0; }
+float fo_street_get(int k) {
+    if (!eng) return 0;
+    if (k == 47) return eng->telemetry().cut ? 1 : 0;
+    if (k == 48) return eng->telemetry().shifting ? 1 : 0;
+    return static_cast<float>(eng->webGet(k));
+}
 void fo_layer_budget(int v) { layerBudget = v < 0 ? 0 : (v > 3 ? 3 : v); if (eng) eng->webBudget(layerBudget); }
 float fo_firing_phase() { return eng ? static_cast<float>(eng->firingPhase()) : 0; }
 int fo_firing_events() { return eng ? eng->firingEvents() : 0; }
@@ -705,6 +711,24 @@ float fo_ai_kmh() { return aiEng ? static_cast<float>(aiEng->telemetry().kmh) : 
 float fo_ai_redline() { return aiEng ? static_cast<float>(aiEng->spec.redline) : 0; }
 int fo_ai_gear() { return aiEng ? aiEng->telemetry().gear : 0; }
 int fo_ai_gears() { return aiEng ? aiEng->spec.gears : 0; }
+float fo_ai_get(int field) {
+    if (!aiEng) return 0;
+    const auto t = aiEng->telemetry(); const auto& s = aiEng->spec;
+    switch (field) {
+        case 0: return static_cast<float>(t.throttle); case 1: return static_cast<float>(t.pedal);
+        case 2: return static_cast<float>(s.idle); case 3: return static_cast<float>(s.blown);
+        case 4: return static_cast<float>(s.cyl.size()); case 5: return static_cast<float>(s.kind);
+        case 6: return s.diesel ? 1 : 0; case 7: return t.running ? 1 : 0;
+        case 8: return static_cast<float>(aiEng->webGet(16)); case 9: return static_cast<float>(aiEng->webGet(2));
+        case 10: return static_cast<float>(aiEng->webGet(37)); case 11: return static_cast<float>(aiEng->webGet(38));
+        case 12: return static_cast<float>(aiEng->webGet(39)); case 13: return t.shifting ? 1 : 0;
+        case 14: return t.cut ? 1 : 0; case 15: return aiEng->valveOpenNow() ? 1 : 0;
+        case 16: return static_cast<float>(t.boost); case 17: return static_cast<float>(s.boostBar);
+        case 18: return static_cast<float>(s.bov); case 19: return static_cast<float>(s.crackle);
+        case 20: return s.propeller ? 1 : 0; case 21: return s.flap ? 1 : 0;
+        case 22: return static_cast<float>(aiEng->webGet(46)); default: return 0;
+    }
+}
 
 int fo_raceable(int i) {
     if (i >= static_cast<int>(specs().size()) || i < -streetBuildCount) return 0;

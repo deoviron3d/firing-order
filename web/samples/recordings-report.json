@@ -1,0 +1,1548 @@
+{
+  "rate": 48000,
+  "bitrate": 64000,
+  "channels": 1,
+  "coverage": {
+    "packs": 36,
+    "engines": {
+      "total": 114,
+      "recorded": 105,
+      "exact": 2,
+      "related": 22,
+      "stand-in": 81,
+      "synth": 9
+    },
+    "builds": {
+      "total": 70,
+      "recorded": 70,
+      "exact": 0,
+      "related": 17,
+      "stand-in": 53,
+      "synth": 0
+    }
+  },
+  "clips": {
+    "supra-idle": {
+      "file": "recorded/supra-idle.ogg",
+      "source": "supra",
+      "sourceFile": "supra-engine.mp3",
+      "credit": "supra",
+      "ref": 1290,
+      "firing": 3,
+      "rpmMethod": "inferred",
+      "window": [
+        31.502,
+        34.47875
+      ],
+      "repeats": 1,
+      "bytes": 23902,
+      "sha256": "f12f9d93edcf1494d5105d4e62547cc2fb04571dc6d5a55a2b8421d69a1bb39a",
+      "duration": 2.97675,
+      "rmsDb": -19.17,
+      "peakDb": -6.89,
+      "seamJumpDb": -54.05
+    },
+    "supra-rev": {
+      "file": "recorded/supra-rev.ogg",
+      "source": "jx",
+      "sourceFile": "i6t_rev.mp3",
+      "credit": "supra",
+      "ref": 3530,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.324,
+        2.329396
+      ],
+      "repeats": 1,
+      "bytes": 16584,
+      "sha256": "aef94f94a76939ad0e52a9dd27549d0d1d6a75cf64fa4a695a1f21c0ea3978e2",
+      "duration": 2.0053958333333335,
+      "rmsDb": -19.17,
+      "peakDb": -7.25,
+      "seamJumpDb": -69.48
+    },
+    "i3-idle": {
+      "file": "recorded/i3-idle.ogg",
+      "source": "jx",
+      "sourceFile": "i3_idle.mp3",
+      "credit": "i3",
+      "ref": 880,
+      "firing": 1.5,
+      "rpmMethod": "declared",
+      "window": [
+        0.2785,
+        3.277979
+      ],
+      "repeats": 1,
+      "bytes": 23517,
+      "sha256": "b12550e88469415b8d3505a5a15f92c49399e1315557cb697a729763a9e81447",
+      "duration": 2.9994791666666667,
+      "rmsDb": -19.17,
+      "peakDb": -8.32,
+      "seamJumpDb": -90.31
+    },
+    "i4-idle": {
+      "file": "recorded/i4-idle.ogg",
+      "source": "jx",
+      "sourceFile": "i4s_idle.mp3",
+      "credit": "i4s",
+      "ref": 877,
+      "firing": 2,
+      "rpmMethod": "declared",
+      "window": [
+        0.30175,
+        3.311729
+      ],
+      "repeats": 1,
+      "bytes": 22967,
+      "sha256": "3741d0218c350685e343cea1beadb187e4f145759e975efb30b2c28022404fea",
+      "duration": 3.0099791666666667,
+      "rmsDb": -19.17,
+      "peakDb": -8.28,
+      "seamJumpDb": -160.0
+    },
+    "i4-rev": {
+      "file": "recorded/i4-rev.ogg",
+      "source": "jx",
+      "sourceFile": "i4_rev.mp3",
+      "credit": "i4",
+      "ref": 2274,
+      "firing": 2,
+      "rpmMethod": "declared",
+      "window": [
+        0.2985,
+        1.512146
+      ],
+      "repeats": 2,
+      "bytes": 18688,
+      "sha256": "89d5a7e2313470feeacf5b460ceb269e4f64c66f4612e712e8c874d0a9d3d49e",
+      "duration": 2.4272916666666666,
+      "rmsDb": -19.17,
+      "peakDb": -9.15,
+      "seamJumpDb": -76.33
+    },
+    "i4b-rev": {
+      "file": "recorded/i4b-rev.ogg",
+      "source": "jx",
+      "sourceFile": "i4b_rev.mp3",
+      "credit": "i4b",
+      "ref": 2529,
+      "firing": 2,
+      "rpmMethod": "declared",
+      "window": [
+        0.2655,
+        2.258104
+      ],
+      "repeats": 2,
+      "bytes": 30127,
+      "sha256": "0c987cab84b15dc2acb495171ba1721496d6144ae8a01c39a9743d4e84ede880",
+      "duration": 3.9852083333333335,
+      "rmsDb": -19.17,
+      "peakDb": -11.48,
+      "seamJumpDb": -84.29
+    },
+    "i4t-idle": {
+      "file": "recorded/i4t-idle.ogg",
+      "source": "jx",
+      "sourceFile": "i4t_idle.mp3",
+      "credit": "i4t",
+      "ref": 1463,
+      "firing": 2,
+      "rpmMethod": "declared",
+      "window": [
+        0.328,
+        2.788292
+      ],
+      "repeats": 1,
+      "bytes": 18899,
+      "sha256": "e98df5dd0c2ad65b7e1d04b063cd0db9a6f06f9134dc48c92f198984ec994db1",
+      "duration": 2.4602916666666665,
+      "rmsDb": -19.17,
+      "peakDb": -6.59,
+      "seamJumpDb": -72.25
+    },
+    "honda-high": {
+      "file": "recorded/honda-high.ogg",
+      "source": "jx",
+      "sourceFile": "i4hi_hi.mp3",
+      "credit": "honda",
+      "ref": 7317,
+      "firing": 2,
+      "rpmMethod": "declared",
+      "window": [
+        0.3375,
+        1.534729
+      ],
+      "repeats": 3,
+      "bytes": 28185,
+      "sha256": "c44c36634257e0ceec4f401c831e056b6c047290022963703755ff60fd180e85",
+      "duration": 3.5916875,
+      "rmsDb": -19.17,
+      "peakDb": -7.53,
+      "seamJumpDb": -84.29
+    },
+    "i6-idle": {
+      "file": "recorded/i6-idle.ogg",
+      "source": "jx",
+      "sourceFile": "i6_idle.mp3",
+      "credit": "i6",
+      "ref": 757,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.318,
+        2.378833
+      ],
+      "repeats": 1,
+      "bytes": 16640,
+      "sha256": "df0b10073641eb27e354de65a86ebb703216797e98cb09f52171248e036aa35e",
+      "duration": 2.0608333333333335,
+      "rmsDb": -19.17,
+      "peakDb": -8.89,
+      "seamJumpDb": -60.48
+    },
+    "i6old-rev": {
+      "file": "recorded/i6old-rev.ogg",
+      "source": "jx",
+      "sourceFile": "i6old_rev.mp3",
+      "credit": "i6old",
+      "ref": 2285,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.279,
+        1.066688
+      ],
+      "repeats": 4,
+      "bytes": 26176,
+      "sha256": "2353e5aa2f5284b2879da8fb553b121e66cd4a23bff01d3a675d6a1bcfd72e4b",
+      "duration": 3.15075,
+      "rmsDb": -19.17,
+      "peakDb": -9.73,
+      "seamJumpDb": -78.27
+    },
+    "v6-idle": {
+      "file": "recorded/v6-idle.ogg",
+      "source": "jx",
+      "sourceFile": "v6_idle.mp3",
+      "credit": "v6",
+      "ref": 651,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.2705,
+        3.217917
+      ],
+      "repeats": 1,
+      "bytes": 21628,
+      "sha256": "0b2c82f6af6176d35a3d3a0bb7a8ca400c888440fe0c24a176a5abeca0bdf22a",
+      "duration": 2.947416666666667,
+      "rmsDb": -19.17,
+      "peakDb": -9.92,
+      "seamJumpDb": -68.03
+    },
+    "vq-rev": {
+      "file": "recorded/vq-rev.ogg",
+      "source": "jx",
+      "sourceFile": "v6_rev.mp3",
+      "credit": "vq",
+      "ref": 4111,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.26475,
+        1.257146
+      ],
+      "repeats": 3,
+      "bytes": 23767,
+      "sha256": "7ca6ef1dadaf144bcdff1ff9a678f1feeaceb180c24c3bba97637a75ceaf6779",
+      "duration": 2.9771875,
+      "rmsDb": -19.17,
+      "peakDb": -6.9,
+      "seamJumpDb": -57.64
+    },
+    "ford-idle": {
+      "file": "recorded/ford-idle.ogg",
+      "source": "jx",
+      "sourceFile": "v8x54_idle.mp3",
+      "credit": "v8ford",
+      "ref": 999,
+      "firing": 4,
+      "rpmMethod": "declared",
+      "window": [
+        0.313,
+        3.316125
+      ],
+      "repeats": 1,
+      "bytes": 23309,
+      "sha256": "ffe7918e2965ec925f8ab648798fe5b1eb5ba7d4a1ada058de8946ff70bd042b",
+      "duration": 3.003125,
+      "rmsDb": -19.17,
+      "peakDb": -4.62,
+      "seamJumpDb": -64.73
+    },
+    "gm-idle": {
+      "file": "recorded/gm-idle.ogg",
+      "source": "jx",
+      "sourceFile": "v8x57_idle.mp3",
+      "credit": "v8gm",
+      "ref": 805,
+      "firing": 4,
+      "rpmMethod": "declared",
+      "window": [
+        0.303,
+        3.733312
+      ],
+      "repeats": 1,
+      "bytes": 36426,
+      "sha256": "f8fb67155978c7a36a7de14c76ef9fd944f906a46a3fefc87f1f73b27f50d572",
+      "duration": 3.4303125,
+      "rmsDb": -19.17,
+      "peakDb": -6.67,
+      "seamJumpDb": -74.75
+    },
+    "gm-rev": {
+      "file": "recorded/gm-rev.ogg",
+      "source": "jx",
+      "sourceFile": "v8x57_rev.mp3",
+      "credit": "v8gm",
+      "ref": 1444,
+      "firing": 4,
+      "rpmMethod": "declared",
+      "window": [
+        0.29525,
+        2.289312
+      ],
+      "repeats": 2,
+      "bytes": 36399,
+      "sha256": "0445d76b290a3bd641050b2ca1b5f6c2243653951f24592b6fa0b65e3bf87f59",
+      "duration": 3.988125,
+      "rmsDb": -19.17,
+      "peakDb": -4.05,
+      "seamJumpDb": -78.27
+    },
+    "lexus-mid": {
+      "file": "recorded/lexus-mid.ogg",
+      "source": "jx",
+      "sourceFile": "v8x50_mid.mp3",
+      "credit": "v8lexus",
+      "ref": 3747,
+      "firing": 4,
+      "rpmMethod": "declared",
+      "window": [
+        0.28075,
+        2.266313
+      ],
+      "repeats": 2,
+      "bytes": 33621,
+      "sha256": "8ae115b25819d619707bbe952e286cbcbbc6dc035a21c189045edef80eed766d",
+      "duration": 3.971125,
+      "rmsDb": -19.17,
+      "peakDb": -6.14,
+      "seamJumpDb": -58.94
+    },
+    "holden-high": {
+      "file": "recorded/holden-high.ogg",
+      "source": "jx",
+      "sourceFile": "v8xsc_hi.mp3",
+      "credit": "v8sc",
+      "ref": 6478,
+      "firing": 4,
+      "rpmMethod": "declared",
+      "window": [
+        0.3285,
+        1.5325
+      ],
+      "repeats": 2,
+      "bytes": 19092,
+      "sha256": "78153584277274c0f40289edf993f60e96599327e55ff642e9caa54f262bb3c2",
+      "duration": 2.408,
+      "rmsDb": -19.17,
+      "peakDb": -8.23,
+      "seamJumpDb": -59.68
+    },
+    "big-rev": {
+      "file": "recorded/big-rev.ogg",
+      "source": "jx",
+      "sourceFile": "v8xbb_rev.mp3",
+      "credit": "v8big",
+      "ref": 2265,
+      "firing": 4,
+      "rpmMethod": "declared",
+      "window": [
+        0.274,
+        0.856771
+      ],
+      "repeats": 5,
+      "bytes": 21751,
+      "sha256": "6417617d91f340f76c08335b3633537be490129f7744d0430ea79350956fece4",
+      "duration": 2.913854166666667,
+      "rmsDb": -19.17,
+      "peakDb": -5.77,
+      "seamJumpDb": -80.77
+    },
+    "corvette-idle": {
+      "file": "recorded/corvette-idle.ogg",
+      "source": "jx",
+      "sourceFile": "v8x62_idle.mp3",
+      "credit": "corvette",
+      "ref": 635,
+      "firing": 4,
+      "rpmMethod": "declared",
+      "window": [
+        0.274,
+        3.295708
+      ],
+      "repeats": 1,
+      "bytes": 23810,
+      "sha256": "e319aaca506785b6749705c09dacdde6126d50db3ec37f25431f2b1cca1da145",
+      "duration": 3.021708333333333,
+      "rmsDb": -19.17,
+      "peakDb": -7.68,
+      "seamJumpDb": -55.35
+    },
+    "cam-idle": {
+      "file": "recorded/cam-idle.ogg",
+      "source": "jx",
+      "sourceFile": "v8xcam_idle.mp3",
+      "credit": "cam",
+      "ref": 1036,
+      "firing": 4,
+      "rpmMethod": "declared",
+      "window": [
+        0.29275,
+        3.767937
+      ],
+      "repeats": 1,
+      "bytes": 26508,
+      "sha256": "9500dc93a8c71f3062fe5b894482b7145b70eef012cec2ffbc7c5381ca9fa7f2",
+      "duration": 3.4751875,
+      "rmsDb": -19.17,
+      "peakDb": -8.31,
+      "seamJumpDb": -72.25
+    },
+    "ferrari-idle": {
+      "file": "recorded/ferrari-idle.ogg",
+      "source": "jx",
+      "sourceFile": "v8f_idle.mp3",
+      "credit": "ferrari",
+      "ref": 1087,
+      "firing": 4,
+      "rpmMethod": "declared",
+      "window": [
+        0.316,
+        3.295417
+      ],
+      "repeats": 1,
+      "bytes": 22503,
+      "sha256": "ad0e99daf5dda76c7733af466df7cb3f55563a5409f4da32f5217c5f53de6e72",
+      "duration": 2.979416666666667,
+      "rmsDb": -19.17,
+      "peakDb": -11.76,
+      "seamJumpDb": -74.75
+    },
+    "ferrari-rev": {
+      "file": "recorded/ferrari-rev.ogg",
+      "source": "jx",
+      "sourceFile": "v8f_rev.mp3",
+      "credit": "ferrari",
+      "ref": 1657,
+      "firing": 4,
+      "rpmMethod": "declared",
+      "window": [
+        0.26175,
+        1.782333
+      ],
+      "repeats": 2,
+      "bytes": 24064,
+      "sha256": "8e24059a4232b42b8ccf089acd7c4bd3e3c3ce7c9f84df4ee7edf15e58618d50",
+      "duration": 3.041166666666667,
+      "rmsDb": -19.17,
+      "peakDb": -7.31,
+      "seamJumpDb": -61.06
+    },
+    "ferrari-high": {
+      "file": "recorded/ferrari-high.ogg",
+      "source": "jx",
+      "sourceFile": "v8f_hi.mp3",
+      "credit": "ferrari",
+      "ref": 4342,
+      "firing": 4,
+      "rpmMethod": "declared",
+      "window": [
+        0.3255,
+        0.629542
+      ],
+      "repeats": 10,
+      "bytes": 25297,
+      "sha256": "c4aa98c3fa3fb83ddfe7ae1371aa8c9b78cb38c71472efcde3290275a63d30c3",
+      "duration": 3.0404166666666668,
+      "rmsDb": -19.17,
+      "peakDb": -7.55,
+      "seamJumpDb": -59.43
+    },
+    "bmw-v10-idle": {
+      "file": "recorded/bmw-v10-idle.ogg",
+      "source": "jx",
+      "sourceFile": "v10b_idle.mp3",
+      "credit": "bmwv10",
+      "ref": 1231,
+      "firing": 5,
+      "rpmMethod": "declared",
+      "window": [
+        0.2955,
+        1.75825
+      ],
+      "repeats": 2,
+      "bytes": 21419,
+      "sha256": "f04583d30614e430d2ccd04d0a50eb68ff4c0461ac243a7ad62875e8d74147ed",
+      "duration": 2.9255,
+      "rmsDb": -19.17,
+      "peakDb": -12.49,
+      "seamJumpDb": -160.0
+    },
+    "lambo-idle": {
+      "file": "recorded/lambo-idle.ogg",
+      "source": "jx",
+      "sourceFile": "v10a_idle.mp3",
+      "credit": "lambo",
+      "ref": 1602,
+      "firing": 5,
+      "rpmMethod": "declared",
+      "window": [
+        0.29375,
+        2.766396
+      ],
+      "repeats": 1,
+      "bytes": 18441,
+      "sha256": "c986138ebb2d6dbc8bb32fa728a183966e486f3b6424643cee4c3073ec9823af",
+      "duration": 2.4726458333333334,
+      "rmsDb": -19.17,
+      "peakDb": -6.76,
+      "seamJumpDb": -160.0
+    },
+    "lambo-rev": {
+      "file": "recorded/lambo-rev.ogg",
+      "source": "jx",
+      "sourceFile": "v10a_rev.mp3",
+      "credit": "lambo",
+      "ref": 3735,
+      "firing": 5,
+      "rpmMethod": "declared",
+      "window": [
+        0.26575,
+        0.619146
+      ],
+      "repeats": 8,
+      "bytes": 20827,
+      "sha256": "6c08124cf03d6797fec6cd4c1fe7b91a8774ee111c6adfb270bb1df8f86733a4",
+      "duration": 2.827166666666667,
+      "rmsDb": -19.17,
+      "peakDb": -9.87,
+      "seamJumpDb": -80.77
+    },
+    "f4-rev": {
+      "file": "recorded/f4-rev.ogg",
+      "source": "jx",
+      "sourceFile": "f4_rev.mp3",
+      "credit": "f4",
+      "ref": 5472,
+      "firing": 2,
+      "rpmMethod": "declared",
+      "window": [
+        0.2945,
+        2.290188
+      ],
+      "repeats": 2,
+      "bytes": 30631,
+      "sha256": "da02db85812bcb243f730e26bcf67e888f35fdd4b0253454749ef5e91f6c89bf",
+      "duration": 3.991375,
+      "rmsDb": -19.17,
+      "peakDb": -8.48,
+      "seamJumpDb": -76.33
+    },
+    "wrx-idle": {
+      "file": "recorded/wrx-idle.ogg",
+      "source": "jx",
+      "sourceFile": "f4t_idle.mp3",
+      "credit": "wrx",
+      "ref": 722,
+      "firing": 2,
+      "rpmMethod": "declared",
+      "window": [
+        0.271,
+        2.765208
+      ],
+      "repeats": 1,
+      "bytes": 17138,
+      "sha256": "4581d397197e8aa6db0f02151883c1a3cc5bd144015cff41f519da641da6d28b",
+      "duration": 2.4942083333333334,
+      "rmsDb": -19.17,
+      "peakDb": -7.08,
+      "seamJumpDb": -80.77
+    },
+    "subaru-idle": {
+      "file": "recorded/subaru-idle.ogg",
+      "source": "jx",
+      "sourceFile": "f4_idle.mp3",
+      "credit": "subaru",
+      "ref": 833,
+      "firing": 2,
+      "rpmMethod": "declared",
+      "window": [
+        0.2665,
+        2.714625
+      ],
+      "repeats": 1,
+      "bytes": 16380,
+      "sha256": "eef82f48042f2a256472725c54491b8a118b03ec706d5dbed80e20da9f2a33a1",
+      "duration": 2.448125,
+      "rmsDb": -19.17,
+      "peakDb": -7.85,
+      "seamJumpDb": -160.0
+    },
+    "cayman-mid": {
+      "file": "recorded/cayman-mid.ogg",
+      "source": "jx",
+      "sourceFile": "f6_mid.mp3",
+      "credit": "cayman",
+      "ref": 3706,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.31375,
+        2.80675
+      ],
+      "repeats": 1,
+      "bytes": 19959,
+      "sha256": "c7aceac5418c3b4f53131d509463b8e953dd388c35ca4443032ec581dfc7102e",
+      "duration": 2.493,
+      "rmsDb": -19.17,
+      "peakDb": -5.53,
+      "seamJumpDb": -66.79
+    },
+    "cayman-high": {
+      "file": "recorded/cayman-high.ogg",
+      "source": "jx",
+      "sourceFile": "f6_hi.mp3",
+      "credit": "cayman",
+      "ref": 5193,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.268,
+        1.770125
+      ],
+      "repeats": 2,
+      "bytes": 24519,
+      "sha256": "4feb4b5b9979c804c9de8e36bd87299d344c3778b93222b4a7d9e899ae640a71",
+      "duration": 3.00425,
+      "rmsDb": -19.17,
+      "peakDb": -5.84,
+      "seamJumpDb": -72.25
+    },
+    "tdi-idle": {
+      "file": "recorded/tdi-idle.ogg",
+      "source": "jx",
+      "sourceFile": "d4s_idle.mp3",
+      "credit": "tdi",
+      "ref": 887,
+      "firing": 2,
+      "rpmMethod": "declared",
+      "window": [
+        0.2895,
+        2.72575
+      ],
+      "repeats": 1,
+      "bytes": 19988,
+      "sha256": "4c3f4a071137528f437fa45fc86475b1081b3014cd85cc0d8b7b828260d1fa3b",
+      "duration": 2.43625,
+      "rmsDb": -19.17,
+      "peakDb": -5.35,
+      "seamJumpDb": -160.0
+    },
+    "tdi-rev": {
+      "file": "recorded/tdi-rev.ogg",
+      "source": "jx",
+      "sourceFile": "d4s_rev.mp3",
+      "credit": "tdi",
+      "ref": 2191,
+      "firing": 2,
+      "rpmMethod": "declared",
+      "window": [
+        0.313,
+        1.791562
+      ],
+      "repeats": 2,
+      "bytes": 22338,
+      "sha256": "fda9c8f8cd9147db22342c083ace4046ba52aadedafdd3b9f8282e4f6926b018",
+      "duration": 2.957125,
+      "rmsDb": -19.17,
+      "peakDb": -8.55,
+      "seamJumpDb": -71.22
+    },
+    "cummins-idle": {
+      "file": "recorded/cummins-idle.ogg",
+      "source": "jx",
+      "sourceFile": "d6_idle.mp3",
+      "credit": "cummins",
+      "ref": 752,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.334,
+        3.365542
+      ],
+      "repeats": 1,
+      "bytes": 23312,
+      "sha256": "0433b5745f945c35831f500a5578af4794513eac99809bcd6baf3cbb29b40d8c",
+      "duration": 3.0315416666666666,
+      "rmsDb": -19.17,
+      "peakDb": -6.62,
+      "seamJumpDb": -61.37
+    },
+    "truck-idle": {
+      "file": "recorded/truck-idle.ogg",
+      "source": "jx",
+      "sourceFile": "d6big_idle.mp3",
+      "credit": "truck",
+      "ref": 700,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.294,
+        3.722458
+      ],
+      "repeats": 1,
+      "bytes": 26645,
+      "sha256": "cef11f0fae6f4b547d4874773888a8967aee87d1c314ecc9dcdd0c5d0c51d8ec",
+      "duration": 3.4284583333333334,
+      "rmsDb": -19.17,
+      "peakDb": -6.8,
+      "seamJumpDb": -60.77
+    },
+    "mack-rev": {
+      "file": "recorded/mack-rev.ogg",
+      "source": "jx",
+      "sourceFile": "d6big_rev.mp3",
+      "credit": "mack",
+      "ref": 1752,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.2645,
+        1.771125
+      ],
+      "repeats": 2,
+      "bytes": 22836,
+      "sha256": "68ba2c31add7002fa5fd7ba0eacc0a6d04aad35584941c6fd253c882d33b5727",
+      "duration": 3.01325,
+      "rmsDb": -19.17,
+      "peakDb": -7.12,
+      "seamJumpDb": -66.79
+    },
+    "diesel8-idle": {
+      "file": "recorded/diesel8-idle.ogg",
+      "source": "jx",
+      "sourceFile": "d8_idle.mp3",
+      "credit": "diesel8",
+      "ref": 602,
+      "firing": 4,
+      "rpmMethod": "declared",
+      "window": [
+        0.289,
+        3.280521
+      ],
+      "repeats": 1,
+      "bytes": 22226,
+      "sha256": "ef52e26540010e7b0f4f3cfaed0cd318d57027af5765c5f783bb7702ed50f6e8",
+      "duration": 2.9915208333333334,
+      "rmsDb": -19.17,
+      "peakDb": -4.58,
+      "seamJumpDb": -74.75
+    },
+    "diesel8-rev": {
+      "file": "recorded/diesel8-rev.ogg",
+      "source": "jx",
+      "sourceFile": "d8_rev.mp3",
+      "credit": "diesel8",
+      "ref": 1727,
+      "firing": 4,
+      "rpmMethod": "declared",
+      "window": [
+        0.27775,
+        0.694583
+      ],
+      "repeats": 7,
+      "bytes": 22099,
+      "sha256": "45780dab5d0c551ead6ea107d3fa12049b0e46fb62a8200604c4128c7bebe0d7",
+      "duration": 2.9178333333333333,
+      "rmsDb": -19.17,
+      "peakDb": -9.34,
+      "seamJumpDb": -67.39
+    },
+    "f50-mid": {
+      "file": "recorded/f50-mid.ogg",
+      "source": "jx",
+      "sourceFile": "v12f_mid.mp3",
+      "credit": "f50",
+      "ref": 2062,
+      "firing": 6,
+      "rpmMethod": "declared",
+      "window": [
+        0.29675,
+        2.275042
+      ],
+      "repeats": 2,
+      "bytes": 35632,
+      "sha256": "2f50e5805590f95fe41f3a4b005e456b7f15d20acf332636d198db3e2428f1c8",
+      "duration": 3.956583333333333,
+      "rmsDb": -19.17,
+      "peakDb": -6.5,
+      "seamJumpDb": -63.46
+    },
+    "f50-high": {
+      "file": "recorded/f50-high.ogg",
+      "source": "jx",
+      "sourceFile": "v12f_hi.mp3",
+      "credit": "f50",
+      "ref": 4120,
+      "firing": 6,
+      "rpmMethod": "declared",
+      "window": [
+        0.2745,
+        1.76
+      ],
+      "repeats": 2,
+      "bytes": 24729,
+      "sha256": "23554fe263974466ac292dbcb9cc88f7c16b4e9071a9a1d38b5fa8916e33e078",
+      "duration": 2.971,
+      "rmsDb": -19.17,
+      "peakDb": -7.29,
+      "seamJumpDb": -74.75
+    },
+    "rx7-idle": {
+      "file": "recorded/rx7-idle.ogg",
+      "source": "jx",
+      "sourceFile": "r2_idle.mp3",
+      "credit": "rx7",
+      "ref": 877,
+      "firing": 2,
+      "rpmMethod": "declared",
+      "window": [
+        0.31125,
+        2.774208
+      ],
+      "repeats": 1,
+      "bytes": 19704,
+      "sha256": "b9ae2ba7ed10fdf993aea463d8976c36392852d234aef4efa60ab2e045b6b612",
+      "duration": 2.4629583333333334,
+      "rmsDb": -19.17,
+      "peakDb": -5.54,
+      "seamJumpDb": -68.73
+    },
+    "rx8-rev": {
+      "file": "recorded/rx8-rev.ogg",
+      "source": "jx",
+      "sourceFile": "r2_rev.mp3",
+      "credit": "rx8",
+      "ref": 4986,
+      "firing": 2,
+      "rpmMethod": "declared",
+      "window": [
+        0.30725,
+        1.318021
+      ],
+      "repeats": 3,
+      "bytes": 23802,
+      "sha256": "abe6fe5161a98afa1cb913982eb22b801eb674d7afc872d21e7b8761c8cdb7c9",
+      "duration": 3.0323125,
+      "rmsDb": -19.17,
+      "peakDb": -10.25,
+      "seamJumpDb": -80.77
+    },
+    "panigale-idle": {
+      "file": "recorded/panigale-idle.ogg",
+      "source": "jx",
+      "sourceFile": "v4_idle.mp3",
+      "credit": "panigale",
+      "ref": 1973,
+      "firing": 2,
+      "rpmMethod": "declared",
+      "window": [
+        0.31275,
+        2.319854
+      ],
+      "repeats": 1,
+      "bytes": 15513,
+      "sha256": "242cc5cc97a356fec2f1c1cb932585d035c4b39afb5897725c48aa92db52d7c4",
+      "duration": 2.0071041666666667,
+      "rmsDb": -19.17,
+      "peakDb": -8.74,
+      "seamJumpDb": -90.31
+    },
+    "bmw-twin": {
+      "file": "recorded/bmw-twin.ogg",
+      "source": "jx",
+      "sourceFile": "i2_idle.mp3",
+      "credit": "bmwtwin",
+      "ref": 1373,
+      "firing": 1,
+      "rpmMethod": "declared",
+      "window": [
+        0.31375,
+        2.849188
+      ],
+      "repeats": 1,
+      "bytes": 18811,
+      "sha256": "9b59376a8c0c08b97d697d965b79999a9413c68e03cc69a8f7124350396d6569",
+      "duration": 2.5354375,
+      "rmsDb": -19.17,
+      "peakDb": -10.87,
+      "seamJumpDb": -78.27
+    },
+    "rs3-idle": {
+      "file": "recorded/rs3-idle.ogg",
+      "source": "jx",
+      "sourceFile": "i5_idle.mp3",
+      "credit": "rs3",
+      "ref": 998,
+      "firing": 2.5,
+      "rpmMethod": "declared",
+      "window": [
+        0.32075,
+        2.845813
+      ],
+      "repeats": 1,
+      "bytes": 18297,
+      "sha256": "d0e6c320aac61af7a8dc7c0d84c0566b2389c31a51a87028b272ea9891168df6",
+      "duration": 2.5250625,
+      "rmsDb": -19.17,
+      "peakDb": -5.22,
+      "seamJumpDb": -74.75
+    },
+    "ttrs-rev": {
+      "file": "recorded/ttrs-rev.ogg",
+      "source": "jx",
+      "sourceFile": "i5_rev.mp3",
+      "credit": "ttrs",
+      "ref": 2524,
+      "firing": 2.5,
+      "rpmMethod": "declared",
+      "window": [
+        0.31325,
+        2.119979
+      ],
+      "repeats": 2,
+      "bytes": 27547,
+      "sha256": "52bb21c54d211d2e914d0afdbf31a6f72f0ab3b5480fbdc1fe4ce89eea27a97f",
+      "duration": 3.6134583333333334,
+      "rmsDb": -19.17,
+      "peakDb": -6.13,
+      "seamJumpDb": -72.25
+    },
+    "i4-3306": {
+      "file": "recorded/i4-3306.ogg",
+      "source": "redline",
+      "sourceFile": "inline4.flac",
+      "credit": "redline4",
+      "ref": 3306,
+      "firing": 2,
+      "rpmMethod": "map",
+      "window": [
+        3.228,
+        3.8995
+      ],
+      "repeats": 4,
+      "bytes": 21294,
+      "sha256": "a3131db1b134c6ba60ad01c5f55904da838a15316137f5cc928d4476a5f10bdd",
+      "duration": 2.686,
+      "rmsDb": -19.17,
+      "peakDb": -7.11,
+      "seamJumpDb": -73.41
+    },
+    "i4-6500": {
+      "file": "recorded/i4-6500.ogg",
+      "source": "redline",
+      "sourceFile": "inline4.flac",
+      "credit": "redline4",
+      "ref": 6500,
+      "firing": 2,
+      "rpmMethod": "map",
+      "window": [
+        16.237646,
+        17.234562
+      ],
+      "repeats": 3,
+      "bytes": 24045,
+      "sha256": "55b1f7549956dd72518248ff4e23423ca372d1a406522a9de6eb0443bb170c9d",
+      "duration": 2.99075,
+      "rmsDb": -19.17,
+      "peakDb": -6.03,
+      "seamJumpDb": -68.73
+    },
+    "v8-3637": {
+      "file": "recorded/v8-3637.ogg",
+      "source": "redline",
+      "sourceFile": "v8.flac",
+      "credit": "redline8",
+      "ref": 3637,
+      "firing": 4,
+      "rpmMethod": "map",
+      "window": [
+        5.749,
+        6.417125
+      ],
+      "repeats": 4,
+      "bytes": 20921,
+      "sha256": "0277cd05539a8e3b8b7a4d85d1db254d3b410a877c3bd659c9e352821128fdbd",
+      "duration": 2.6725,
+      "rmsDb": -19.17,
+      "peakDb": -10.18,
+      "seamJumpDb": -64.29
+    },
+    "v8-5237": {
+      "file": "recorded/v8-5237.ogg",
+      "source": "redline",
+      "sourceFile": "v8.flac",
+      "credit": "redline8",
+      "ref": 5237,
+      "firing": 4,
+      "rpmMethod": "map",
+      "window": [
+        8.220292,
+        8.890521
+      ],
+      "repeats": 4,
+      "bytes": 21588,
+      "sha256": "7d691ac9b82252795917c2e33eed1fc96f1ba40b0c4cf62a1e03181c9d767140",
+      "duration": 2.6809166666666666,
+      "rmsDb": -19.17,
+      "peakDb": -9.45,
+      "seamJumpDb": -68.03
+    },
+    "r8-idle": {
+      "file": "recorded/r8-idle.ogg",
+      "source": "redline",
+      "sourceFile": "v10_idle.flac",
+      "credit": "redline10",
+      "ref": 840,
+      "firing": 5,
+      "rpmMethod": "declared",
+      "window": [
+        0.30425,
+        2.289958
+      ],
+      "repeats": 2,
+      "bytes": 28951,
+      "sha256": "13fceeb7bf945e51795dd34cf695330886b1880cb3f0e974e4dcce8262aa42ef",
+      "duration": 3.971416666666667,
+      "rmsDb": -19.17,
+      "peakDb": -8.04,
+      "seamJumpDb": -84.29
+    },
+    "r8-1970": {
+      "file": "recorded/r8-1970.ogg",
+      "source": "redline",
+      "sourceFile": "v10.flac",
+      "credit": "redline10",
+      "ref": 1970,
+      "firing": 5,
+      "rpmMethod": "map",
+      "window": [
+        1.118208,
+        1.78825
+      ],
+      "repeats": 4,
+      "bytes": 21054,
+      "sha256": "27f6958cee531f3ba9fd9697db4fa6284b09d5bc36524669ff17095c2b246be8",
+      "duration": 2.6801666666666666,
+      "rmsDb": -19.17,
+      "peakDb": -8.57,
+      "seamJumpDb": -90.31
+    },
+    "r8-3213": {
+      "file": "recorded/r8-3213.ogg",
+      "source": "redline",
+      "sourceFile": "v10.flac",
+      "credit": "redline10",
+      "ref": 3213,
+      "firing": 5,
+      "rpmMethod": "map",
+      "window": [
+        5.167792,
+        5.836333
+      ],
+      "repeats": 4,
+      "bytes": 20877,
+      "sha256": "5a77864eca9a8783153b57f52fec79d5ab25a0323e94065631e5e031aa705ad8",
+      "duration": 2.674166666666667,
+      "rmsDb": -19.17,
+      "peakDb": -11.22,
+      "seamJumpDb": -78.27
+    },
+    "r8-4156": {
+      "file": "recorded/r8-4156.ogg",
+      "source": "redline",
+      "sourceFile": "v10.flac",
+      "credit": "redline10",
+      "ref": 4156,
+      "firing": 5,
+      "rpmMethod": "map",
+      "window": [
+        10.098646,
+        10.768521
+      ],
+      "repeats": 4,
+      "bytes": 20759,
+      "sha256": "f96ec9f691fda8c70eaa9068318ff3f36b6aa84b3f5de2c11eea1213f459d03e",
+      "duration": 2.6795,
+      "rmsDb": -19.17,
+      "peakDb": -9.17,
+      "seamJumpDb": -71.22
+    },
+    "r8-6111": {
+      "file": "recorded/r8-6111.ogg",
+      "source": "redline",
+      "sourceFile": "v10.flac",
+      "credit": "redline10",
+      "ref": 6111,
+      "firing": 5,
+      "rpmMethod": "map",
+      "window": [
+        12.686042,
+        12.817604
+      ],
+      "repeats": 23,
+      "bytes": 22620,
+      "sha256": "eba2cdf7b3592a14f15553bcdd1641d47c0eda054418b59b3c9f28f2ff8a8c49",
+      "duration": 3.0259375,
+      "rmsDb": -19.17,
+      "peakDb": -10.19,
+      "seamJumpDb": -84.29
+    },
+    "v12-idle": {
+      "file": "recorded/v12-idle.ogg",
+      "source": "redline",
+      "sourceFile": "v12_idle.flac",
+      "credit": "redline12",
+      "ref": 660,
+      "firing": 6,
+      "rpmMethod": "declared",
+      "window": [
+        0.801,
+        3.785854
+      ],
+      "repeats": 1,
+      "bytes": 20613,
+      "sha256": "055320dfe3a9793c58b72cb59b9b75b13ad5a75be6ba90345ea5ec34333adbde",
+      "duration": 2.9848541666666666,
+      "rmsDb": -19.17,
+      "peakDb": -11.03,
+      "seamJumpDb": -90.31
+    },
+    "flat6-idle": {
+      "file": "recorded/flat6-idle.ogg",
+      "source": "redline",
+      "sourceFile": "flat6_idle.flac",
+      "credit": "redline6",
+      "ref": 1180,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.50075,
+        3.483792
+      ],
+      "repeats": 1,
+      "bytes": 23129,
+      "sha256": "caa6d6500d203dfe10438c90fe8351cded6e81d1c43ab9e5326579c3a1f148bc",
+      "duration": 2.983041666666667,
+      "rmsDb": -19.17,
+      "peakDb": -9.21,
+      "seamJumpDb": -60.21
+    },
+    "moto-idle": {
+      "file": "recorded/moto-idle.ogg",
+      "source": "redline",
+      "sourceFile": "moto_inline4_idle.flac",
+      "credit": "hayabusa",
+      "ref": 1250,
+      "firing": 2,
+      "rpmMethod": "declared",
+      "window": [
+        0.41325,
+        3.38925
+      ],
+      "repeats": 1,
+      "bytes": 21760,
+      "sha256": "7f4492817b72b882722db3cfa002c22e5cce4afcde7bba2f944321cd9c2b7f2b",
+      "duration": 2.976,
+      "rmsDb": -19.17,
+      "peakDb": -10.33,
+      "seamJumpDb": -84.29
+    },
+    "moto-2670": {
+      "file": "recorded/moto-2670.ogg",
+      "source": "redline",
+      "sourceFile": "moto_inline4.flac",
+      "credit": "hayabusa",
+      "ref": 2670,
+      "firing": 2,
+      "rpmMethod": "map",
+      "window": [
+        2.0825,
+        2.228562
+      ],
+      "repeats": 21,
+      "bytes": 22528,
+      "sha256": "6518b53c641ecb7a0287bcd3d43847098f2d3d30ee52e4e2fb0aaa96980cf0b0",
+      "duration": 3.0673125,
+      "rmsDb": -19.17,
+      "peakDb": -11.25,
+      "seamJumpDb": -84.29
+    },
+    "moto-4785": {
+      "file": "recorded/moto-4785.ogg",
+      "source": "redline",
+      "sourceFile": "moto_inline4.flac",
+      "credit": "hayabusa",
+      "ref": 4785,
+      "firing": 2,
+      "rpmMethod": "map",
+      "window": [
+        3.68125,
+        3.831729
+      ],
+      "repeats": 20,
+      "bytes": 24081,
+      "sha256": "ccd6a167d99cd94c77a6588ba5460894c91ac0c7d7de551b4562027dbfede8d7",
+      "duration": 3.0095833333333335,
+      "rmsDb": -19.17,
+      "peakDb": -9.81,
+      "seamJumpDb": -66.79
+    },
+    "moto-6777": {
+      "file": "recorded/moto-6777.ogg",
+      "source": "redline",
+      "sourceFile": "moto_inline4.flac",
+      "credit": "hayabusa",
+      "ref": 6777,
+      "firing": 2,
+      "rpmMethod": "map",
+      "window": [
+        4.6415,
+        4.792
+      ],
+      "repeats": 20,
+      "bytes": 26311,
+      "sha256": "90a991b5d8533a6a7f463db5eacb50ac4fc23e22a82cb4191be6cd9297b30727",
+      "duration": 3.01,
+      "rmsDb": -19.17,
+      "peakDb": -8.15,
+      "seamJumpDb": -62.35
+    },
+    "harley-idle": {
+      "file": "recorded/harley-idle.ogg",
+      "source": "redline",
+      "sourceFile": "moto_vtwin_idle.flac",
+      "credit": "harley",
+      "ref": 950,
+      "firing": 1,
+      "rpmMethod": "declared",
+      "window": [
+        0.41025,
+        3.378667
+      ],
+      "repeats": 1,
+      "bytes": 22629,
+      "sha256": "477f7672a0f57842db7cf2c9d1578dca0c49d7664510c0660020fd41fd739352",
+      "duration": 2.9684166666666667,
+      "rmsDb": -19.17,
+      "peakDb": -5.72,
+      "seamJumpDb": -68.03
+    },
+    "ducati-idle": {
+      "file": "recorded/ducati-idle.ogg",
+      "source": "redline",
+      "sourceFile": "moto_ltwin_idle.flac",
+      "credit": "ducati",
+      "ref": 1300,
+      "firing": 1,
+      "rpmMethod": "declared",
+      "window": [
+        0.3015,
+        2.286125
+      ],
+      "repeats": 2,
+      "bytes": 36299,
+      "sha256": "f208666701dd6fb8c2afa68e75da2cd010be5c28ca220faed18180090636d56b",
+      "duration": 3.96925,
+      "rmsDb": -19.17,
+      "peakDb": -8.46,
+      "seamJumpDb": -72.25
+    },
+    "mz-idle": {
+      "file": "recorded/mz-idle.ogg",
+      "source": "redline",
+      "sourceFile": "moto_twostroke_idle.flac",
+      "credit": "mz",
+      "ref": 1500,
+      "firing": 1,
+      "rpmMethod": "declared",
+      "window": [
+        2.0305,
+        3.9905
+      ],
+      "repeats": 2,
+      "bytes": 39054,
+      "sha256": "56ad610147c1cc422d542426fea722fef1ba13478ed6e67dffc088952e277e7e",
+      "duration": 3.92,
+      "rmsDb": -19.17,
+      "peakDb": -6.12,
+      "seamJumpDb": -84.29
+    },
+    "gt3-2000": {
+      "file": "recorded/gt3-2000.ogg",
+      "source": "supercar",
+      "sourceFile": "gt3rs/on_2000.wav",
+      "credit": "gt3",
+      "ref": 2000,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.09425,
+        1.09425
+      ],
+      "repeats": 3,
+      "bytes": 23742,
+      "sha256": "60eb7d2115decfc41f5d5731da615ce4e1cac7b06d95a76094fd0a64843f0fa1",
+      "duration": 3.0,
+      "rmsDb": -19.17,
+      "peakDb": -7.47,
+      "seamJumpDb": -73.41
+    },
+    "gt3-4000": {
+      "file": "recorded/gt3-4000.ogg",
+      "source": "supercar",
+      "sourceFile": "gt3rs/on_4000.wav",
+      "credit": "gt3",
+      "ref": 4000,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.0015,
+        0.2515
+      ],
+      "repeats": 12,
+      "bytes": 22269,
+      "sha256": "634996820fc3f0dd9ae2d33dc69c09b45ad96c718486d310355af1c05ec065db",
+      "duration": 3.0,
+      "rmsDb": -19.17,
+      "peakDb": -8.46,
+      "seamJumpDb": -59.68
+    },
+    "gt3-6000": {
+      "file": "recorded/gt3-6000.ogg",
+      "source": "supercar",
+      "sourceFile": "gt3rs/on_6000.wav",
+      "credit": "gt3",
+      "ref": 6000,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.02825,
+        0.951583
+      ],
+      "repeats": 3,
+      "bytes": 21136,
+      "sha256": "9a6519d0dc3dd290178448ee8f5ecd819db4d78778c1f72f5683fed24cee1751",
+      "duration": 2.77,
+      "rmsDb": -19.17,
+      "peakDb": -11.63,
+      "seamJumpDb": -160.0
+    },
+    "gt3-8000": {
+      "file": "recorded/gt3-8000.ogg",
+      "source": "supercar",
+      "sourceFile": "gt3rs/on_8000.wav",
+      "credit": "gt3",
+      "ref": 8000,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.1285,
+        1.1285
+      ],
+      "repeats": 3,
+      "bytes": 24594,
+      "sha256": "7f7e79d97be42504a4ead8b86bb08fe7fe5c74b267e5dc6fb13f2aa6d8825ae8",
+      "duration": 3.0,
+      "rmsDb": -19.17,
+      "peakDb": -9.22,
+      "seamJumpDb": -90.31
+    },
+    "gt3-off": {
+      "file": "recorded/gt3-off.ogg",
+      "source": "supercar",
+      "sourceFile": "gt3rs/off_4000.wav",
+      "credit": "gt3",
+      "ref": 4000,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.00125,
+        0.17125
+      ],
+      "repeats": 18,
+      "bytes": 22609,
+      "sha256": "60ca7a33b5b53fe9d184f0a512a89640a7ba24d8ff47eab5bf83c62acc1c814e",
+      "duration": 3.06,
+      "rmsDb": -19.17,
+      "peakDb": -9.99,
+      "seamJumpDb": -67.39
+    },
+    "turbo-4000": {
+      "file": "recorded/turbo-4000.ogg",
+      "source": "supercar",
+      "sourceFile": "turbos/on_4000.wav",
+      "credit": "turbo",
+      "ref": 4000,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.0,
+        0.37
+      ],
+      "repeats": 8,
+      "bytes": 22215,
+      "sha256": "10c84743cabd23256357bd78e27254baf9ae1c4926064999a456cb335cf7b2f4",
+      "duration": 2.96,
+      "rmsDb": -19.17,
+      "peakDb": -12.54,
+      "seamJumpDb": -64.29
+    },
+    "turbo-6000": {
+      "file": "recorded/turbo-6000.ogg",
+      "source": "supercar",
+      "sourceFile": "turbos/on_6000.wav",
+      "credit": "turbo",
+      "ref": 6000,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.04375,
+        1.04375
+      ],
+      "repeats": 3,
+      "bytes": 24919,
+      "sha256": "92956e26d46a10968974653e4dca588a624537da7f5bd3919c02288a85f227d8",
+      "duration": 3.0,
+      "rmsDb": -19.17,
+      "peakDb": -8.52,
+      "seamJumpDb": -160.0
+    },
+    "turbo-off": {
+      "file": "recorded/turbo-off.ogg",
+      "source": "supercar",
+      "sourceFile": "turbos/off_4000.wav",
+      "credit": "turbo",
+      "ref": 4000,
+      "firing": 3,
+      "rpmMethod": "declared",
+      "window": [
+        0.10375,
+        1.02875
+      ],
+      "repeats": 3,
+      "bytes": 22163,
+      "sha256": "41736bc5c7f69ed68e84c1e5a705be67a17de29b51669ce3ef54e284afa07882",
+      "duration": 2.775,
+      "rmsDb": -19.17,
+      "peakDb": -10.08,
+      "seamJumpDb": -71.22
+    },
+    "sto-6000": {
+      "file": "recorded/sto-6000.ogg",
+      "source": "supercar",
+      "sourceFile": "sto/on_6000.wav",
+      "credit": "sto",
+      "ref": 6000,
+      "firing": 5,
+      "rpmMethod": "declared",
+      "window": [
+        0.11675,
+        1.11675
+      ],
+      "repeats": 3,
+      "bytes": 27188,
+      "sha256": "415846e96c808623c39c9ab093618793434bbbdac7dd140aefa8ef3f5849013f",
+      "duration": 3.0,
+      "rmsDb": -19.17,
+      "peakDb": -5.08,
+      "seamJumpDb": -69.48
+    },
+    "sto-7000": {
+      "file": "recorded/sto-7000.ogg",
+      "source": "supercar",
+      "sourceFile": "sto/on_7000.wav",
+      "credit": "sto",
+      "ref": 7000,
+      "firing": 5,
+      "rpmMethod": "declared",
+      "window": [
+        0.064,
+        1.013708
+      ],
+      "repeats": 3,
+      "bytes": 24861,
+      "sha256": "40df90f8c6712613e6929fa378fd561ea27c99d103f2831d09840166101835e0",
+      "duration": 2.849125,
+      "rmsDb": -19.17,
+      "peakDb": -3.91,
+      "seamJumpDb": -80.77
+    },
+    "svj-5000": {
+      "file": "recorded/svj-5000.ogg",
+      "source": "supercar",
+      "sourceFile": "svj/on_5000.wav",
+      "credit": "svj",
+      "ref": 5000,
+      "firing": 6,
+      "rpmMethod": "declared",
+      "window": [
+        0.22125,
+        1.22125
+      ],
+      "repeats": 3,
+      "bytes": 25206,
+      "sha256": "20b41f3c370086b42b65bf4894976e536929e46d40e7962a72eff04e2c59fd55",
+      "duration": 3.0,
+      "rmsDb": -19.17,
+      "peakDb": -10.85,
+      "seamJumpDb": -84.29
+    },
+    "svj-7000": {
+      "file": "recorded/svj-7000.ogg",
+      "source": "supercar",
+      "sourceFile": "svj/on_7000.wav",
+      "credit": "svj",
+      "ref": 7000,
+      "firing": 6,
+      "rpmMethod": "declared",
+      "window": [
+        0.09875,
+        0.933042
+      ],
+      "repeats": 4,
+      "bytes": 27942,
+      "sha256": "d39af00d74e4e111718fcb67798b5d45bfcd21e0c256235e25b3c3a43ecf93ce",
+      "duration": 3.3371666666666666,
+      "rmsDb": -19.17,
+      "peakDb": -9.96,
+      "seamJumpDb": -73.41
+    }
+  },
+  "bytes": 1804010,
+  "count": 76
+}

@@ -22,13 +22,14 @@ try {
   await page.goto(url, { waitUntil: 'networkidle2' }); await page.waitForFunction(() => !document.querySelector('#startBtn').disabled);
   assert.match(await page.$eval('#engineBtn', (e) => e.textContent), /Hellcat/);
   await page.click('#startBtn'); await page.waitForFunction(() => document.querySelector('#startBtn').hidden, { timeout: 10000 });
-  await page.waitForFunction(() => document.querySelector('#audioStatus').textContent.includes('TEXTURE'), { timeout: 15000 });
-  assert.equal(await page.$eval('#audioStatus', (e) => e.dataset.mode), 'worklet');
+  await page.waitForFunction(() => document.querySelector('#audioStatus').textContent.includes('RECORDING'), { timeout: 15000 });
+  assert.equal(await page.$eval('#audioStatus', (e) => e.dataset.mode), 'worklet'); assert.equal(await page.$eval('#audioStatus', (e) => e.dataset.playerPack), 'v8-sc'); assert.equal(await page.$eval('#audioStatus', (e) => e.dataset.playerFit), 'stand-in'); await page.waitForFunction(() => Number(document.querySelector('#audioStatus').dataset.playerSynth) <= 0.5, { timeout: 10000 });
   assert.equal(requests.filter((u) => /\/firing-order-core(?:-simd)?\.wasm$/.test(u)).length, 1, 'WASM must download once');
-  assert.equal(requests.filter((u) => u.includes('/packs/supercharged/')).length, 6); assert.equal(requests.filter((u) => u.includes('/packs/v8/')).length, 0);
+  assert.equal(requests.filter((u) => u.includes('/recorded/')).length, 3); assert.equal(requests.filter((u) => u.includes('/packs/')).length, 0); assert.ok(requests.some((u) => u.includes('/recorded/holden-high.ogg')));
   assert.deepEqual(await page.evaluate(() => ({ p: window.__audio.panners.map((n) => n.panningModel), c: window.__audio.convolvers.length })), { p: ['HRTF'], c: 1 });
   await page.click('#audioBtn'); await page.click('[data-mic="cabin"]'); await page.click('[data-space="tunnel"]'); await page.click('#wetUp');
   assert.equal(await page.$eval('#wetValue', (e) => e.textContent), '75%'); assert.equal(await page.$eval('[data-mic="cabin"]', (e) => e.getAttribute('aria-pressed')), 'true');
+  assert.match(await page.$eval('[data-layer="rival"]', (e) => e.textContent), /150%/); for (const level of [200, 100, 50, 0, 150]) { await page.click('[data-layer="rival"]'); assert.match(await page.$eval('[data-layer="rival"]', (e) => e.textContent), new RegExp(`${level}%`)); assert.equal(await page.$eval('[data-layer="rival"]', (e) => e.getAttribute('aria-pressed')), String(level > 0)); }
   await page.click('[data-layer="intake"]'); assert.match(await page.$eval('[data-layer="intake"]', (e) => e.textContent), /50%/); await page.click('#audioBtn');
   const cdp = await page.target().createCDPSession(); await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   const points = await page.evaluate(() => ['#pGas', '#pBrake'].map((s, i) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, id: i + 1 }; }));
@@ -36,17 +37,20 @@ try {
   assert.deepEqual(await page.evaluate(() => [document.querySelector('#pGas').classList.contains('down'), document.querySelector('#pBrake').classList.contains('down')]), [true, true]);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await pointer('#pGas', 'pointerdown', 1); await page.waitForFunction(() => Number(document.querySelector('#rpm').textContent) > 2500 && Number(document.querySelector('#dash').dataset.throttle) > 0.8, { timeout: 10000 });
-  await page.click('#nextEng'); await page.waitForFunction(() => document.querySelector('#audioStatus').textContent.includes('V8 TEXTURE'), { timeout: 15000 });
+  await page.click('#nextEng'); await page.waitForFunction(() => document.querySelector('#audioStatus').dataset.playerPack === 'v8-gm', { timeout: 15000 });
   await page.waitForFunction(() => Number(document.querySelector('#rpm').textContent) > 2000 && Number(document.querySelector('#dash').dataset.throttle) > 0.8, { timeout: 10000 }); assert.match(await page.$eval('#engineBtn', (e) => e.textContent), /AMG/);
-  assert.equal(requests.filter((u) => u.includes('/packs/v8/')).length, 6);
+  assert.equal(requests.filter((u) => u.includes('/recorded/')).length, 5, 'shared clips are decoded once'); assert.ok(requests.some((u) => u.includes('/recorded/v8-3637.ogg')));
   await pointer('#pGas', 'pointerup', 1); await wait(700); assert.ok(Number(await page.$eval('#audioStatus', (e) => e.dataset.lift || 0)) > 0);
-  await page.click('#prevEng'); await page.waitForFunction(() => document.querySelector('#audioStatus').textContent.includes('SUPERCHARGED TEXTURE')); assert.equal(requests.filter((u) => u.includes('/packs/supercharged/')).length, 6, 'family cache must avoid refetching');
+  await page.click('#prevEng'); await page.waitForFunction(() => document.querySelector('#audioStatus').dataset.playerPack === 'v8-sc'); assert.equal(requests.filter((u) => u.includes('/recorded/')).length, 5, 'pack cache must avoid refetching');
   await page.click('#valveBtn'); assert.match(await page.$eval('#valveBtn', (e) => e.textContent), /SHUT/); await page.click('#valveBtn'); assert.match(await page.$eval('#valveBtn', (e) => e.textContent), /AUTO/); await page.click('#valveBtn');
   await page.click('#crackleBtn'); assert.equal(await page.$eval('#crackleBtn', (e) => e.classList.contains('on')), false); await page.click('#crackleBtn');
   await page.click('#autoBtn'); assert.equal(await page.$eval('#autoBtn', (e) => e.classList.contains('on')), false); await page.click('#autoBtn');
   await page.click('#shiftUp'); await page.waitForFunction(() => document.querySelector('#gear').textContent === '1'); await page.click('#shiftDown'); await page.waitForFunction(() => document.querySelector('#gear').textContent === 'N');
+  await page.click('#autoBtn'); await page.click('#shiftUp'); await pointer('#pGas', 'pointerdown', 9); await page.waitForFunction(() => document.querySelector('#dash').dataset.shift === 'true', { timeout: 15000 });
+  const lamp = await page.$eval('#shiftLamp', (e) => { const s = getComputedStyle(e), a = e.getAnimations()[0]; a.pause(); a.currentTime = 0; const on = getComputedStyle(e).opacity; a.currentTime = 300; const off = getComputedStyle(e).opacity; a.play(); return { color: s.color, name: s.animationName, on, off }; }); assert.equal(lamp.color, 'rgb(255, 64, 64)'); assert.equal(lamp.name, 'shift-flash'); assert.equal(lamp.on, '1'); assert.equal(lamp.off, '0.2');
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); assert.equal(await page.$eval('#shiftLamp', (e) => getComputedStyle(e).animationName), 'none'); await page.emulateMediaFeatures([]); await pointer('#pGas', 'pointerup', 9); await page.click('#shiftDown'); await page.click('#autoBtn');
   await page.evaluate(() => { Math.random = () => 0.01; }); await page.click('#raceBtn'); await page.click('#raceGo'); await pointer('#pBrake', 'pointerdown', 2); await pointer('#pGas', 'pointerdown', 3); await wait(3400); await pointer('#pBrake', 'pointerup', 2); await wait(1000);
-  assert.ok(Number(await page.$eval('#racePanel', (e) => e.dataset.aiRpm || 0)) > 0); assert.match(await page.$eval('#raceInfo', (e) => e.textContent), /ahead|GO/); const peak = Number(await page.$eval('#audioStatus', (e) => e.dataset.peak || 0)); assert.ok(peak > 0 && peak < 0.99);
+  assert.ok(Number(await page.$eval('#racePanel', (e) => e.dataset.aiRpm || 0)) > 0); assert.match(await page.$eval('#raceInfo', (e) => e.textContent), /ahead|GO/); const peak = Number(await page.$eval('#audioStatus', (e) => e.dataset.peak || 0)); assert.ok(peak > 0 && peak < 0.99); assert.equal(await page.$eval('#audioStatus', (e) => e.dataset.rivalPack), 'v8-sc'); assert.equal(await page.$eval('#audioStatus', (e) => e.dataset.rivalFit), 'stand-in');
   await page.waitForFunction(() => /YOU WIN|RIVAL WINS/.test(document.querySelector('#raceInfo').textContent), { timeout: 45000 }); await pointer('#pGas', 'pointerup', 3); await page.click('#raceExit');
   await page.click('#recordBtn'); await wait(900); await page.click('#recordBtn'); await page.waitForFunction(() => window.__downloads.length === 1, { timeout: 5000 });
   const rec = await page.evaluate(async () => { const b = window.__downloads[0], v = new DataView(await b.arrayBuffer()); return { size: b.size, rate: v.getUint32(24, true), data: v.getUint32(40, true) }; }); assert.ok(rec.size > 44); assert.equal(rec.data, rec.size - 44);
@@ -54,7 +58,7 @@ try {
   const drive = await page.evaluate(async () => { const b = window.__downloads[1], v = new DataView(await b.arrayBuffer()); return { size: b.size, rate: v.getUint32(24, true), data: v.getUint32(40, true) }; }); assert.equal(drive.rate, 48000); assert.equal(drive.data / 4 / drive.rate, 10);
   assert.deepEqual(errors, []);
   const context = await browser.createBrowserContext(), fallback = await context.newPage(); await fallback.setRequestInterception(true); fallback.on('request', (r) => r.url().includes('/samples/manifest.json') ? r.abort() : r.continue());
-  await fallback.goto(url, { waitUntil: 'networkidle2' }); await fallback.waitForFunction(() => !document.querySelector('#startBtn').disabled); await fallback.click('#startBtn'); await fallback.waitForFunction(() => document.querySelector('#audioStatus').textContent.includes('texture unavailable'), { timeout: 10000 });
-  assert.equal(await fallback.$eval('#audioStatus', (e) => e.dataset.mode), 'worklet'); await context.close();
+  await fallback.goto(url, { waitUntil: 'networkidle2' }); await fallback.waitForFunction(() => !document.querySelector('#startBtn').disabled); await fallback.click('#startBtn'); await fallback.waitForFunction(() => document.querySelector('#audioStatus').textContent.includes('audio unavailable'), { timeout: 10000 });
+  assert.equal(await fallback.$eval('#audioStatus', (e) => e.dataset.mode), 'worklet'); await fallback.waitForFunction(() => Number(document.querySelector('#audioStatus').dataset.playerSynth) === 1, { timeout: 10000 }); await context.close();
   console.log('BROWSER TEST OK: worklet, HRTF, one convolver, lazy/cache packs, load switch, lift, race, WAV/drive-by, synth fallback');
 } finally { await browser.close(); }
