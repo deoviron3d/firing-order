@@ -113,7 +113,8 @@
   .audio-row .tog { min-height: 34px; padding: 4px 6px; font-size: 10px; }
   #wetValue { min-width: 34px; text-align: center; font-size: 12px; }
   #audioStatus, #perfStatus, #recordStatus { margin: 4px 0 0; font-size: 10px; color: #9aa0b0; letter-spacing: .08em; }
-  #gearbtns { display: flex; gap: 8px; order: 1; }
+  #gearRow { display: flex; flex: none; align-items: center; gap: 8px; order: 1; }
+  #gearbtns { display: flex; flex: 1; min-width: 0; gap: 8px; }
   #gearbtns button {
     flex: 1; min-height: 58px; border-radius: 10px; cursor: pointer; touch-action: none;
     background: #262a33; color: #fff; border: 1px solid #3c4252; font-size: 16px; font-weight: 800;
@@ -238,7 +239,7 @@
     #startBtn { order: -1; min-height: 44px; }
     #mobileStatus { display: block; order: -1; margin: 0; min-width: 0; color: #b9f2c0; font-size: 11px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #mobileStatus:empty { display: none; }
-    #gearbtns { order: 0; flex: none; gap: 8px; }
+    #gearRow { order: 0; }
     #gearbtns button { min-height: 44px; }
     #pedals { order: 0; flex: none; height: clamp(112px, 22dvh, 190px); min-height: 0; margin: 0; gap: 8px; }
     .pedal { min-width: 0; font-size: 17px; }
@@ -294,6 +295,26 @@
   .pedal.down { background: #1d4ed8; color: #fff; filter: none; }
   button:focus-visible, input:focus-visible { outline-color: #d6d6d6; }
   #vol { accent-color: #d6d6d6; }
+  /* H-pattern shifter: 4 columns of 44 px, short throw either side of the neutral bar. */
+  #shifterBtn[aria-expanded="true"] { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+  #gearRow.open #gearbtns { flex-wrap: wrap; }
+  #gearRow.open #gearbtns button { flex: 1 1 40%; min-width: 0; min-height: 44px; padding: 0; font-size: 12px; }
+  #shiftHint { flex: 1 1 100%; height: 12px; margin: -4px 0; font-size: 10px; line-height: 12px; text-align: center; white-space: nowrap; overflow: hidden; color: #8a8a8a; }
+  #shiftHint.bad { color: #ff4040; }
+  #shifter { position: relative; flex: none; width: 178px; height: 110px; border: 1px solid #555; background: #050505; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #shifter[hidden], #shiftHint[hidden] { display: none; }
+  #shifter::before { content: ''; position: absolute; left: 22px; top: 22px; width: 132px; height: 64px; background: linear-gradient(#555, #555) 0 50% / 100% 2px no-repeat, linear-gradient(#555, #555) 0 0 / 2px 100% no-repeat, linear-gradient(#555, #555) 43px 0 / 2px 100% no-repeat, linear-gradient(#555, #555) 87px 0 / 2px 100% no-repeat, linear-gradient(#555, #555) 100% 100% / 2px 50% no-repeat; }
+  .slot { position: absolute; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: #d6d6d6; font-size: 12px; font-weight: 800; cursor: pointer; touch-action: none; }
+  .slot span { display: block; width: 24px; margin: 0 auto; line-height: 22px; border: 1px solid #555; background: #111; }
+  .slot.on span { background: #1d4ed8; border-color: #1d4ed8; }
+  .slot:disabled { opacity: .3; }
+  #knob { position: absolute; left: -16px; top: -16px; width: 32px; height: 32px; box-sizing: border-box; border: 1px solid #d6d6d6; background: #333; color: #fff; font-size: 13px; font-weight: 800; line-height: 30px; text-align: center; pointer-events: none; transition: transform 90ms ease-out; }
+  #knob.in { background: #1d4ed8; border-color: #1d4ed8; }
+  #knob.drag { transition: none; }
+  #shifter.grind { border-color: #ff4040; animation: grind 60ms linear 5; }
+  #shifter.grind #knob { background: #e5322d; border-color: #e5322d; }
+  @keyframes grind { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+  @media (prefers-reduced-motion: reduce) { #shifter.grind { animation: none; } #knob { transition: none; } }
   #tunePanel { background: #1c1e24; border: 1px solid #343845; border-radius: 10px; padding: 8px; }
   #tunePanel[hidden] { display: none; }
   #tunePanel .panel-head { display: flex; align-items: center; justify-content: space-between; color: #ffb000; font-size: 11px; font-weight: 800; letter-spacing: .1em; }
@@ -441,10 +462,15 @@
 
   <div id="drive">
     <p id="mobileStatus" aria-live="polite"></p>
+    <div id="gearRow">
     <section id="gearbtns">
       <button id="shiftDown" aria-label="Gear down">&#8722; GEAR</button>
       <button id="shiftUp" aria-label="Gear up">+ GEAR</button>
+      <span id="shiftHint" hidden></span>
+      <button id="shifterBtn" aria-expanded="false" aria-controls="shifter">SHIFTER</button>
     </section>
+    <section id="shifter" aria-label="H-pattern shifter" hidden><div id="knob" aria-hidden="true">N</div></section>
+    </div>
     <section id="pedals">
       <button id="pClutch" class="pedal small" aria-pressed="false">CLUTCH</button>
       <button id="pBrake" class="pedal brake" aria-pressed="false">BRAKE</button>
