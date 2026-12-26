@@ -45,7 +45,14 @@ export class FoMixer {
     this.delay = new Float32Array(32); this.delayPos = 0; this.phase = 0; this.tickPhase = 0; this.tick = 0; this.pop = 0;
     this.seed = 0x6d2b79f5; this.crackle2x = new Crackle2x();
     this.harmL = new Harmonics2x(); this.harmR = new Harmonics2x(); this.drive = 0; this.width = 1; this.sideLow = new Filter(); this.ringZ = 0; this.ringY = 0; this.tickGain = 1;
+    this.intakeLevel = 0; this.intakePeak = 0; this.intakeUp = 1 / (rate * 0.3); this.intakeDown = 1 / rate; this.intakeHold = Math.exp(-1 / (rate * 0.03));
     this.tickDecay = Math.exp(-1 / (rate * 0.006)); this.popDecay = Math.exp(-1 / (rate * 0.018));
+  }
+  // A throttle snapping shut makes the intake duct bang at 20x its running level. Hold bursts to 2.5x that level, and less as the throttle closes.
+  tameIntake(x, throttle = 1) {
+    const a = Math.abs(x), room = Math.max(0.3, 2.5 * this.intakeLevel * (0.1 + 0.9 * throttle)), seen = Math.min(a, room);
+    this.intakeLevel += (seen - this.intakeLevel) * (seen > this.intakeLevel ? this.intakeUp : this.intakeDown);
+    this.intakePeak = Math.max(a, this.intakePeak * this.intakeHold); return this.intakePeak > room ? x * room / this.intakePeak : x;
   }
   noise() { let x = this.seed; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed = x >>> 0; return (this.seed / 0x100000000) * 2 - 1; }
   config(mic, gains, crackle) {
@@ -61,6 +68,7 @@ export class FoMixer {
     const brightness = 0.08 + 0.48 * throttle + 0.13 * n - 0.16 * this.liftValue;
     const pressure = 0.10 * throttle + 0.05 * boost;
     l += (l - lowL) * brightness + lowL * pressure; r += (r - lowR) * brightness + lowR * pressure;
+    intake = this.tameIntake(intake, throttle);
     const enabled = t.running !== 0 && !t.propeller && !t.flap;
     // Harmonics follow load: clean at idle and on the overrun, hard-edged at full throttle.
     this.drive += ((enabled && this.budget >= 1 ? throttle * (0.35 + 0.65 * n) * (1 + 0.25 * boost) : 0) - this.drive) * 0.002;
@@ -79,7 +87,7 @@ export class FoMixer {
       this.tick *= this.tickDecay;
       const tickNoise = this.mechFilter.high(noise, 650, this.rate);
       this.ringZ += 0.40 * this.ringY; this.ringY += -0.40 * this.ringZ - 0.035 * this.ringY;   // tappet ring, about 3 kHz
-      tick = mech * mic.tick + (this.budget >= 2 ? (tickNoise * this.tick * idleWeight * 0.026 + this.ringZ * (0.25 + 0.75 * idleWeight) * 0.14) * (1 - throttle * 0.75) : 0);
+      tick = mech * mic.tick + (this.budget >= 2 ? (tickNoise * this.tick * idleWeight * 0.006 + this.ringZ * (0.25 + 0.75 * idleWeight) * 0.03) * (1 - throttle * 0.75) : 0);
       const rawBlower = this.blowerFilter.low(blower, 6500, this.rate) * mic.blower;
       if (t.blown === 1) {
         const freq = 320 + 1900 * Math.sqrt(boost);

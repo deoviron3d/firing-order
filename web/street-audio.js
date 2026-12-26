@@ -113,13 +113,13 @@ export class StreetAudio {
     gains.rattle += ((level >= 3 ? 1 : 0) - gains.rattle) * 0.0007; gains.cylinder += ((level >= 2 ? 1 : 0) - gains.cylinder) * 0.0007;
     const gearHz = gear ? (100 + gear * 65) + speed * (8 + gear * 2) : 0;
     this.gearPhase = (this.gearPhase + gearHz / this.rate) % 1;
-    this.shaftPhase = (this.shaftPhase + rpm / 60 / this.rate) % 1;   // tooth mesh with shaft-rate sidebands; the coast flank sings an octave up
-    const gearSound = gear && speed > 3 ? (Math.sin(this.gearPhase * 2 * Math.PI) + (0.55 - 0.25 * pedal) * Math.sin(this.gearPhase * 4 * Math.PI)) * (1 + 0.3 * Math.sin(this.shaftPhase * 2 * Math.PI)) * 0.011 * clamp(speed / 35) * (0.4 + 0.6 * pedal) * (t.gearWhine ? Math.min(2, t.gearWhine) : 0.35) : 0;
+    this.shaftPhase = (this.shaftPhase + rpm / 60 / this.rate) % 1;   // tooth mesh with shaft-rate sidebands
+    const gearSound = gear && speed > 3 ? (Math.sin(this.gearPhase * 2 * Math.PI) + 0.3 * Math.sin(this.gearPhase * 4 * Math.PI)) * (1 + 0.3 * Math.sin(this.shaftPhase * 2 * Math.PI)) * 0.011 * clamp(speed / 35) * (0.4 + 0.6 * pedal) * (t.gearWhine ? Math.min(2, t.gearWhine) : 0.35) : 0;
     this.pedalSmooth += (pedal - this.pedalSmooth) * 0.0007;
     if (Math.abs(pedal - this.pedalSmooth) > 0.12 && gear && speed > 3 && this.lash < 0.01) { this.lash = Math.min(1, Math.abs(pedal - this.pedalSmooth) * 3); this.clunk = 0; }
     if ((t.lash || 0) !== this.lastLash) { if (gear && speed > 3) { this.lash = Math.max(this.lash, 0.7); this.clunk = 0; } this.lastLash = t.lash || 0; }
     this.prevPedal = pedal; this.lash *= this.lashDecay;
-    const lash = this.lash > 0.0001 ? this.lash * (Math.sin(this.clunk * 145) * 0.09 + Math.sin(this.clunk * 610) * 0.04 * this.lash + n * 0.04) : 0; this.clunk += 2 * Math.PI / this.rate;
+    const lash = this.lash > 0.0001 ? this.lash * (Math.sin(this.clunk * 145) * 0.05 + Math.sin(this.clunk * 610) * 0.012 * this.lash + n * 0.008) : 0; this.clunk += 2 * Math.PI / this.rate;
     let pulse = 0;
     if (this.wave && rpm > 100) {
       const cycle = t.cycle || 720; this.wavePhase = (this.wavePhase + rpm / 60 * 360 / cycle / this.rate) % 1;
@@ -129,7 +129,7 @@ export class StreetAudio {
           const v = this.cylinders[c], d = Math.abs(((this.wavePhase - v.angle - v.header * 0.35 / (2 * Math.PI) + 0.5) % 1 + 1) % 1 - 0.5);
           if (d > 0.07) continue;
           const gate = Math.pow(Math.max(0, 1 - d / 0.07), 3), texture = this.cylinder(c, n * (0.6 + 0.2 * (c % 3)));
-          pulse += texture * gate * 0.014 * (0.25 + 0.75 * pedal) * this.gains.cylinder * (0.8 + 0.2 * Math.min(1, v.header));
+          pulse += texture * gate * 0.004 * (0.25 + 0.75 * pedal) * this.gains.cylinder * (0.8 + 0.2 * Math.min(1, v.header));
         }
       }
     }
@@ -137,7 +137,7 @@ export class StreetAudio {
     if (this.budget.level >= 1) {
       const d = Math.min(500, 2 * this.guideLen / (430 + 170 * pedal) * this.rate), at = this.guidePos - d + 512, j = Math.floor(at), f = at - j;
       const back = this.guide[j & 511] * (1 - f) + this.guide[(j + 1) & 511] * f; this.guideZ += (back - this.guideZ) * (0.35 + 0.3 * pedal);
-      this.guide[this.guidePos] = pulse - 0.72 * this.guideZ; this.guidePos = (this.guidePos + 1) & 511; pulse -= 12 * this.guideZ;
+      this.guide[this.guidePos] = pulse - 0.72 * this.guideZ; this.guidePos = (this.guidePos + 1) & 511; pulse -= 12 * pedal * this.guideZ;
     }
     let pop = 0;
     if (crackle && (t.flame > 0.05 || t.lift > 0.08)) {
