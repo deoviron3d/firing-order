@@ -13,5 +13,8 @@ jobs:
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"
       - name: Build
         run: cmake --build build -j
-      - name: Test
-        run: ./build/firing-order --test
+      - name: Test   # every engine, one per core at a time
+        run: |
+          n=$(./build/firing-order --list | grep -cE '^ *[0-9]+ ')
+          test "$n" -gt 0
+          seq "$n" | xargs -P "$(nproc)" -n 1 ./build/firing-order --test

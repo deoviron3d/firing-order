@@ -169,7 +169,7 @@ export function telemetry(x, gap = 0) {
     throttle: get('fo_throttle'), pedal: get('fo_pedal'), boost: get('fo_boost'), boostMax: get('fo_boost_max'),
     idle: get('fo_idle'), redline: get('fo_redline'), blown: get('fo_blown'), bov: get('fo_bov'),
     cylinders: get('fo_cylinders'), kind: get('fo_kind'), diesel: get('fo_diesel'), propeller: get('fo_propeller'),
-    flap: get('fo_flap'), running: get('fo_running', 1), crackleTune: get('fo_crackle_tune'), burnVar: x.fo_tune_get ? x.fo_tune_get(36) : 0.04,
+    flap: get('fo_flap'), running: get('fo_running', 1), crackleTune: get('fo_crackle_tune'),
     aiRpm: get('fo_ai_rpm'), aiKmh: get('fo_ai_kmh'), aiGear: get('fo_ai_gear'), aiRedline: get('fo_ai_redline'),
     aiGears: get('fo_ai_gears'), raceActive: get('fo_race_active'), gap,
     aiThrottle: x.fo_ai_get ? x.fo_ai_get(0) : 0, aiPedal: x.fo_ai_get ? x.fo_ai_get(1) : 0,
