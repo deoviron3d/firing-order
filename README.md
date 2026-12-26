@@ -94,7 +94,10 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 - Shift with `X` just before the limiter. The dashboard rates every shift, or let `G` do it for you.
 - Tuck in behind the rival for a slipstream. Listen, too: he is placed by distance **and Doppler**.
 - The rival is a driver, not a script: he stages by foot, feels wheelspin a moment late, picks his own shift points,
-  gets clumsy when it is close, and remembers the last run when you press `Y`.
+  and gets clumsy when it is close.
+- He learns, too: between races he makes practice runs in the car he just drove, changes one thing at a time (launch revs,
+  shift point, wheelspin) and keeps what is quicker. He remembers every car after you quit, in `firing-order/rival.txt` under
+  `~/.local/share` (`%APPDATA%` on Windows). Practice makes his mistakes rarer, never impossible. Delete the file for a fresh rival.
 - The first car to the line wins, so a better reaction can beat a quicker time. The slip shows reaction, 60 ft, eighth-mile, time and speed for both cars.
 - **Ladder** brings a quicker rival after every win. `F` finds a new rival, `Y` runs the same one again.
 

@@ -76,6 +76,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
@@ -240,6 +241,80 @@ static std::unique_ptr<Engine> raceCar(const EngineSpec& s) {
     auto e = std::make_unique<Engine>(s); e->setCold(0); e->warmStart(); e->userShift(+1);
     return e;
 }
+
+// The rival's memory: what he knows about each car, kept in a small text file, and the thread he practises on.
+class Garage {
+public:
+    Garage() {
+        namespace fs = std::filesystem;
+#if defined(_WIN32)
+        const char* base = std::getenv("APPDATA"); fs::path dir = base ? fs::path(base) : fs::path();
+#else
+        const char* base = std::getenv("XDG_DATA_HOME"); const char* home = std::getenv("HOME");
+        fs::path dir = base && *base ? fs::path(base) : home && *home ? fs::path(home) / ".local" / "share" : fs::path();
+#endif
+        if (dir.empty()) return;                                    // nowhere to write: he forgets when you quit
+        file = dir / "firing-order" / "rival.txt";
+        std::ifstream in(file); std::string line;
+        while (std::getline(in, line)) {
+            const size_t bar = line.find('|'); if (bar == std::string::npos) continue;
+            Habits h; if (std::sscanf(line.c_str() + bar + 1, "%d %lf %lf %lf %lf", &h.runs, &h.launch, &h.shift, &h.feet, &h.best) != 5) continue;
+            h.tidy(); cars[line.substr(0, bar)] = h;
+        }
+    }
+    ~Garage() { rest(); }
+    Garage(const Garage&) = delete;
+    Garage& operator=(const Garage&) = delete;
+
+    Habits get(const std::string& car) { std::lock_guard<std::mutex> l(m); const auto it = cars.find(car); return it == cars.end() ? Habits{} : it->second; }
+    void put(const std::string& car, const Habits& h) { std::lock_guard<std::mutex> l(m); cars[car] = h; save(); }
+    std::string text() { std::lock_guard<std::mutex> l(m); return words; }
+    void rest() { quit = true; if (worker.joinable()) worker.join(); quit = false; }
+    // A few runs while nobody is racing.
+    void practise(const EngineSpec& spec, uint32_t seed) {
+        rest(); { std::lock_guard<std::mutex> l(m); words.clear(); }
+        const Habits from = get(spec.name);
+        worker = std::thread([this, spec, from, seed] {
+            flushDenormals(); Practice p; p.start(from, spec, seed);
+            for (int run = 0; run < 10; ++run) {
+                { std::lock_guard<std::mutex> l(m); words = trying(p, spec); }
+                Engine car(spec, false); car.setCold(0); car.warmStart(); car.userShift(+1);
+                while (!p.step(car, 0.05)) if (quit) return;
+                std::lock_guard<std::mutex> l(m); cars[spec.name] = p.best; save();
+            }
+            std::lock_guard<std::mutex> l(m); words = "ready";
+        });
+    }
+    static std::string knows(const Habits& h) {
+        if (h.runs <= 0) return "new to this car";
+        char b[64]; std::snprintf(b, sizeof b, h.runs == 1 ? "%d run" : "%d runs", h.runs); std::string x = b;
+        if (h.best > 0) { std::snprintf(b, sizeof b, " \u00B7 best %.2f s", h.best); x += b; }
+        return x;
+    }
+
+private:
+    std::filesystem::path file; std::map<std::string, Habits> cars; std::string words;
+    std::mutex m; std::thread worker; std::atomic<bool> quit{false};
+
+    static std::string trying(const Practice& p, const EngineSpec& s) {
+        char b[64];
+        if (p.trying == 0) std::snprintf(b, sizeof b, "learning: launch %.0f rpm", p.rpm(s));
+        else if (p.trying == 1) std::snprintf(b, sizeof b, "learning: shift at %.0f rpm", p.rpm(s));
+        else std::snprintf(b, sizeof b, "%s", p.trying == 2 ? "learning: wheelspin" : "warming up");
+        return b;
+    }
+    void save() {                                                   // m is held
+        if (file.empty()) return;
+        std::error_code ec; std::filesystem::create_directories(file.parent_path(), ec);
+        const std::filesystem::path part = file.string() + ".part";
+        {
+            std::ofstream out(part, std::ios::trunc); char b[160];
+            for (const auto& c : cars) { std::snprintf(b, sizeof b, "%d %.4f %.4f %.4f %.3f", c.second.runs, c.second.launch, c.second.shift, c.second.feet, c.second.best); out << c.first << '|' << b << '\n'; }
+            if (!out.flush()) return;
+        }
+        std::filesystem::rename(part, file, ec);
+    }
+};
 static const char* faultName(DragRace::Fault f) {
     using F = DragRace::Fault;
     return f == F::Bog ? "bogged" : f == F::Spin ? "spun" : f == F::MissedShift ? "missed a gear" : f == F::RedLight ? "red light" : f == F::Lift ? "gave up" : "";
@@ -740,10 +815,11 @@ static int runInteractive(int startEngine = 0) {
     using Phase = DragRace::Phase;
     std::unique_ptr<Engine> rivalIn, rivalOut, carIn;    // under mx: built and freed by the screen thread
     double cmdMetres = 402.336; int cmdSkill = 1; uint32_t cmdSeed = 1; bool cmdRace = false, cmdRaceStop = false, cmdAgain = false, cmdLaunch = false;
+    Habits cmdHabits, learned;                            // to and from the rival's memory
     DragRace::View raceShown;
     DragRace race; RaceSound raceSound; std::unique_ptr<Engine> rival;       // audio thread only
     int raceModeIdx = 0, rivalIdx = -1, ladder = 0, streak = 0;              // from here on: screen thread only
-    bool raceScored = true, newBest = false;
+    bool raceScored = true, newBest = false; Garage garage;
     std::map<std::pair<int, int>, double> bestET;        // engine and distance to best time this session
     Rng pickRng; pickRng.s = static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count()) | 1u;
     double peakG = 0;                                    // since this engine was chosen
@@ -762,7 +838,7 @@ static int runInteractive(int startEngine = 0) {
                 cmdRace = false; cmdLaunch = false;
                 outgoing = std::move(running); running = std::move(carIn);
                 rivalOut = std::move(rival); rival = std::move(rivalIn);
-                race.start(cmdMetres, cmdSkill, cmdSeed, cmdAgain); raceSound.reset(); level = 0;
+                race.know(cmdHabits); race.start(cmdMetres, cmdSkill, cmdSeed, cmdAgain); raceSound.reset(); level = 0;
             }
             if (cmdRaceStop && !rivalOut) { cmdRaceStop = false; rivalOut = std::move(rival); race.stop(); running->setLine(false); running->setDragScale(1); }
             if (cmdLaunch) { cmdLaunch = false; race.launch(); }
@@ -788,7 +864,7 @@ static int runInteractive(int startEngine = 0) {
         const double used = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         cpu = cpu * 0.95 + 0.05 * used / (frames / static_cast<double>(RATE));
         std::lock_guard<std::mutex> l(mx);
-        shown = running->telemetry(); raceShown = race.v;
+        shown = running->telemetry(); raceShown = race.v; learned = race.known();
         if (recording) recorded.insert(recorded.end(), out, out + frames * 2);
     };
 
@@ -823,9 +899,10 @@ static int runInteractive(int startEngine = 0) {
             if (!again) rivalIdx = pickRival(specs, current, climb ? 1.06 - 0.015 * std::min(ladder, 8) : m.skill == 0 ? 1.05 : m.skill == 2 ? 0.98 : 1.0, pickRng);
             autoOn = false; latched = 0; raceScored = false; newBest = false;
             auto mine = raceCar(specs[current]), his = raceCar(specs[rivalIdx]);
+            garage.rest(); const Habits knows = garage.get(specs[rivalIdx].name);
             std::lock_guard<std::mutex> l(mx);
             carIn = std::move(mine); rivalIn = std::move(his);
-            cmdMetres = m.metres; cmdSkill = climb ? (ladder < 2 ? 0 : ladder < 5 ? 1 : 2) : m.skill; cmdSeed = pickRng.next(); cmdAgain = again; cmdRace = true; cmdRaceStop = false;
+            cmdMetres = m.metres; cmdSkill = climb ? (ladder < 2 ? 0 : ladder < 5 ? 1 : 2) : m.skill; cmdSeed = pickRng.next(); cmdAgain = again; cmdHabits = knows; cmdRace = true; cmdRaceStop = false;
         };
         for (int k : con.poll()) {
             if (k >= 'A' && k <= 'Z') k += 32;
@@ -889,11 +966,12 @@ static int runInteractive(int startEngine = 0) {
         clutchCmd = con.clutch ? 1.0 : 0.0;
         if (tooFast.exchange(false)) say("Too fast for that gear: it would over-rev the engine");
 
-        Telemetry t; std::vector<float> rec; std::unique_ptr<Engine> dead, deadRival; bool isRec; DragRace::View rv;
-        { std::lock_guard<std::mutex> l(mx); t = shown; rv = raceShown; if (cmdRace) rv.phase = Phase::Off; rec.swap(recorded); dead = std::move(outgoing); deadRival = std::move(rivalOut); isRec = recording; }
+        Telemetry t; std::vector<float> rec; std::unique_ptr<Engine> dead, deadRival; bool isRec; DragRace::View rv; Habits after;
+        { std::lock_guard<std::mutex> l(mx); t = shown; rv = raceShown; after = learned; if (cmdRace) rv.phase = Phase::Off; rec.swap(recorded); dead = std::move(outgoing); deadRival = std::move(rivalOut); isRec = recording; }
         dead.reset(); deadRival.reset();
         if (rv.phase == Phase::Done && !raceScored) {                       // keep score once per race
             raceScored = true; latched = 0;
+            garage.put(specs[rivalIdx].name, after); garage.practise(specs[rivalIdx], pickRng.next());
             if (rv.won) { ++streak; if (RACE_MODES[raceModeIdx].skill == 3) ++ladder; }
             else { streak = 0; if (RACE_MODES[raceModeIdx].skill == 3 && ladder > 0) --ladder; }
             if (rv.me.et() > 0) {
@@ -968,6 +1046,10 @@ static int runInteractive(int startEngine = 0) {
         put(keys);
         }
         std::string warn = cpu > 0.9 ? "This computer cannot keep up; build with optimisation (-O2)" : "";
+        if (warn.empty() && rv.phase != Phase::Off) {                        // the note line is his while you race
+            const bool over = rv.phase == Phase::Done; const std::string busy = over ? garage.text() : "";
+            warn = "\x1b[38;5;245mrival  " + Garage::knows(over ? garage.get(specs[rivalIdx].name) : after) + (busy.empty() ? "" : " \u00B7 " + busy);
+        }
         o += "  \x1b[38;5;214m" + (T < noteUntil ? note : warn) + "\x1b[0m\x1b[K\x1b[J";
         screenWrite(o);
     }
@@ -1119,6 +1201,21 @@ static bool raceTest(const EngineSpec& s) {
                     && m.ft60 > 1.2 && m.ft60 < m.eighth && m.eighth < m.et() && m.et() > 6 && m.et() < 30 && good.v.rival.line > 0
                     && good.v.won == (m.line < good.v.rival.line);
     std::printf("%-4s %-22s race: 60 ft %.2f, 1/8 %.2f, 1/4 %.2f s @ %.0f km/h, red light %s\n", ok ? "ok" : "FAIL", s.name.c_str(), m.ft60, m.eighth, m.et(), m.trap, early.v.foul ? "called" : "missed");
+    return ok;
+}
+
+// The rival must get quicker with practice, and still make mistakes when he knows the car.
+static bool practiceTest(const EngineSpec& s) {
+    Practice p; Habits h; p.start(h, s, 5); double first = 0;
+    for (int run = 0; run < 12; ++run) {
+        Engine car(s, false); car.setCold(0); car.warmStart(); car.userShift(+1);
+        while (!p.step(car, 1)) {}
+        if (!run) first = p.best.best;
+    }
+    RivalDriver d; d.known.runs = 9999; int reds = 0;
+    for (uint32_t i = 1; i <= 2000; ++i) { d.meet(0.93, i * 7919); reds += d.react < 0; }
+    const bool ok = p.best.runs == 12 && first > 6 && p.best.best < first - 0.01 && reds > 20 && reds < 200;
+    std::printf("%-4s %-22s practice: %.3f to %.3f s in 12 runs, %d red lights in 2000\n", ok ? "ok" : "FAIL", s.name.c_str(), first, p.best.best, reds);
     return ok;
 }
 
@@ -1279,6 +1376,7 @@ int main(int argc, char** argv) {
         int rc = selfTest(specs);
         for (const EngineSpec& s : specs) if (s.name == "Challenger Hellcat" || s.name == "Aristo 2JZ V300" || s.name == "Cummins 6.7") if (!gearboxTest(s)) rc = 1;
         for (const EngineSpec& s : specs) if (s.name == "Muscle V8" || s.name == "Hellcat HEMI SC" || s.name == "Superbike Four" || s.name == "Honda F20C") if (!raceTest(s)) rc = 1;
+        for (const EngineSpec& s : specs) if (s.name == "Superbike Four" || s.name == "SR20DET Turbo") if (!practiceTest(s)) rc = 1;
         return rc;
     }
     if (cmd == "--version") { std::puts("firing-order 1.3.0"); return 0; }

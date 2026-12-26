@@ -34,7 +34,14 @@
 //    void        fo_ai_pedals(float,float,float)  rival throttle/brake/clutch
 //    void        fo_ai_shift(int dir)        rival gear change
 //    void        fo_rival_meet(float skill, int seed)  a new driver for the rival, skill 0..1
-//    void        fo_rival_again(int won)     the same driver, having learned from the last run
+//    void        fo_rival_again()            the same driver, back on the line
+//    void        fo_rival_learn(int won)     he takes something away from the race just run
+//    void        fo_rival_know(float launch, shift, feet, best, int runs)  what he knows about this car; call before meet or again
+//    float       fo_rival_habit(int k)       the same five, read back
+//    void        fo_practice_car(int i)      a fresh car for his practice run, in place of the rival
+//    void        fo_practice_start(int seed) begin practising with what he knows
+//    int         fo_practice_step(float s)   drive this long; 1 when the run is over and he needs a fresh car
+//    float       fo_practice_get(int k)      0-4 habits, 5 trying (-1 nothing, 0 launch, 1 shift, 2 feet), 6 its rpm
 //    float       fo_rival_react()            when that driver leaves, seconds from green
 //    void        fo_rival_drive(int mode, float since, float left)  0 off, 1 standing, 2 rolling; seconds since leaving, metres to go
 //    void        fo_race_gap(float m)        rival metres ahead (+ ahead)
@@ -341,7 +348,7 @@ void selectSpec(const EngineSpec& s) {
 
 // ---- head-to-head race: a second engine for the rival, heard in the right ear ----
 std::unique_ptr<Engine> aiEng;
-RivalDriver aiDriver; bool aiDrives = false, aiStanding = true; double aiSince = 0, aiLeft = 0;   // the rival's own hands and feet
+Practice practice; RivalDriver aiDriver; bool aiDrives = false, aiStanding = true; double aiSince = 0, aiLeft = 0;   // the rival's own hands and feet
 Studio aiStudio;
 float aiGas = 0, aiBrake = 0, aiClutch = 0, raceGap = 0;
 std::vector<float> aiBuf, aiRingL, aiRingR, aiSplitRing;  // rival Doppler delay lines
@@ -690,10 +697,10 @@ float fo_rpm() { return eng ? static_cast<float>(eng->telemetry().rpm) : 0; }
 float fo_kmh() { return eng ? static_cast<float>(eng->telemetry().kmh) : 0; }
 int fo_gear() { return eng ? eng->telemetry().gear : 0; }
 
-void fo_race_start(int aiIdx) {
+static void newRival(int aiIdx, bool calibrate) {
     if (aiIdx >= static_cast<int>(specs().size()) || aiIdx < -streetBuildCount) return;
     const EngineSpec s = aiIdx < 0 ? buildSpec(-aiIdx - 1) : specs()[aiIdx];
-    aiEng = std::make_unique<Engine>(s);
+    aiEng = std::make_unique<Engine>(s, calibrate);
     aiEng->start(); aiEng->webSet(0, streetControls[0]); aiEng->webSet(12, streetControls[12]); aiEng->webSet(13, streetControls[13]);
     if (aiIdx < 0) { const StreetBuild& b = streetBuilds[-aiIdx - 1]; aiEng->webSet(16, b.curve); aiEng->webSet(17, b.hang); }
     if (s.gears > 1 && aiEng->telemetry().gear == 0) aiEng->userShift(+1);
@@ -708,13 +715,39 @@ void fo_race_start(int aiIdx) {
     whooshA.set(2400, RATE); whooshB.set(300, RATE);
 }
 
+void fo_race_start(int aiIdx) { newRival(aiIdx, true); }
+
 void fo_race_stop() { aiEng.reset(); }
+
+void fo_practice_car(int aiIdx) { newRival(aiIdx, false); if (aiEng) { aiEng->setCold(0); aiEng->warmStart(); } }
+
+void fo_practice_start(int seed) { if (aiEng) practice.start(aiDriver.known, aiEng->spec, static_cast<uint32_t>(seed)); }
+
+int fo_practice_step(float seconds) { return !aiEng || practice.step(*aiEng, std::min(1.0f, seconds)) ? 1 : 0; }
+
+static float habit(const Habits& h, int k) {
+    return static_cast<float>(k == 0 ? h.launch : k == 1 ? h.shift : k == 2 ? h.feet : k == 3 ? h.best : k == 4 ? h.runs : 0);
+}
+
+float fo_practice_get(int k) {
+    if (k == 5) return static_cast<float>(practice.trying);
+    if (k != 6) return habit(practice.best, k);
+    return aiEng ? static_cast<float>(practice.rpm(aiEng->spec)) : 0;
+}
 
 void fo_ai_pedals(float g, float b, float c) { aiGas = clamp01(g); aiBrake = clamp01(b); aiClutch = clamp01(c); }
 
 void fo_rival_meet(float skill, int seed) { aiDriver.meet(clamp01(skill), static_cast<uint32_t>(seed)); }
 
-void fo_rival_again(int won) { aiDriver.learn(won != 0); aiDriver.line(); }
+void fo_rival_again() { aiDriver.line(); }
+
+void fo_rival_learn(int won) { aiDriver.learn(won != 0); }
+
+void fo_rival_know(float launch, float shift, float feet, float best, int runs) {
+    Habits h; h.launch = launch; h.shift = shift; h.feet = feet; h.best = best; h.runs = runs; h.tidy(); aiDriver.known = h;
+}
+
+float fo_rival_habit(int k) { return habit(aiDriver.known, k); }
 
 float fo_rival_react() { return static_cast<float>(aiDriver.react); }
 

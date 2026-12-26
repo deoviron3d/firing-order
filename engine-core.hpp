@@ -3575,16 +3575,27 @@ struct RaceMode { const char* name; double metres; int skill; };              //
 
 enum class Fault { None, Bog, Spin, MissedShift, RedLight, Lift };
 
+// What the rival knows about one car: trims on his own habits. Kept between races.
+struct Habits {
+    double launch = 1, shift = 0, feet = 0, best = 0; int runs = 0;    // launch revs, shift point, wheelspin allowed, quarter mile
+    void tidy() {                                                      // also guards against a damaged save file
+        auto fix = [](double& x, double lo, double hi, double plain) { x = std::isfinite(x) ? clampd(x, lo, hi) : plain; };
+        fix(launch, 0.5, 2.2, 1); fix(shift, -0.18, 0.03, 0); fix(feet, -0.12, 0.40, 0); fix(best, 0, 99, 0); runs = std::max(0, std::min(runs, 9999));
+    }
+    double seat() const { return 1 - std::exp(-runs / 25.0); }         // 0 new to the car, 1 knows it
+};
+
 // The rival behind the wheel. Nothing here is scripted: feet and hands work late and a little wrong,
 // so wheelspin, bogging and missed gears happen when the driver earns them.
 class RivalDriver {
 public:
     Fault fault = Fault::None;
     double react = 0.3;                                        // seconds after green; below zero is a red light
+    Habits known;                                              // set before meet() or line()
 
     void meet(double skillNow, uint32_t seed) {                // somebody new
         rng.s = seed | 1u; for (int i = 0; i < 4; ++i) rng.next();
-        skill = clampd(skillNow + 0.08 * rng.gauss(), 0, 1); hurry = 0; launchTrim = 1 + mix(0.16, 0.03) * rng.gauss(); quits = rng.uni() < mix(0.5, 0.05);
+        skill = clampd(skillNow + 0.08 * rng.gauss(), 0, 1); hurry = 0; calm = false; launchTrim = 1 + mix(0.16, 0.03) * steady() * rng.gauss(); quits = rng.uni() < mix(0.5, 0.05);
         line();
     }
     void line() {                                              // back on the start line
@@ -3593,12 +3604,20 @@ public:
         react = std::max(0.02, mix(0.30, 0.045) + mix(0.07, 0.022) * rng.gauss() + slow - 0.05 * hurry);
         if (rng.uni() < 0.03 + 0.10 * std::max(0.0, hurry)) react = -0.03 - 0.12 * rng.uni();      // went on the last amber
     }
+    void practise() { skill = 0.7; hurry = 0; launchTrim = 1; quits = false; calm = true; line(); fault = Fault::None; react = 0.3; }   // alone and steady, so runs compare
     void learn(bool won) {                                     // remembers the last run
-        if (fault == Fault::Spin) launchTrim *= 0.86;
-        if (fault == Fault::Bog)  launchTrim *= 1.15;
-        launchTrim = clampd(launchTrim, 0.6, 1.4);
+        const double rate = 0.14 * (1 - 0.7 * known.seat());
+        if (fault == Fault::Spin) known.launch *= 1 - rate;
+        if (fault == Fault::Bog)  known.launch *= 1 + rate;
+        launchTrim += (1 - launchTrim) * 0.4; ++known.runs; known.tidy();
         hurry = clampd(fault == Fault::RedLight ? hurry - 0.6 : won ? 0.5 * hurry : hurry + 0.35, -0.5, 1);
     }
+    static double launchRpm(const EngineSpec& s, double trim) {
+        const double red = s.limiterRpm > 0 ? s.limiterRpm : s.redline;
+        const double at = (s.converter ? 0.24 : 0.20 + 0.16 * s.grip * (s.drive == Drive::All ? 1.7 : 1.0) + (s.blown == Blown::Turbo ? 0.12 : 0)) * trim;
+        return s.idle + clampd(at, 0.12, 0.75) * (red - s.idle);
+    }
+    static double shiftRpm(double red, double skill, double trim) { return red * std::min(0.985, 0.935 + 0.043 * skill + trim); }
     // since: seconds since letting go (below zero: on the line). ahead: metres in front. left: metres to the finish.
     void drive(Engine& him, double since, double ahead, double left, double dt, bool standing = true) {
         const Telemetry b = him.telemetry(); const EngineSpec& s = him.spec;
@@ -3614,7 +3633,7 @@ public:
 
         // The right foot: squeezes on, feels wheelspin a moment late, backs out, and creeps in again.
         felt += (std::fabs(b.slip) - felt) * std::min(1.0, dt / mix(0.26, 0.09));
-        const double ease = clampd((felt - mix(0.30, 0.15)) * 2.6, 0, mix(0.62, 0.80));
+        const double ease = clampd((felt - mix(0.30, 0.15) - known.feet) * 2.6, 0, mix(0.62, 0.80));
         double to = 1 - ease;
         if (ahead > 45 && left < 80) to = 0.55;                                                       // won it: coasts home
         if (!lost && quits && ahead < -45 && left > 20) { lost = true; if (fault == Fault::None) fault = Fault::Lift; }
@@ -3635,9 +3654,10 @@ private:
     Rng rng;
     double skill = 0.5, hurry = 0, launchTrim = 1;             // hurry: how badly this one wants it
     double blipT = 0, blip = 0.5, felt = 0, foot = 0, spinT = 0, bogT = 0, missT = 0, limT = 0, revs = 0.3, point = 0.96;
-    int gearSeen = 0; bool quits = false, lost = false, slips = false;
+    int gearSeen = 0; bool quits = false, lost = false, slips = false, calm = false;
 
     double mix(double rookie, double pro) const { return rookie + (pro - rookie) * skill; }
+    double steady() const { return 1 - 0.6 * known.seat(); }   // practice makes mistakes rarer, never impossible
 
     void stage(Engine& him, const Telemetry& b, double since, double red, double dt) {
         const EngineSpec& s = him.spec;
@@ -3649,8 +3669,7 @@ private:
         }
         if (s.launchCtl && skill > 0.35) { him.setThrottle(1); foot = 0.8; return; }     // the car holds the revs
         // By foot: chase the launch revs, never quite steady. Grip and a turbo ask for more.
-        const double at = (s.converter ? 0.24 : 0.20 + 0.16 * s.grip * (s.drive == Drive::All ? 1.7 : 1.0) + (s.blown == Blown::Turbo ? 0.12 : 0)) * launchTrim;
-        const double want = s.idle + clampd(at, 0.12, 0.75) * (red - s.idle) * (1 + mix(0.07, 0.02) * std::sin(since * 7.3));
+        const double want = launchRpm(s, known.launch * launchTrim) * (1 + mix(0.07, 0.02) * std::sin(since * 7.3));
         revs = clampd(revs + (want - b.rpm) / red * 2.2 * dt, 0.03, 0.7);
         foot = clampd(revs + (want - b.rpm) / red * 1.6, 0, 0.72);
         him.setThrottle(foot);
@@ -3666,8 +3685,8 @@ private:
         if (b.shifting || b.gear <= 0 || b.gear >= s.gears) { limT = 0; return gas; }
         if (gearSeen != b.gear) {                                 // decide where to change this one
             gearSeen = b.gear; limT = 0;
-            point = mix(0.935, 0.978) + mix(0.035, 0.008) * heat * rng.gauss();
-            slips = stick && rng.uni() < mix(0.075, 0.006) * heat;
+            point = std::min(0.985, 0.935 + 0.043 * skill + known.shift + (calm ? 0 : mix(0.035, 0.008) * steady() * heat * rng.gauss()));
+            slips = stick && !calm && rng.uni() < mix(0.075, 0.006) * steady() * heat;
         }
         limT = b.rpm > red * 0.90 && (b.limiter || b.rpm > red * 0.985) ? limT + dt : std::max(0.0, limT - 0.5 * dt);   // ran into the limiter: a beat later the hand moves
         if (b.rpm > red * point || limT > mix(0.22, 0.05) || (b.gear == 1 && felt > 0.35 && b.rpm > red * 0.80)) {
@@ -3675,6 +3694,58 @@ private:
             him.shift(+1);
         }
         return gas;
+    }
+};
+
+// The rival alone at the strip. Each run changes one thing; only what is quicker is kept.
+class Practice {
+public:
+    Habits best;                                               // what he does now
+    int trying = -1; double tried = 0, gain = 0;               // -1 a run as he knows it, 0 launch, 1 shift, 2 feet
+
+    void start(const Habits& h, const EngineSpec& s, uint32_t seed) {
+        best = h; best.tidy(); rng.s = seed | 1u; for (int i = 0; i < 4; ++i) rng.next();
+        first = s.launchCtl || s.gearbox == Gearbox::CVT ? 2 : 0; turn = first; dir = rng.uni() < 0.5 ? -1 : 1;
+        size = 1.0 / (1 + best.runs / 30.0); ref = 0; gain = 0; next();
+    }
+    double rpm(const EngineSpec& s) const {                    // the revs he is trying
+        const double red = s.limiterRpm > 0 ? s.limiterRpm : s.redline;
+        return trying == 0 ? RivalDriver::launchRpm(s, tried) : trying == 1 ? RivalDriver::shiftRpm(red, 0.7, tried) : 0;
+    }
+    // Drives a fresh car for this long. True when the run is over: then hand over a new one.
+    bool step(Engine& car, double seconds) {
+        double a, b, c, d; const double dt = 0.005; const int n = static_cast<int>(SR * dt);
+        for (; seconds > 0; seconds -= dt) {
+            const double kmh = car.telemetry().kmh;
+            driver.drive(car, since, 0, QUARTER - metres, dt);
+            for (int i = 0; i < n; ++i) car.step(a, b, c, d);
+            since += dt; if (since > 0) metres += 0.5 * (kmh + car.telemetry().kmh) / 3.6 * dt;
+            if (metres >= QUARTER || since > 40) { score(since > 40 ? 99 : since - (metres - QUARTER) / std::max(1.0, car.telemetry().kmh / 3.6)); return true; }
+        }
+        return false;
+    }
+
+private:
+    static constexpr double QUARTER = 402.336;
+    Rng rng; RivalDriver driver; Habits now;
+    double since = 0, metres = 0, ref = 0, size = 1, dir = 1; int first = 0, turn = 0;
+
+    void next() {
+        now = best; trying = ref > 0 ? turn : -1;
+        const double by = dir * size * (0.6 + 0.8 * rng.uni());
+        if (trying == 0) now.launch *= 1 + 0.25 * by;
+        if (trying == 1) now.shift += 0.04 * by;
+        if (trying == 2) now.feet += 0.10 * by;
+        now.tidy(); tried = trying == 0 ? now.launch : trying == 1 ? now.shift : now.feet;
+        driver.known = now; driver.practise(); since = -1.8; metres = 0;
+    }
+    void score(double et) {
+        const int runs = best.runs + 1; gain = 0;
+        if (ref <= 0) ref = et;
+        else if (et < ref - 0.002) { gain = ref - et; ref = et; best = now; size = std::min(1.5, size * 1.3); }     // quicker: more of the same
+        else if (dir > 0) dir = -1;                                                                           // the other way
+        else { dir = 1; if (++turn > 2) { turn = first; size = std::max(0.12, size * 0.6); } }
+        best.runs = runs; best.best = ref; next();
     }
 };
 
@@ -3692,17 +3763,19 @@ public:
         int shifts = 0, perfect = 0; Rate rate = Rate::None; Fault fault = Fault::None;
     } v;
 
-    void start(double metres, int skill, uint32_t seed, bool again = false) {      // again: same rival, with a memory
+    void start(double metres, int skill, uint32_t seed, bool again = false) {      // again: the same rival
         v = View{}; v.phase = Phase::Staging; v.metres = metres; rng.s = seed | 1u; for (int i = 0; i < 4; ++i) rng.next();
         t = 0; firstAmber = 1.2 + 1.3 * rng.uni(); dragMe = dragHim = 1; wasShifting = drafting = limited = false; cue = Cue::None;
         const double level[] = {0.12, 0.55, 0.93};
-        if (again) { driver.learn(rivalWon); driver.line(); } else driver.meet(level[std::max(0, std::min(2, skill))], seed);
-        react = driver.react; rivalWon = false;
+        if (again) driver.line(); else driver.meet(level[std::max(0, std::min(2, skill))], seed);
+        react = driver.react;
     }
+    void know(const Habits& h) { driver.known = h; driver.known.tidy(); }           // before start()
+    const Habits& known() const { return driver.known; }
     void stop() { v = View{}; }
     // The player lets go of the line. Too soon is a red light.
     void launch() {
-        if (v.phase == Phase::Staging) { v.foul = true; v.lights = 0; rivalWon = true; finish(Cue::Foul); }
+        if (v.phase == Phase::Staging) { v.foul = true; v.lights = 0; finish(Cue::Foul); }
         else if (v.phase == Phase::Running && v.me.react < 0) v.me.react = v.clock;
     }
     bool held() const { return v.phase == Phase::Staging || (v.phase == Phase::Running && v.me.react < 0); }
@@ -3743,14 +3816,14 @@ public:
         if ((meIn && himIn) || (meIn && v.clock > v.me.line + 6) || v.clock > 90) {
             v.won = meIn && (v.fault == Fault::RedLight || !himIn || v.me.line < v.rival.line);
             v.holeshot = meIn && himIn && v.fault != Fault::RedLight && (v.me.line < v.rival.line) != (v.me.et() < v.rival.et());
-            rivalWon = !v.won; finish(v.won ? Cue::Win : Cue::Lose);
+            driver.learn(!v.won); finish(v.won ? Cue::Win : Cue::Lose);
         }
     }
 
 private:
     Rng rng;
     double t = 0, firstAmber = 1.2, react = 0.3, dragMe = 1, dragHim = 1, shiftFrom = 0;
-    bool wasShifting = false, drafting = false, limited = false, rivalWon = false;
+    bool wasShifting = false, drafting = false, limited = false;
     RivalDriver driver; Cue cue = Cue::None;
 
     void finish(Cue c) { v.phase = Phase::Done; v.draft = false; cue = c; }

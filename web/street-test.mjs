@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { WASI } from 'node:wasi';
 import { FoEngineRenderer } from './audio-dsp.js';
 import { StreetRace, KEYS, LADDER, ladderRival, formatSplits, raceRule, raceTarget, isStanding, isTimed } from './street.js';
+import { cleanHabits, rivalLine, practiceWords } from './habits.js';
 import { StreetAudio, VoiceBudget, Crackle2x, HEADER, DATA, RING } from './street-audio.js';
 
 const root = new URL('./', import.meta.url), wasi = new WASI({ version: 'preview1', args: [], env: {} });
@@ -68,6 +69,11 @@ const drag = (car, skill, seed) => {
 };
 const pro = drag(32, 1, 5); assert.equal(pro.creep, 0, 'the rival creeps on the line'); assert.ok(pro.et > 8 && pro.et < 14, `rival ET ${pro.et}`); assert.ok(pro.gears >= 2);
 x.fo_race_start(32); let pros = 0, rookies = 0; for (let i = 1; i <= 200; i++) { x.fo_rival_meet(1, i * 7919); pros += x.fo_rival_react(); x.fo_rival_meet(0, i * 7919); rookies += x.fo_rival_react(); } assert.ok(pros / 200 < 0.12 && rookies / 200 > 0.25, `reactions ${pros / 200} ${rookies / 200}`); x.fo_race_stop();
+// practice: every car he tries again is never slower than what he knew, and a damaged memory is tidied
+x.fo_rival_know(NaN, 9, -9, 1e9, -5); assert.deepEqual([0, 2, 3, 4].map((k) => +x.fo_rival_habit(k).toFixed(2)), [1, -0.12, 99, 0]); x.fo_rival_know(1, 0, 0, 0, 0);
+x.fo_practice_car(13); x.fo_practice_start(5); let known = 0; for (let run = 1; run <= 3; run++) { while (!x.fo_practice_step(0.5)); const best = x.fo_practice_get(3); assert.equal(x.fo_practice_get(4), run); assert.ok(best > 8 && best < 14 && (!known || best <= known), `practice ${best} after ${known}`); known = best; x.fo_practice_car(13); } x.fo_race_stop();
+x.fo_rival_know(1.2, 0, 0, 11, 4); x.fo_rival_learn(1); assert.equal(x.fo_rival_habit(4), 5);
+assert.deepEqual(cleanHabits({ launch: 'x', runs: 3 }), { launch: 1, shift: 0, feet: 0, best: 0, runs: 3 }); assert.equal(rivalLine(cleanHabits(null)), 'RIVAL · new to this car'); assert.equal(rivalLine({ runs: 14, best: 11.214 }, practiceWords(0, 3400.2)), 'RIVAL · 14 runs · best 11.21 s · learning: launch 3400 rpm');
 const cheat = new StreetRace({ random: () => 0.01 }); cheat.start(0); cheat.react = -0.1; assert.ok(cheat.since(3) > 0 && cheat.since(2) < 0); cheat.tick(3.1, {}, {}); for (let i = 1; i <= 100; i++) cheat.tick(3.1 + i * 0.1, { kmh: 170 }, { kmh: 200, fault: 4 }); assert.equal(cheat.phase, 'done'); assert.equal(cheat.winner, 'player'); assert.ok(cheat.events.some((e) => e.value === 'RED LIGHT'));
 const splits = new StreetRace({ random: () => 0.01 }); splits.start(0); splits.tick(3.1, {}, {}, {}); for (let i = 1; i <= 100; i++) splits.tick(3.1 + i * 0.1, { kmh: 180 }, { kmh: 175 }); assert.deepEqual(Object.keys(splits.splits).sort(), ['1000', '330', '60', '660']); assert.ok(splits.trap > 0); assert.match(formatSplits(splits.splits), /60′/);
 const roll = new StreetRace({ mode: 'roll40', random: () => 0.01 }); roll.start(0); roll.tick(0.5, { kmh: 150 }, { kmh: 64.4 }); assert.equal(roll.honks, 0); assert.ok(roll.rollPedals(150, 1, 0).brake > 0); for (const t of [1, 1.1, 1.8, 2.5, 3.2]) roll.tick(t, { kmh: 64.4 }, { kmh: 64.4 }); assert.equal(roll.honks, 3); assert.equal(roll.phase, 'run');

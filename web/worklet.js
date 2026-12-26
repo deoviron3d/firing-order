@@ -1,6 +1,7 @@
 // The engine and the final master are separate worklets so the HRTF/reverb
 // graph can sit between them. The terminal and legacy C ABI stay unchanged.
 import { FoEngineRenderer, FoMaster } from './audio-dsp.js';
+import { readHabits } from './habits.js';
 
 class FoProcessor extends AudioWorkletProcessor {
   constructor() {
@@ -46,7 +47,9 @@ class FoProcessor extends AudioWorkletProcessor {
       case 'raceStart': x.fo_race_start(m.i); if (m.tune && x.fo_ai_tune_set) for (const [k, v] of Object.entries(m.tune)) x.fo_ai_tune_set(Number(k), v); break;
       case 'raceStop': x.fo_race_stop(); break;
       case 'rivalMeet': x.fo_rival_meet(m.skill, m.seed); this.port.postMessage({ t: 'react', v: x.fo_rival_react() }); break;
-      case 'rivalAgain': x.fo_rival_again(m.won); this.port.postMessage({ t: 'react', v: x.fo_rival_react() }); break;
+      case 'rivalKnow': x.fo_rival_know(m.launch, m.shift, m.feet, m.best, m.runs); break;
+      case 'rivalLearn': x.fo_rival_learn(m.won); this.port.postMessage({ t: 'learned', car: m.car, habits: readHabits(x.fo_rival_habit) }); break;
+      case 'rivalAgain': x.fo_rival_again(); this.port.postMessage({ t: 'react', v: x.fo_rival_react() }); break;
       case 'rivalDrive': x.fo_rival_drive(m.mode, m.since, m.left); break;
       case 'aiPedals': x.fo_ai_pedals(m.g, m.b, m.c); break;
       case 'aiShift': x.fo_ai_shift(m.d); break;

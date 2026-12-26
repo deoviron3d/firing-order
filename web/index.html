@@ -95,6 +95,7 @@
   #raceActions .tog { flex: 1 1 80px; min-width: 0; min-height: 44px; }
   #raceGo { background: #ffb000; color: #161310; border-color: #ffb000; }
   #raceMatchup { display: flex; align-items: center; justify-content: center; gap: 8px; }
+  #raceRivalInfo { text-align: center; min-height: 1.3em; font-size: 12px; color: #8a8a8a; }
   #raceInfo { flex: 1; text-align: center; min-height: 1.3em; font-size: 14px; color: #ddd; }
   #raceRival { min-width: 72px; }
   #raceProgress { display: grid; gap: 4px; margin: 6px 0; }
@@ -236,6 +237,7 @@
     #raceBtns .tog:not(.rdist) { grid-column: span 2; }
     #raceActions .tog { font-size: 10px; }
     #raceInfo { margin: 2px 0; min-height: 2.6em; line-height: 1.3; font-size: 13px; }
+    #raceRivalInfo { min-height: 2.6em; line-height: 1.3; }
     #drive { display: flex; flex: none; flex-direction: column; gap: 6px; min-width: 0; }
     #startBtn { order: -1; min-height: 44px; }
     #mobileStatus { display: block; order: -1; margin: 0; min-width: 0; color: #b9f2c0; font-size: 11px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -422,6 +424,7 @@
     <div id="beams"><span id="preBeam" class="beam">PRE-STAGE</span><span id="stageBeam" class="beam">STAGE</span></div>
     <div id="raceLights"><span class="lamp"></span><span class="lamp"></span><span class="lamp"></span><span class="lamp green"></span></div>
     <div id="raceMatchup"><div id="raceInfo">Pick a distance and hit START RACE</div></div>
+    <div id="raceRivalInfo"></div>
     <div id="raceLive" class="sr-only" aria-live="polite"></div>
     <div id="raceProgress" hidden aria-label="Race progress"><div class="race-track"><span>YOU</span><div class="track" role="progressbar" aria-label="Your race progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="racePlayerBar"></i></div><span id="racePlayerProgress">0%</span></div><div class="race-track rival"><span>RIVAL</span><div class="track" role="progressbar" aria-label="Rival race progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="raceAiBar"></i></div><span id="raceAiProgress">0%</span></div></div>
     <div id="raceSplits"></div>
