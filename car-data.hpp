@@ -4,8 +4,8 @@
 // Stock specifications are explicit; modified builds below are clearly separate.
 // Gearbox strings are ratios in forward-gear order. Empty gearbox means a stock
 // equivalent from the same family (documented in web/README.md).
-enum CarShape { I4, I6, V6, V8, FlatV8, V10, V12, Boxer4, Boxer6, Rotary2, Rotary3, Rotary4, I5, GmV8, FordV8, BmwV8, AmgV8, HemiV8, OddV10 };
-enum CarCategory { CarJdm, CarUs, CarEuro, CarSleeper, CarDiesel, CarAus };
+enum CarShape { I4, I6, V6, V8, FlatV8, V10, V12, Boxer4, Boxer6, Rotary2, Rotary3, Rotary4, I5, GmV8, FordV8, BmwV8, AmgV8, HemiV8, OddV10, I3 };
+enum CarCategory { CarJdm, CarUs, CarEuro, CarSleeper, CarDiesel, CarAus, CarDrift, CarTrack, CarRally, CarDrag, CarScreamer, CarSwap };
 enum CarGear { CarManual, CarAuto, CarDct, CarSequential };
 enum CarInduction { CarNA, CarTurbo, CarRoots, CarCentrifugal };
 struct StockCar {
@@ -13,10 +13,13 @@ struct StockCar {
     double litres, bore, stroke, compression, idle, red, hp, hpR, tq, tqR;
     const char *firing, *gearbox, *ratios; double final, tire, mass, grip;
     int drive, gearboxType, induction; double boost, spool; const char *note, *source;
+    double cdA = 0;                              // drag area, m^2 (0 = from the engine it is based on)
+    double work = 1;                             // measured trim to reach the published power
 };
 struct TunedCar {
     const char *name; int base, category, tier; double hp, tq, boost, mass, grip, pipe, diameter, shift, spool, two, als, final, tire;
     int drive, limit, fuel, tires, gearboxType; const char *ratios, *gearbox, *fuelName, *tireName, *exhaust, *limiter, *note;
+    double work = 1;
 };
 
 #define M6 "2.66,1.78,1.30,1.00,0.74,0.50"
@@ -175,6 +178,21 @@ static const StockCar stockCars[] = {
     {"Cummins 5.9 24V", "ISB 24V", I6, CarDiesel, 5.883,102,120,17.2,700,3200,325,2900,813,1600, "1-5-3-6-2-4","47RE 4AT","2.45,1.55,1.00,0.70",3.730,2.38,2500,.89,0,CarAuto,CarTurbo,1.2,1.5,"24-valve common rail", "Cummins 5.9 ISB"},
     {"Power Stroke 7.3", "7.3 Navistar", V8, CarDiesel, 7.298,104.4,106.2,17.5,650,3400,275,2800,712,1600, "1-2-7-3-4-5-6-8","4R100 4AT","2.71,1.54,1.00,0.71",3.730,2.42,2800,.90,0,CarAuto,CarTurbo,1.0,1.5,"HEUI; 7.3 Power Stroke", "Ford 7.3 Power Stroke"},
     {"Power Stroke 6.0", "6.0 Navistar", V8, CarDiesel, 5.954,95,105,18.0,650,4000,325,3300,759,2000, "1-2-7-3-4-5-6-8","5R110W 5AT","3.11,2.20,1.55,1.00,0.71",3.730,2.42,2800,.90,0,CarAuto,CarTurbo,1.2,1.3,"HEUI; VGT", "Ford 6.0 Power Stroke"},
+    // Exotics and heroes. Appended, so earlier numbers stay put.
+    {"Lexus LFA", "1LR-GUE", V10, CarJdm, 4.805,88,79,12.0,900,9000,552,8700,480,6800, "even 72 degrees, side to side","ASG 6SEQ","3.231,2.188,1.609,1.233,0.970,0.795",4.302,2.17,1560,1.05,0,CarSequential,CarNA,0,0,"4.8 V10; equal-length manifolds; 9000 rpm", "Lexus LFA specification; final includes the 1.259 counter gear", .65, /*w*/1.22},
+    {"Ferrari F40", "F120A", FlatV8, CarEuro, 2.936,82,69.5,7.7,1000,7750,471,7000,577,4000, "1-5-3-7-4-8-2-6","F40 5MT","2.77,1.72,1.23,0.96,0.77",3.830,2.09,1330,.98,0,CarManual,CarTurbo,1.1,1.15,"2.9 flat-plane; twin IHI turbos; no aids", "Ferrari F40; final estimated from top speed", .65, /*w*/0.97},
+    {"Porsche Carrera GT", "M80/01", V10, CarEuro, 5.733,98,76,12.0,900,8400,605,8000,590,5750, "68 and 76 degrees, side to side","Carrera GT 6MT","3.20,1.87,1.36,1.07,0.90,0.75",4.440,2.23,1450,1.08,0,CarManual,CarNA,0,0,"5.7 V10; 68 degree racing block", "Porsche Carrera GT", .77, /*w*/1.18},
+    {"Ferrari 812", "F140GA", V12, CarEuro, 6.496,94,78,13.6,900,8900,789,8500,718,7000, "1-7-5-11-3-9-6-12-2-8-4-10","F1 7DCT","3.08,2.19,1.63,1.29,1.03,0.84,0.69",4.700,2.29,1630,1.05,0,CarDct,CarNA,0,0,"6.5 V12; 8900 rpm; the last of its kind", "Ferrari 812 Superfast; final estimated", .75, /*w*/1.40},
+    {"Koenigsegg Jesko", "Jesko 5.0 V8", FlatV8, CarEuro, 5.065,92,95.25,8.6,900,8500,1280,7800,1450,5100, "flat-plane, side to side","LST 9-speed","4.720,3.644,2.874,2.250,1.737,1.370,1.078,0.833,0.657",3.700,2.29,1500,1.18,0,CarDct,CarTurbo,1.7,.85,"5.0 flat-plane; twin turbo; nine speeds", "Koenigsegg Jesko; final estimated", .62, /*w*/1.10},
+    {"Shelby GT350", "5.2 Voodoo", FlatV8, CarUs, 5.163,94,93,12.0,800,8250,526,7500,582,4750, "1-5-4-8-3-7-2-6","TR-3160 6MT","3.253,2.233,1.61,1.24,1.00,0.63",3.730,2.16,1715,.96,0,CarManual,CarNA,0,0,"5.2 flat-plane Mustang; uneven headers", "Ford GT350", .88, /*w*/1.24},
+    {"Lancer Evo X", "4B11T", I4, CarJdm, 1.998,86,86,9.0,800,7200,291,6500,407,4000, "1-3-4-2","W5M6A 5MT","2.857,1.950,1.444,1.096,0.761",4.687,2.05,1600,1.00,2,CarManual,CarTurbo,1.4,.95,"Aluminium block; twin-scroll; S-AWC", "Mitsubishi Evolution X", .80, /*w*/0.81},
+    {"Impreza 22B STI", "EJ22G", Boxer4, CarJdm, 2.212,96.9,75,8.0,800,7500,276,6000,363,3200, "1-3-2-4","22B 5MT","3.083,2.062,1.545,1.151,0.825",4.444,1.95,1270,1.00,2,CarManual,CarTurbo,1.1,.95,"2.2 closed deck; unequal headers; 400 made", "Subaru Impreza 22B", .74, /*w*/0.81},
+    {"Civic FL5 Type R", "K20C1", I4, CarJdm, 1.996,86,85.9,9.8,800,7000,315,6500,420,2600, "1-3-4-2","FL5 6MT","3.625,2.115,1.529,1.125,0.911,0.734",3.842,2.02,1430,.84,1,CarManual,CarTurbo,1.6,.75,"Turbo K20; rev-match six-speed", "Honda Civic Type R FL5", .74, /*w*/0.79},
+    {"Delta Integrale", "Lampredi 16V", I4, CarEuro, 1.995,84,90,8.0,850,6800,212,5750,314,2500, "1-3-4-2","Integrale 5MT","3.500,2.176,1.523,1.156,0.916",3.111,1.86,1340,.95,2,CarManual,CarTurbo,1.0,1.05,"Evo II; T3 turbo; six rally titles", "Lancia Delta HF Integrale Evoluzione", .82, /*w*/0.77},
+    {"Focus RS", "2.3 EcoBoost RS", I4, CarEuro, 2.261,87.55,94,9.4,800,6800,345,6000,470,2000, "1-3-4-2","MMT6 6MT","3.231,1.952,1.321,1.029,1.129,0.943",4.063,2.05,1569,1.00,2,CarManual,CarTurbo,1.6,.75,"Mk3; rear drive units; launch pops", "Ford Focus RS Mk3; two final drives", .80, /*w*/0.81},
+    {"Fiesta ST", "1.5 EcoBoost ST", I3, CarEuro, 1.497,84,90,9.7,850,6500,197,6000,290,1600, "1-2-3","B6 6MT","3.583,1.952,1.290,0.971,0.775,0.651",4.313,1.95,1262,.78,1,CarManual,CarTurbo,1.4,.65,"Three cylinders; Quaife diff", "Ford Fiesta ST 2018", .70, /*w*/0.76},
+    {"Mazda 787B", "R26B", Rotary4, CarJdm, 2.616,0,0,10.0,1400,9000,690,8600,608,6500, "1-3-2-4","Porsche 5MT","2.50,1.82,1.40,1.14,0.95",3.590,2.23,830,1.40,0,CarManual,CarNA,0,0,"Le Mans 1991; peripheral ports; 9000 rpm", "Mazda R26B; gear ratios estimated", .85, /*w*/1.49},
+    {"Suzuki Hayabusa", "Hayabusa 1340", I4, CarJdm, 1.340,81,65,12.5,1150,10800,187,9500,150,7000, "1-2-4-3","Hayabusa 6-speed","2.615,1.937,1.526,1.285,1.136,1.043",3.813,2.00,345,1.05,0,CarSequential,CarNA,0,0,"1340 cc; the bike that hit 300", "Suzuki Hayabusa; final includes the primary", .31, /*w*/1.47},
 };
 #undef M6
 #undef T56
@@ -201,11 +219,12 @@ static const StockCar stockCars[] = {
 #undef MCLAREN7
 static constexpr int stockCarCount = sizeof(stockCars) / sizeof(stockCars[0]);
 static constexpr int carEngineOffset = 114;
+static constexpr int firstStockCount = 131, firstTunedCount = 30;     // catalog before the later additions; build numbers depend on it
 
 // Indexes refer to the stock catalog above; the build picker appends stock and
 // tuned entries without changing any legacy engine/build ID.
-enum StockIndex { S13, S14, S15, SX180, R32, R33, R34, Z32, Z350, Z370, AE86, MR2, CELICA, CHASER, ARISTO, NSX30, NSX32, AP1, DC2, DC5, EK9, EP3, FD2, PRELUDE, DSM, VR4, GC8, GDB, EJ257, FC, FD, RX8, NA, NB, NC, ND, COSMO, FOX, SN95, TERMINATOR, GT500S197, GT500S550, IROC, CAMSS, ZL1, C5Z, C6Z, C6ZR, C7Z, C7ZR, C8Z, CHALLHC, CHARGHC, CHALLRE, CHARGRE, DEMON170, VIPER, TRX, RAPTOR, GNX, WS6, CTSV, ATSV, E30, E36, E46, E92, M2, M4F, M4G, E39, E60, F90, M1, RS2, RS4B5, RS4B7, RS6, TTRS, R8V8, R8V10, R32VW, GOLFR, GTI, C63, E55, SLR, P930, P964, P993, P997, P991, P992, GT3, GT3RS, GT4, F355, F430, F458, F488, F8, GALLARDO, HURACAN, MURCI, M720, M765, P1, ASTON, JAG, VOLVO, SAAB, GENESIS, STINGER, G70, HOLDEN, FALCON, PATROL, LAND, CUM59, CUM67, DURAMAX, POWER, FOURROTOR, C8ZR, RS6C5, RS6C6, GT3RS992, GENESIS2, CUM24, POWER73, POWER60 };
-static_assert(POWER60 + 1 == stockCarCount, "stock index must match catalog");
+enum StockIndex { S13, S14, S15, SX180, R32, R33, R34, Z32, Z350, Z370, AE86, MR2, CELICA, CHASER, ARISTO, NSX30, NSX32, AP1, DC2, DC5, EK9, EP3, FD2, PRELUDE, DSM, VR4, GC8, GDB, EJ257, FC, FD, RX8, NA, NB, NC, ND, COSMO, FOX, SN95, TERMINATOR, GT500S197, GT500S550, IROC, CAMSS, ZL1, C5Z, C6Z, C6ZR, C7Z, C7ZR, C8Z, CHALLHC, CHARGHC, CHALLRE, CHARGRE, DEMON170, VIPER, TRX, RAPTOR, GNX, WS6, CTSV, ATSV, E30, E36, E46, E92, M2, M4F, M4G, E39, E60, F90, M1, RS2, RS4B5, RS4B7, RS6, TTRS, R8V8, R8V10, R32VW, GOLFR, GTI, C63, E55, SLR, P930, P964, P993, P997, P991, P992, GT3, GT3RS, GT4, F355, F430, F458, F488, F8, GALLARDO, HURACAN, MURCI, M720, M765, P1, ASTON, JAG, VOLVO, SAAB, GENESIS, STINGER, G70, HOLDEN, FALCON, PATROL, LAND, CUM59, CUM67, DURAMAX, POWER, FOURROTOR, C8ZR, RS6C5, RS6C6, GT3RS992, GENESIS2, CUM24, POWER73, POWER60, LFA, F40, CARRERAGT, F812, JESKO, GT350, EVOX, IMP22B, FL5, DELTA, FOCUSRS, FIESTAST, M787B, BUSA };
+static_assert(BUSA + 1 == stockCarCount, "stock index must match catalog");
 
 static const TunedCar tunedCars[] = {
     {"Turbo K20 Civic", -100, CarJdm,3, 550,520,1.5,1120,.90, .86,1.15,.18,.95,4200,0,4.764,1.94,1,0,2,1,CarManual,"3.266,2.130,1.517,1.147,0.921,0.738","K20 6MT","E85","245/45R16 drag radial","3 inch straight-through","Spark / 8600","K20A turbo; forged rods; intercooler"},
@@ -238,5 +257,30 @@ static const TunedCar tunedCars[] = {
     {"1000hp Compound Diesel", CUM59, CarDiesel,4, 1000,1900,3.0,2500,1.02, 1.35,1.35,.32,1.8,3000,0,3.730,2.38,0,1,3,1,CarAuto,"3.23,1.84,1.41,1.00,0.82,0.62","68RFE 6AT","Race diesel","315/40R18 drag radial","5 inch straight","Fuel / 3800","5.9 compound turbos; 1000 hp"},
     {"2JZ Swap Custom", ARISTO, CarJdm,3, 700,850,1.8,1400,.90, 1.10,1.18,.22,1.3,4500,1,3.769,2.02,0,0,2,1,CarManual,"3.827,2.360,1.685,1.312,1.000,0.793","V160 6MT","E85","265/35R18 street","3.5 inch","Spark / 8000","2JZ-GTE swap; any chassis; editable weight/drive"},
     {"RB26 Swap Custom", R34, CarJdm,3, 700,750,1.8,1400,.96, 1.08,1.18,.22,1.3,4500,1,3.545,2.04,2,0,2,1,CarManual,"3.827,2.360,1.685,1.312,1.000,0.793","Getrag 6MT","E85","265/35R18 street","3.5 inch","Spark / 8000","RB26 swap; any chassis; editable weight/drive"},
+    // Built for one job. No boost means the engine keeps its own breathing.
+    {"Drift E36 LS1", -109, CarDrift,3, 430,520,0,1280,.72, 1.05,1.10,.18,0,0,0,3.730,1.98,0,0,1,0,CarManual,"2.660,1.780,1.300,1.000,0.740,0.500","T56 6MT","93","235/40R18 drift","3 inch straight","Spark / 7000","LS1 swap; angle kit; hydro handbrake", /*w*/1.03},
+    {"Drift Chaser 1JZ", CHASER, CarDrift,3, 520,600,1.5,1480,.74, 1.02,1.15,.19,1.05,4300,1,4.100,2.00,0,0,2,0,CarManual,"3.251,1.955,1.310,1.000,0.753","R154 5MT","E85","255/35R18 drift","3 inch screamer pipe","Spark / 8000","1JZ single turbo; long-door slider", /*w*/1.03},
+    {"Drift FD 13B", FD, CarDrift,3, 480,430,1.3,1220,.73, 1.06,1.15,.18,1.0,4500,1,4.300,1.98,0,0,1,0,CarManual,"3.483,2.015,1.391,1.000,0.719","FD 5MT","93","255/35R18 drift","3 inch open","Spark / 8800","Street-port 13B; bangs off the gas", /*w*/0.88},
+    {"Drift 370Z", Z370, CarDrift,2, 370,380,0,1430,.72, 1.00,1.08,.18,0,0,0,3.916,2.05,0,0,0,0,CarManual,"3.794,2.324,1.624,1.271,1.000,0.794","CD009 6MT","93","245/40R18 drift","2.5 inch Y-pipe","Fuel / 7700","VQ37; welded diff; cams", /*w*/1.24},
+    {"Time Attack Evo X", EVOX, CarTrack,4, 700,720,2.0,1230,1.38, .94,1.15,.07,1.15,4800,1,4.687,2.03,2,0,3,1,CarSequential,"2.615,1.938,1.556,1.286,1.095,0.905","PPG 6SEQ","Race","295/30R18 slick","3.5 inch titanium","Spark / 8600","4B11T; big wing; sequential", /*w*/1.39},
+    {"Time Attack S2000", AP1, CarTrack,3, 290,235,0,1050,1.28, .92,1.05,.08,0,0,0,4.770,1.95,0,0,3,1,CarSequential,"2.727,1.956,1.565,1.300,1.120,0.960","6SEQ dog box","Race","255/40R17 slick","70 mm titanium","Spark / 9400","F20C; throttle bodies; no turbo", /*w*/1.27},
+    {"Time Attack GT3", GT3RS992, CarTrack,4, 565,485,0,1290,1.48, .90,1.06,.07,0,0,0,3.440,2.08,0,0,3,1,CarSequential,"3.15,2.16,1.65,1.33,1.12,0.96","Porsche 6SEQ","Race","325/30R20 slick","Race headers","Spark / 9300","Cup-style 4.0 flat-six; real aero", /*w*/1.60},
+    {"Group B Quattro S1", -9, CarRally,4, 530,590,1.6,1090,1.02, 1.00,1.05,.16,1.25,4500,1,4.300,1.98,2,0,3,1,CarManual,"3.500,2.083,1.368,0.962,0.759","S1 E2 6-speed style 5MT","Race","Gravel","Side exit","Spark / 8400","2.1 five; Umluft air recirculation; 1985", /*w*/1.17},
+    {"Rally Delta HF", DELTA, CarRally,3, 380,480,1.5,1120,.98, .92,1.10,.10,.95,4200,1,4.100,1.92,2,0,2,1,CarSequential,"2.750,2.000,1.560,1.250,1.050,0.900","6SEQ dog box","Race","Gravel","2.75 inch open","Spark / 7500","Group A Lampredi; gravel mapping", /*w*/1.03},
+    {"Rally 22B Gravel", IMP22B, CarRally,3, 360,500,1.5,1230,.98, 1.05,1.10,.11,.95,4200,1,4.444,1.95,2,0,2,1,CarSequential,"2.785,2.050,1.590,1.270,1.050,0.880","Prodrive 6SEQ","Race","Gravel","3 inch unequal","Spark / 7800","EJ22; anti-lag; blue and gold", /*w*/0.86},
+    {"Rally Yaris WRC", -60, CarRally,4, 380,425,1.8,1190,1.08, .90,1.12,.06,.75,4500,1,4.300,1.96,2,1,3,1,CarSequential,"2.750,2.050,1.620,1.310,1.080,0.900","Xtrac 6SEQ","Race","Gravel","Side exit","Fuel / 8300","1.6 three; full anti-lag; 2017 rules", /*w*/1.00},
+    {"Drag Supra 1500", ARISTO, CarDrag,4, 1500,1350,3.2,1430,1.55, 1.10,1.35,.10,1.35,5200,1,3.266,2.24,0,0,3,2,CarAuto,"2.48,1.48,1.00","TH400 3AT","Race","315/60R15 slick","4 inch hood exit","Spark / 9000","2JZ; 88 mm turbo; transbrake", /*w*/1.57},
+    {"Drag Nova LSX 454", -103, CarDrag,4, 1800,1900,2.8,1420,1.62, 1.10,1.35,.10,1.30,4500,1,3.250,2.34,0,0,3,2,CarAuto,"1.76,1.00","Powerglide 2AT","Race","33 inch slick","5 inch bullhorns","Spark / 7800","LSX twin turbo; two-speed; no prep", /*w*/0.81},
+    {"Blown HEMI Pro Mod", -70, CarDrag,4, 2000,2100,2.6,1180,1.80, .80,1.35,.08,0,5000,0,3.500,2.60,0,0,3,2,CarAuto,"2.10,1.45,1.00","Lenco 3-speed","Race","34 inch slick","Zoomies","Spark / 8200","426 architecture; 14-71 blower; zoomies", /*w*/0.97},
+    {"Drag Busa Turbo", BUSA, CarDrag,4, 480,340,1.8,360,1.35, 1.05,1.15,.05,.85,6000,0,4.100,2.05,0,0,3,2,CarSequential,"2.615,1.937,1.526,1.285,1.136,1.043","Air shifter 6-speed","Race","Slick; long swingarm","2.5 inch side dump","Spark / 11000","1340 turbo; stretched swingarm", /*w*/1.06},
+    {"NA Screamer B16", EK9, CarScreamer,3, 225,175,0,980,.88, .92,1.08,.14,0,0,0,4.785,1.86,1,0,3,1,CarManual,"3.230,2.105,1.458,1.107,0.848","S4C 5MT","Race","205/50R15 semi-slick","60 mm race","Spark / 10000","B16B; 13:1; throttle bodies; big cams", /*w*/1.14},
+    {"NA AE86 ITB", AE86, CarScreamer,3, 205,175,0,880,.86, .95,1.10,.15,0,0,0,4.778,1.82,0,0,3,1,CarManual,"2.341,1.607,1.195,1.000,0.886","TRD 5MT close","Race","195/50R15 semi-slick","60 mm race","Spark / 10200","4A-GE 7AG; trumpets; N2 cams", /*w*/1.33},
+    {"NA E46 CSL Race", E46, CarScreamer,3, 420,380,0,1200,1.10, .95,1.06,.08,0,0,0,4.100,2.05,0,0,3,1,CarSequential,"2.750,1.950,1.520,1.250,1.070,0.930","6SEQ dog box","Race","265/35R18 slick","Race 76 mm twin","Spark / 9000","S54; carbon airbox; ten-tenths intake howl", /*w*/1.42},
+    {"NA Peripheral 13B", RX8, CarScreamer,3, 320,235,0,1080,.98, .98,1.15,.14,0,0,0,4.777,1.96,0,0,3,1,CarManual,"3.483,2.015,1.391,1.000,0.806","RX 5MT close","Race","255/40R17 slick","3 inch open","Spark / 10500","Peripheral ports; brap at idle", /*w*/1.25},
+    {"Swap Miata LS1", -109, CarSwap,3, 400,500,0,1130,.86, 1.02,1.08,.21,0,0,0,3.730,1.90,0,0,1,1,CarManual,"2.660,1.780,1.300,1.000,0.740,0.500","T56 6MT","93","245/40R17 street","2.5 inch duals","Spark / 6800","5.7 V8 in a one-tonne roadster", /*w*/0.96},
+    {"Swap Kei Truck Busa", BUSA, CarSwap,2, 190,150,0,760,.72, 1.10,1.05,.06,0,0,0,7.300,1.72,0,0,0,0,CarSequential,"2.615,1.937,1.526,1.285,1.136,1.043","Hayabusa 6-speed","93","165/50R14","Bike can, one side","Spark / 10800","A bike engine under the bench seat", /*w*/1.47},
+    {"Swap Mini Type R", FL5, CarSwap,3, 360,450,1.8,820,.78, .88,1.08,.18,.80,4000,0,3.842,1.75,1,0,2,1,CarManual,"3.625,2.115,1.529,1.125,0.911,0.734","FL5 6MT","E85","195/50R13 semi-slick","2.5 inch","Spark / 7400","Turbo K-series in a 1970 Mini", /*w*/0.83},
+    {"Swap Wagon LFA V10", LFA, CarSwap,4, 560,485,0,1520,.96, 1.05,1.00,.09,0,0,0,4.302,2.10,0,0,2,1,CarSequential,"3.231,2.188,1.609,1.233,0.970,0.795","ASG 6SEQ","93","275/35R19 street","Titanium, no silencer","Spark / 9300","4.8 V10 in a brown estate car", /*w*/1.27},
+    {"Swap Beetle EJ22", IMP22B, CarSwap,3, 330,420,1.3,870,.84, .90,1.05,.20,.90,3800,0,3.700,1.95,0,0,2,1,CarManual,"3.083,2.062,1.545,1.151,0.825","22B 5MT","E85","205/60R15 street","2.5 inch unequal","Spark / 7500","Right idea, wrong decade: flat-four turbo", /*w*/0.86},
 };
 static constexpr int tunedCarCount = sizeof(tunedCars) / sizeof(tunedCars[0]);

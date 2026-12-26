@@ -1219,6 +1219,20 @@ static bool practiceTest(const EngineSpec& s) {
     return ok;
 }
 
+// Every tuned build must start, take a blip and settle back to idle, anti-lag or not.
+static bool buildTest(const std::vector<EngineSpec>& specs) {
+    int bad = 0; const auto builds = makeTunedEngines(specs);
+    for (const EngineSpec& s : builds) {
+        Engine e(s, false); e.setCold(0); e.warmStart(); double a, b, c, d;
+        auto run = [&](double gas, double seconds) { e.setThrottle(gas); for (int i = 0; i < static_cast<int>(SR * seconds); ++i) e.step(a, b, c, d); };
+        run(1, 0.6); run(0, 9);
+        const Telemetry t = e.telemetry();
+        if (!t.running || t.rpm > s.idle * 1.4 || t.rpm < s.idle * 0.6 || s.engineCode.empty() || s.gears < 1) { ++bad; std::printf("FAIL %-22s settles at %.0f rpm (idle %.0f)\n", s.name.c_str(), t.rpm, s.idle); }
+    }
+    if (!bad) std::printf("ok   %zu tuned builds start and settle to idle\n", builds.size());
+    return !bad;
+}
+
 static std::string lowerOf(const std::string& x) {
     std::string y = x;
     for (char& c : y) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
@@ -1377,6 +1391,7 @@ int main(int argc, char** argv) {
         for (const EngineSpec& s : specs) if (s.name == "Challenger Hellcat" || s.name == "Aristo 2JZ V300" || s.name == "Cummins 6.7") if (!gearboxTest(s)) rc = 1;
         for (const EngineSpec& s : specs) if (s.name == "Muscle V8" || s.name == "Hellcat HEMI SC" || s.name == "Superbike Four" || s.name == "Honda F20C") if (!raceTest(s)) rc = 1;
         for (const EngineSpec& s : specs) if (s.name == "Superbike Four" || s.name == "SR20DET Turbo") if (!practiceTest(s)) rc = 1;
+        if (!buildTest(specs)) rc = 1;
         return rc;
     }
     if (cmd == "--version") { std::puts("firing-order 1.3.0"); return 0; }

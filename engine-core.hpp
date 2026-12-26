@@ -264,6 +264,7 @@ struct EngineSpec {
     double converterStall = 0, converterLock = 0.86, clutchBite = 0.34, launchTarget = 0;
     double rattle = 0, drone = 0, shiftUp = 0.975, shiftDown = 0.65, shiftCooldown = 0.35;
     bool physical = false, modern = false;
+    double work = 1;                             // trims the simulated power to the published figure
     double cdA = 0;                              // optional drag area, m^2 (0 = derived from vmax)
 };
 
@@ -579,6 +580,7 @@ private:
     double startFlare = 0; bool flarePending = false;   // revs jump when the engine catches, then settle
     bool   limiting = false, overrun = false, cutSpark = false;
     bool   fuelLimiting = false, deactOn = false, jakeOn = false, lagOn = false, vtecOn = false;
+    double lagLeft = 0;
     double cold = 1, coldNow = 1, coolT = 0, softCut = 0, vvtNow = 0, vtecState = 0, deactT = 0, rootsBoost = 0, convMult = 1;
     bool   holdRpm = false;
     // gearbox and clutch
@@ -923,7 +925,8 @@ private:
         if (!ignition) thr = idleAir = 0;
         // Anti-lag: hold the throttle cracked open off-throttle so air keeps reaching the exhaust.
         lagOn = spec.antilag > 0 && spec.blown == Blown::Turbo && ignition && !spec.diesel
-             && want < 0.05 && thrLP < 0.10 && r > spec.idle * 2.0 && coldNow < 0.6;
+             && want < 0.05 && thrLP < 0.10 && r > spec.idle * 2.0 && coldNow < 0.6 && lagLeft > 0;
+        if (want > 0.2) lagLeft = 2.5; else if (vel < 1) lagLeft -= DT;       // standing still it gives up after a moment
         if (web.mode && (web.als || web.rolling || web.brakeBoost) && spec.blown == Blown::Turbo && ignition && !spec.diesel && r > spec.idle * 1.6) {
             if (web.rolling || (web.brakeBoost && brake > 0.15 && pedal > 0.15) || (web.als && want < 0.08)) lagOn = true;
         }
@@ -1407,7 +1410,7 @@ private:
                 target = b.torque;
             }
             const double norm = std::max(1.0, spec.torqueNm), factor = clampd(target / norm, 0.30, 1.12);
-            T *= 0.65 + 0.35 * factor;
+            T *= (0.65 + 0.35 * factor) * spec.work;
         }
         if (web.mode && web.spray) T *= 1.28;
         if (tune.nitrous > 0 && pedal > 0.3 && rpm() > spec.idle * 1.3) T *= 1 + tune.nitrous;
@@ -1672,6 +1675,21 @@ static void addTurbine(EngineSpec& s) {
     if (s.exhaust.empty()) return;
     s.exhaust[0].lossHz = std::min(s.exhaust[0].lossHz, 4200.0); s.exhaust[0].gain *= 0.93; s.steep *= 0.85;
 }
+// What each kind of build changes beyond its numbers.
+static void purpose(EngineSpec& s, const TunedCar& t) {
+    s.work = t.work; s.cdA = s.mass < 450 ? 0.35 : t.category == CarTrack ? 0.95 : t.category == CarDrag ? 0.62 : 0.74;            // big wings drag
+    s.gearWhine = s.gearbox == Gearbox::Sequential && s.mass > 800 ? 0.9 : t.category == CarDrag ? 0.5 : s.gearWhine;  // straight-cut gears
+    if (t.category == CarDrift)    { s.inertia *= 0.75; s.crackle = std::max(s.crackle, 0.7); s.limiterHz = 14; s.squeal = 1.2; }
+    if (t.category == CarTrack)    { s.inertia *= 0.70; s.inLevel *= 1.15; }
+    if (t.category == CarRally)    { s.inertia *= 0.75; s.squeal = 0; s.bov = Valve::Flutter; s.crackle = 1; s.antilag = 0.9; }   // gravel does not squeal
+    if (t.category == CarDrag)     { s.crackle = std::max(s.crackle, 0.6); s.burnVar = std::max(s.burnVar, 0.06); }
+    if (t.category == CarScreamer) {                                                                               // cams, trumpets, a light crank
+        s.inertia *= 0.65; s.inLevel *= 1.4; s.evc += 8; s.ivo -= 8; s.idle *= 1.35; s.burnVar *= 1.4; s.crackle = std::max(s.crackle, 0.55);
+        s.powerRpm = s.redline * 0.93; s.torqueRpm = s.redline * 0.72;
+    }
+    if (s.engineCode.empty()) s.engineCode = std::strstr(t.name, "Quattro") ? "2.1 five 20V" : std::strstr(t.name, "Yaris") ? "1.6 three WRC" : std::strstr(t.name, "HEMI") ? "426 HEMI" : "custom";
+    if (s.firingOrder.empty()) s.firingOrder = s.cyl.size() == 5 ? "1-2-4-5-3" : s.cyl.size() == 3 ? "1-2-3" : "1-8-4-3-6-5-7-2";
+}
 static EngineSpec tunedSpec(EngineSpec s, const TunedCar& t) {
     const auto baseFinals = s.finalRatios; const double baseFinal = s.finalDrive, baseTransfer = s.transfer; const bool baseIncluded = s.transferIncluded;
     s.name = t.name; s.mass = t.mass; s.grip = t.grip; s.drive = static_cast<Drive>(t.drive); s.physical = true;
@@ -1679,6 +1697,8 @@ static EngineSpec tunedSpec(EngineSpec s, const TunedCar& t) {
     s.finalDrive = t.final; s.finalRatios = std::fabs(t.final - baseFinal) < 0.001 ? baseFinals : std::vector<double>{}; s.transfer = std::fabs(t.final - baseFinal) < 0.001 ? baseTransfer : 1; s.transferIncluded = std::fabs(t.final - baseFinal) < 0.001 ? baseIncluded : false; s.tire = t.tire; s.ratios = parseRatios(t.ratios); s.gears = static_cast<int>(s.ratios.size()); s.gearboxCode = t.gearbox; s.gearbox = static_cast<Gearbox>(t.gearboxType); s.converter = t.gearboxType == CarAuto; s.converterStall = t.gearboxType == CarAuto ? (s.diesel ? 1800 : 2400) : 0; s.shiftTime = t.shift; s.spool = t.spool > 0 ? t.spool : 0.8; s.shiftUp = 0.96; s.shiftDown = 0.65;
     const bool hadTurbo = s.blown == Blown::Turbo;
     s.blown = t.base == -32 || std::strstr(t.name, "ProCharged") ? Blown::Centrifugal : (std::strstr(t.name, "Whipple") || std::strstr(t.name, "SC J") || std::strstr(t.name, "E85 Pulley") || std::strstr(t.name, "Demon") ? Blown::Roots : Blown::Turbo);
+    if (std::strstr(t.name, "Blown")) s.blown = Blown::Roots;
+    if (t.boost <= 0) s.blown = Blown::None;
     s.boostBar = t.boost; s.bov = s.blown == Blown::Turbo ? Valve::BlowOff : Valve::None; s.whistle = s.blown == Blown::Turbo ? 1.2 : 1.35;
     s.launchCtl = t.two > 0; s.launchTarget = t.two; s.antilag = t.als; s.crackle = t.als > 0 ? std::max(s.crackle, 0.8) : s.crackle; s.limitStyle = t.limit == 1 ? Limit::Fuel : Limit::Spark; s.limiterHz = 18; s.limiterDuty = 0.65; s.limiterDrop = 0.023;
     const char* limiter = std::strchr(t.limiter, '/'); const double limitRpm = limiter ? std::strtod(limiter + 1, nullptr) : 0; s.limiterRpm = limitRpm > 0 ? limitRpm : s.redline;
@@ -1705,21 +1725,22 @@ static EngineSpec tunedSpec(EngineSpec s, const TunedCar& t) {
     for (auto& p : s.exhaust) { p.len *= t.pipe; p.dia *= t.diameter; }
     for (auto& c : s.cyl) c.headerLen *= t.pipe;
     if (s.blown == Blown::Turbo && !hadTurbo) addTurbine(s);
+    if (t.category >= CarDrift) purpose(s, t);
     makeCurve(s); return s;
 }
 static int stockTemplate(const StockCar& c) {
     switch (c.shape) {
-        case I4: return std::strstr(c.code, "4G63") ? (std::strstr(c.code, "MIVEC") ? 106 : 105) : (c.induction == CarTurbo ? 72 : (std::strstr(c.code, "F20C") ? 23 : (std::strstr(c.code, "B16") ? 82 : (std::strstr(c.code, "K20") ? 99 : 9))));
+        case I4: return std::strstr(c.code, "Hayabusa") ? 13 : std::strstr(c.code, "4G63") ? (std::strstr(c.code, "MIVEC") ? 106 : 105) : (c.induction == CarTurbo ? 72 : (std::strstr(c.code, "F20C") ? 23 : (std::strstr(c.code, "B16") ? 82 : (std::strstr(c.code, "K20") ? 99 : 9))));
         case I6: return std::strstr(c.code, "RB26") ? 22 : (std::strstr(c.code, "2JZ") || std::strstr(c.code, "1JZ") ? 21 : (std::strstr(c.code, "S54") || std::strstr(c.code, "S50") ? 35 : (c.category == CarDiesel ? 40 : (c.induction == CarTurbo ? 7 : 35))));
         case V6: return std::strstr(c.code, "C30") || std::strstr(c.code, "C32") ? 45 : (std::strstr(c.code, "VG30") ? 94 : (std::strstr(c.code, "VQ") ? 109 : (std::strstr(c.code, "APB") || std::strstr(c.code, "ASJ") ? 93 : 44)));
         case GmV8: return std::strstr(c.code, "LS1") ? 108 : (std::strstr(c.code, "LT4") || std::strstr(c.code, "LT5") || std::strstr(c.code, "LSA") ? 63 : 30);
         case FordV8: return std::strstr(c.code, "Terminator") ? 62 : (std::strstr(c.code, "Trinity") ? 61 : 31);
         case HemiV8: return 32; case AmgV8: return 33; case BmwV8: return std::strstr(c.code, "S65") ? 34 : 0;
         case V8: return c.category == CarDiesel ? 41 : (std::strstr(c.code, "Predator") ? 60 : (std::strstr(c.code, "M840T") || std::strstr(c.code, "M838T") ? 2 : (c.induction == CarTurbo ? 78 : 0)));
-        case FlatV8: return std::strstr(c.code, "LT6") || std::strstr(c.code, "LT7") ? 64 : 2;
+        case FlatV8: return std::strstr(c.code, "Voodoo") ? 31 : std::strstr(c.code, "LT6") || std::strstr(c.code, "LT7") ? 64 : 2;
         case V10: return 3; case OddV10: return std::strstr(c.code, "S85") ? 67 : (std::strstr(c.code, "BUJ") || std::strstr(c.code, "CTYA") ? 104 : 103); case V12: return 4;
         case Boxer4: return 10; case Boxer6: return c.induction == CarTurbo ? (std::strstr(c.code, "930") || std::strstr(c.code, "M30") || std::strstr(c.code, "M64") ? 6 : 48) : 47;
-        case Rotary2: return c.induction == CarTurbo ? 28 : 11; case Rotary3: return 29; case Rotary4: return 29; case I5: return 8;
+        case Rotary2: return c.induction == CarTurbo ? 28 : 11; case Rotary3: return 29; case Rotary4: return 29; case I5: return 8; case I3: return 59;
     }
     return 0;
 }
@@ -1728,8 +1749,8 @@ static int stockTemplate(const StockCar& c) {
 static std::vector<int> firingBanks(const StockCar& c) {
     std::vector<int> out;
     const std::vector<double> order = [&] { std::string t = c.firing; for (char& ch : t) if (ch == '-') ch = ','; return parseRatios(t.c_str()); }();
-    const int n = static_cast<int>(order.size());
-    const bool single = c.shape == I4 || c.shape == I5 || c.shape == I6 || c.shape == Boxer4;
+    const int n = static_cast<int>(order.size()); if (n == 0 || c.firing[0] < '0' || c.firing[1] != '-') return {0, 1};       // published only as side to side
+    const bool single = c.shape == I3 || c.shape == I4 || c.shape == I5 || c.shape == I6 || c.shape == Boxer4;
     // GM, Chrysler and the Navistar diesels number odd cylinders down one side; Ford and the Europeans count along each bank.
     const bool oddEven = c.shape == GmV8 || c.shape == HemiV8 || std::strncmp(c.firing, "1-2-", 4) == 0 || std::strncmp(c.firing, "1-4-3-8", 7) == 0
                       || std::strncmp(c.firing, "1-6-5-4", 7) == 0 || std::strncmp(c.firing, "1-10-", 5) == 0;
@@ -1759,10 +1780,12 @@ static void applyStock(EngineSpec& s, const StockCar& c) {
     s.inertia = c.category == CarDiesel ? 0.42 : c.shape == Rotary2 || c.shape == Rotary3 || c.shape == Rotary4 ? 0.11 : c.shape == I4 ? 0.12 : c.shape == I6 || c.shape == V6 ? 0.20 : c.shape == V8 || c.shape == GmV8 || c.shape == FordV8 || c.shape == HemiV8 || c.shape == AmgV8 ? 0.32 : 0.23;
     s.burnVar = c.shape == Boxer4 ? 0.065 : c.category == CarDiesel ? 0.08 : 0.045;
     s.vtecAt = std::strstr(c.code, "K20") || std::strstr(c.code, "B16") || std::strstr(c.code, "B18") || std::strstr(c.code, "H22") || std::strstr(c.code, "F20C") ? 5800 : 0;
+    if (std::strstr(c.code, "K20C1")) s.vtecAt = 0;                                                       // exhaust side only, for spool
     s.vvt = std::strstr(c.code, "VVT") || std::strstr(c.code, "VANOS") || std::strstr(c.code, "VVEL") ? 28 : (c.shape == Boxer6 ? 18 : 0);
-    const int n = c.shape == I4 ? 4 : c.shape == I6 || c.shape == V6 || c.shape == Boxer6 ? 6 : c.shape == V8 || c.shape == GmV8 || c.shape == FordV8 || c.shape == BmwV8 || c.shape == AmgV8 || c.shape == HemiV8 || c.shape == FlatV8 ? 8 : c.shape == V10 || c.shape == OddV10 ? 10 : c.shape == V12 ? 12 : c.shape == I5 ? 5 : c.shape == Boxer4 ? 4 : 0;
+    const int n = c.shape == I3 ? 3 : c.shape == I4 ? 4 : c.shape == I6 || c.shape == V6 || c.shape == Boxer6 ? 6 : c.shape == V8 || c.shape == GmV8 || c.shape == FordV8 || c.shape == BmwV8 || c.shape == AmgV8 || c.shape == HemiV8 || c.shape == FlatV8 ? 8 : c.shape == V10 || c.shape == OddV10 ? 10 : c.shape == V12 ? 12 : c.shape == I5 ? 5 : c.shape == Boxer4 ? 4 : 0;
     if (n) {
         std::vector<double> degrees = even(n); if (c.shape == OddV10) degrees = {0,54,144,198,288,342,432,486,576,630};
+        if (std::strstr(c.code, "M80")) for (int j = 1; j < n; j += 2) degrees[j] -= 4;                 // 68 degree block: 68, 76, 68...
         std::vector<int> banks = firingBanks(c); std::vector<double> headers;
         const bool equal = c.shape == FlatV8 || c.shape == V10 || c.shape == OddV10 || c.shape == V12 || std::strstr(c.code, "M838T") || std::strstr(c.code, "M840T")
                         || std::strstr(c.code, "S65") || (c.shape == Boxer4 && std::strstr(c.note, "twin-scroll"));       // tuned-length manifolds
@@ -1787,7 +1810,10 @@ static void applyStock(EngineSpec& s, const StockCar& c) {
     if (std::strstr(c.code, "CJX")) s.finalRatios = {4.77,4.77,4.77,4.77,3.44,3.44};
     if (s.blown == Blown::Turbo && !hadTurbo) addTurbine(s);
     if (std::strstr(c.code, "26B")) s.firingOrder = "1-3-2-4";
-    makeCurve(s);
+    if (std::strstr(c.code, "R26B")) { s.exhaust = {{1.1, 0.080, 14000, 0.99}, {0.5, 0.076, 14000, 0.99}}; s.steep = 1.3; s.breath = 1.3; s.inertia = 0.09; s.crackle = 0.9; s.gearWhine = 0.6; s.inLevel = 0.7; }   // no muffler
+    if (std::strstr(c.code, "EcoBoost RS")) s.finalRatios = {4.063,4.063,4.063,4.063,2.955,2.955};
+    if (std::strstr(c.code, "Hayabusa")) { s.inertia = 0.034; s.burnVar = 0.03; s.crackle = 0.4; s.steep = 1.1; s.drone = 0; }
+    s.cdA = c.cdA; s.work = c.work; makeCurve(s);
 }
 
 static std::vector<EngineSpec> makeEngines() {

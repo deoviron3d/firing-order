@@ -4,7 +4,7 @@
 #include "../car-data.hpp"
 
 // 0 rear, 1 front, 2 AWD; flags: 1 launch control, 2 antilag, 4 automatic, 8 tune blower.
-enum BuildCategory { Jdm, Us, Euro, Sleeper, Diesel, Aus };
+enum BuildCategory { Jdm, Us, Euro, Sleeper, Diesel, Aus, Drift, Track, Rally, Drag, Screamer, Swap };
 struct StreetBuild {
     const char* name; int base; double boost, mass, grip, pipe, diameter, curve, hang; int drive;
     int category = Jdm, tier = 2; double shift = 0, spool = 0; int flags = 0; const TunedCar* tuned = nullptr; int stock = -1;
@@ -84,12 +84,13 @@ static const StreetBuild legacyStreetBuilds[] = {
 static constexpr int legacyStreetBuildCount = sizeof(legacyStreetBuilds) / sizeof(legacyStreetBuilds[0]);
 static std::vector<StreetBuild> makeStreetBuilds() {
     std::vector<StreetBuild> out(legacyStreetBuilds, legacyStreetBuilds + legacyStreetBuildCount);
-    for (int i = 0; i < stockCarCount; ++i) {
+    auto stock = [&](int from, int to) { for (int i = from; i < to; ++i) {
         const auto& c = stockCars[i]; StreetBuild b{}; b.name = c.name; b.base = carEngineOffset + i; b.boost = 0; b.mass = c.mass; b.grip = c.grip; b.pipe = b.diameter = 1; b.curve = 0; b.hang = c.gearboxType == CarManual ? 0.12 : 0.25; b.drive = c.drive; b.category = c.category; b.tier = 1; b.shift = c.gearboxType == CarDct ? 0.09 : c.gearboxType == CarSequential ? 0.075 : c.gearboxType == CarAuto ? 0.26 : 0.23; b.spool = c.spool; b.flags = c.gearboxType == CarAuto ? 4 : 0; b.stock = i; out.push_back(b);
-    }
-    for (int i = 0; i < tunedCarCount; ++i) {
+    } };
+    auto tuned = [&](int from, int to) { for (int i = from; i < to; ++i) {
         const auto& t = tunedCars[i]; StreetBuild b{}; b.name = t.name; b.base = t.base < 0 ? -t.base - 1 : carEngineOffset + t.base; b.boost = t.boost; b.mass = t.mass; b.grip = t.grip; b.pipe = t.pipe; b.diameter = t.diameter; b.curve = 0.12; b.hang = 0.20; b.drive = t.drive; b.category = t.category; b.tier = t.tier; b.shift = t.shift; b.spool = t.spool; b.flags = (t.two > 0 ? 1 : 0) | (t.als ? 2 : 0) | (t.gearboxType == CarAuto ? 4 : 0) | 8; b.tuned = &t; out.push_back(b);
-    }
+    } };
+    stock(0, firstStockCount); tuned(0, firstTunedCount); stock(firstStockCount, stockCarCount); tuned(firstTunedCount, tunedCarCount);   // new ones last: saved tunes go by number
     return out;
 }
 static const std::vector<StreetBuild> streetBuilds = makeStreetBuilds();

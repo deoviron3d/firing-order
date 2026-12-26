@@ -1,6 +1,6 @@
 # Firing Order web audio
 
-The button-only browser host uses the same 245-engine simulation as the terminal
+The button-only browser host uses the same 259-engine simulation as the terminal
 (`../engine-core.hpp`). The main thread loads the WASM once for names/specs and
 transfers a copy to the AudioWorklet; the worklet owns its own reactor instance.
 The legacy C ABI remains available to headless hosts. The original terminal controls and 114 engine IDs are unchanged.
@@ -70,7 +70,7 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
   opens the picker to call out a specific car; **RANDOM RIVAL** returns to the
   pool. The core's `RivalDriver` drives him. He practises in a worker (`garage.js`, `garage-worker.js`) while no race is running and keeps what he learned per car in browser storage; **NEW RIVAL** advances a 12-car callout ladder.
   Finish controls deploy the chute and apply shutdown braking.
-- The picker has a **STREET BUILDS** tab: 231 variants (70 legacy, 131 stock and 30 tuned/custom), including Supra 2JZ,
+- The picker has a **STREET BUILDS** tab: 269 variants (70 legacy, 145 stock and 54 tuned/custom), including Supra 2JZ,
   R32/R33/R34/R35/Alpha GT-R, K Civic, FD 13B/20B, Evo/STI, Foxbody LS,
   Hellcat/Demon/Trackhawk, Corvette/Camaro, BMW/Audi, K swaps, turbo S2000,
   240SX/Silvia/180SX, 300ZX/350Z, DSM, UGR V10s, Porsche, GT500/Cobra,
@@ -112,7 +112,7 @@ PUPPETEER_MODULE=/path/to/puppeteer-core CHROME_PATH=/path/to/chromium node web/
 PUPPETEER_MODULE=/path/to/puppeteer-core CHROME_PATH=/path/to/chromium node web/mobile-browser-test.mjs
 ```
 
-The Node audio test checks all 245 engine selections, the 70 legacy build base
+The Node audio test checks all 259 engine selections, the 70 legacy build base
 mappings, split/rival rendering, engine components, load timbre, lift-off/BOV,
 mastering, WAV headers, and the generated archive. The browser test checks real
 AudioWorklet/HRTF, one convolver, synth-only engine switching, a full race,

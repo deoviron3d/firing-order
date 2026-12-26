@@ -8,7 +8,7 @@ const root = new URL('./', import.meta.url);
 const wasi = new WASI({ version: 'preview1', args: [], env: {} });
 const bytes = await readFile(new URL('firing-order-core.wasm', root));
 const { instance } = await WebAssembly.instantiate(bytes, { wasi_snapshot_preview1: wasi.wasiImport }); instance.exports._initialize();
-const x = instance.exports, count = x.fo_count(); assert.equal(count, 245);
+const x = instance.exports, count = x.fo_count(); assert.equal(count, 259);
 const name = (i) => { const m = new Uint8Array(x.memory.buffer); let p = x.fo_name(i), e = p; while (m[e]) e++; return new TextDecoder().decode(m.subarray(p, e)); };
 for (let i = 0; i < count; i++) { assert.ok(name(i).length); x.fo_select(i); assert.ok(x.fo_redline() > 0); }
 
@@ -61,7 +61,7 @@ assert.ok(graph.player.links.some(([target]) => target === graph.playerSynth)); 
 for (const gap of [0, 50, -50, 500]) { graph.setRival(gap); assert.equal(graph.panner.positionZ.value, -gap); assert.equal(graph.playerSynth.gain.value, 1); assert.equal(graph.rivalSynth.gain.value, 1); }
 
 const legacyBases = [21,22,22,66,66,99,28,29,73,106,92,112,32,80,32,30,63,79,77,65,76,93,99,101,86,75,21,94,105,103,104,40,96,97,98,72,107,75,22,113,109,45,85,82,100,59,60,61,62,88,102,81,64,91,35,34,67,48,47,38,37,78,76,108,31,95,110,111,39,108];
-assert.equal(x.fo_build_count(), 231); for (const [i, base] of legacyBases.entries()) assert.equal(x.fo_build_base(i), base, `legacy build ${i}`); for (let i = 70; i < 201; i++) assert.equal(x.fo_build_base(i), 114 + i - 70, `stock build ${i}`);
+assert.equal(x.fo_build_count(), 269); for (const [i, base] of legacyBases.entries()) assert.equal(x.fo_build_base(i), base, `legacy build ${i}`); for (let i = 70; i < 201; i++) assert.equal(x.fo_build_base(i), 114 + i - 70, `stock build ${i}`);
 const files = await readdir(new URL('samples/', root)); for (const file of ['recorded', 'recordings.json', 'recordings-report.json', 'prepare-recordings.py', 'CREDITS.md']) assert.ok(!files.includes(file), `${file} must not ship`);
 const manifest = JSON.parse(await readFile(new URL('samples/manifest.json', root), 'utf8'));
 assert.equal(manifest.type, 'procedural'); assert.equal(Object.keys(manifest.families).length, 8); for (const field of ['packs', 'engines', 'builds', 'credits', 'recordedGain']) assert.equal(manifest[field], undefined);
@@ -80,4 +80,4 @@ for (const [family, cfg] of Object.entries(manifest.families)) {
 {
   const r = new FoEngineRenderer(x, 44100); for (let i = 0; i < 8192; i++) r.left[i] = Math.sin(i * 2 * Math.PI * 8000 / 48000); r.writePos = 8000; let err = 0; for (let n = 8; n < 7000; n++) { const p = n * 48000 / 44100, j = Math.floor(p); err = Math.max(err, Math.abs(r.at(r.left, j, p - j) - Math.sin(p * 2 * Math.PI * 8000 / 48000))); if (p > 7900) break; } assert.ok(err < 0.09, `resampler error ${err}`);
 }
-console.log('AUDIO TEST OK: 245 engines, 231 builds, synth-only playback, split/rival, component layers, load tone, lift/BOV, master and procedural archive integrity');
+console.log('AUDIO TEST OK: 259 engines, 269 builds, synth-only playback, split/rival, component layers, load tone, lift/BOV, master and procedural archive integrity');

@@ -12,7 +12,7 @@ What comes next, in order. This is a hobby project, so there are no dates.
 ## Next
 
 - [x] A rival who practises, learns each car and remembers it
-- [ ] More cars, and drift, time attack, rally, drag, screamer and swap builds
+- [x] More cars, and drift, time attack, rally, drag, screamer and swap builds
 - [ ] Turbo flutter, straight-cut gears, cold idle, a cheaper distant rival, last races and favourites
 
 ## Later
