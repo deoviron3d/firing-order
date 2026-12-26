@@ -57,6 +57,7 @@ export class FoGraph {
   setRivalLevel(level) { if (Number.isFinite(level)) this.rivalGain.gain.setTargetAtTime(rivalGain(level), this.ctx.currentTime, 0.08); }
   setRival(gap) {
     if (!Number.isFinite(gap)) return; const now = this.ctx.currentTime, x = 4 + 1.5 * Math.exp(-Math.abs(gap) / 10);
+    this.rivalSend.gain.setTargetAtTime(0.35 + 0.65 * Math.min(1, Math.abs(gap) / 60), now, 0.08);   // far away you hear more room than car
     if (this.panner.positionX) { this.panner.positionX.setTargetAtTime(x, now, 0.08); this.panner.positionZ.setTargetAtTime(-gap, now, 0.08); } else if (this.panner.setPosition) this.panner.setPosition(x, 0.8, -gap);
   }
 }

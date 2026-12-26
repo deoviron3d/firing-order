@@ -1,10 +1,10 @@
 // Shared by the AudioWorklet, the ScriptProcessor fallback and offline WAVs.
-import { StreetAudio, Crackle2x } from './street-audio.js';
+import { StreetAudio, Crackle2x, Harmonics2x } from './street-audio.js';
 export const MICS = {
-  exhaust: { core: 0, low: 0, mid: 0.5, high: 0.8, wet: 1, intake: 0.55, tick: 0.8, blower: 0.65 },
-  intake: { core: 1, low: -2, mid: 2.5, high: 3.5, wet: 0.8, intake: 1.5, tick: 2.0, blower: 1.6 },
-  cabin: { core: 2, low: 5, mid: -2, high: -8, wet: 0.35, intake: 0.75, tick: 0.55, blower: 0.35 },
-  roadside: { core: 0, low: -1.5, mid: -1, high: -3, wet: 1.65, intake: 0.3, tick: 0.35, blower: 0.35 },
+  exhaust: { core: 0, low: 0, mid: 0.5, high: 0.8, wet: 1, intake: 0.55, tick: 0.8, blower: 0.65, width: 1.2 },
+  intake: { core: 1, low: -2, mid: 2.5, high: 3.5, wet: 0.8, intake: 1.5, tick: 2.0, blower: 1.6, width: 1 },
+  cabin: { core: 2, low: 5, mid: -2, high: -8, wet: 0.35, intake: 0.75, tick: 0.55, blower: 0.35, width: 0.75 },
+  roadside: { core: 0, low: -1.5, mid: -1, high: -3, wet: 1.65, intake: 0.3, tick: 0.35, blower: 0.35, width: 0.6 },
 };
 export const SPACES = {
   garage: { duration: 1.15, decay: 3.8, wet: 0.17, early: 0.36, tone: 0.52, seed: 11 },
@@ -44,6 +44,7 @@ export class FoMixer {
     this.blowerFilter = new Filter(); this.airLow = new Filter(); this.airHigh = new Filter(); this.bovFilter = new Filter();
     this.delay = new Float32Array(32); this.delayPos = 0; this.phase = 0; this.tickPhase = 0; this.tick = 0; this.pop = 0;
     this.seed = 0x6d2b79f5; this.crackle2x = new Crackle2x();
+    this.harmL = new Harmonics2x(); this.harmR = new Harmonics2x(); this.drive = 0; this.width = 1; this.sideLow = new Filter(); this.ringZ = 0; this.ringY = 0; this.tickGain = 1;
     this.tickDecay = Math.exp(-1 / (rate * 0.006)); this.popDecay = Math.exp(-1 / (rate * 0.018));
   }
   noise() { let x = this.seed; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed = x >>> 0; return (this.seed / 0x100000000) * 2 - 1; }
@@ -61,6 +62,9 @@ export class FoMixer {
     const pressure = 0.10 * throttle + 0.05 * boost;
     l += (l - lowL) * brightness + lowL * pressure; r += (r - lowR) * brightness + lowR * pressure;
     const enabled = t.running !== 0 && !t.propeller && !t.flap;
+    // Harmonics follow load: clean at idle and on the overrun, hard-edged at full throttle.
+    this.drive += ((enabled && this.budget >= 1 ? throttle * (0.35 + 0.65 * n) * (1 + 0.25 * boost) : 0) - this.drive) * 0.002;
+    l = this.harmL.process(l, this.drive); r = this.harmR.process(r, this.drive);
     let air = 0, tick = 0, forced = 0;
     if (enabled) {
       const noise = this.noise();
@@ -71,10 +75,11 @@ export class FoMixer {
       const idleWeight = clamp((idle * 2.2 - rpm) / (idle * 1.2));
       const tickRate = Math.max(8, rpm / 60 * Math.max(2, (t.cylinders || 4) / 2));
       this.tickPhase += tickRate / this.rate;
-      if (this.tickPhase >= 1) { this.tickPhase -= 1; this.tick = 1; }
+      if (this.tickPhase >= 1) { this.tickPhase -= 1; this.tickGain = 0.65 + 0.35 * Math.abs(noise); this.tick = this.tickGain; this.ringY += 0.35 * this.tickGain; }
       this.tick *= this.tickDecay;
       const tickNoise = this.mechFilter.high(noise, 650, this.rate);
-      tick = mech * mic.tick + (this.budget >= 2 ? tickNoise * this.tick * idleWeight * (1 - throttle * 0.75) * 0.026 : 0);
+      this.ringZ += 0.40 * this.ringY; this.ringY += -0.40 * this.ringZ - 0.035 * this.ringY;   // tappet ring, about 3 kHz
+      tick = mech * mic.tick + (this.budget >= 2 ? (tickNoise * this.tick * idleWeight * 0.026 + this.ringZ * (0.25 + 0.75 * idleWeight) * 0.14) * (1 - throttle * 0.75) : 0);
       const rawBlower = this.blowerFilter.low(blower, 6500, this.rate) * mic.blower;
       if (t.blown === 1) {
         const freq = 320 + 1900 * Math.sqrt(boost);
@@ -113,7 +118,10 @@ export class FoMixer {
     const delay = this.mic === 'cabin' ? 3 : this.mic === 'intake' ? 5 : 11;
     const delayed = this.delay[(this.delayPos - delay + this.delay.length) % this.delay.length];
     this.delayPos = (this.delayPos + 1) % this.delay.length;
-    out[0][i] = l + mono; out[1][i] = r + delayed;
+    // Width per mic, on the side signal above 140 Hz only, so the bass stays centred.
+    this.width += (mic.width - this.width) * 0.001;
+    const L = l + mono, R = r + delayed, side = (L - R) * 0.5, wide = this.sideLow.high(side, 140, this.rate) * (this.width - 1);
+    out[0][i] = L + wide; out[1][i] = R - wide;
   }
 }
 
@@ -160,6 +168,12 @@ export function telemetry(x, gap = 0) {
   };
 }
 
+// 4-point cubic: far less treble loss and aliasing than a straight line when the device is not at 48 kHz.
+function hermite(a, j, f, mask) {
+  const p = a[(j - 1) & mask], q = a[j & mask], r = a[(j + 1) & mask], s = a[(j + 2) & mask], c = (r - p) * 0.5, v = q - r, w = c + v, d = w + v + (s - q) * 0.5;
+  return (((d * f) - (w + d)) * f + c) * f + q;
+}
+
 export class FoEngineRenderer {
   constructor(x, sampleRate = 48000, block = 64) {
     this.x = x; this.rate = sampleRate; this.ratio = 48000 / sampleRate; this.mixer = new FoMixer(48000); this.street = new StreetAudio(48000);
@@ -195,12 +209,11 @@ export class FoEngineRenderer {
   }
   render(l, r, rival, frames) {
     this.fired = false;
-    while (this.writePos - this.readPos < Math.ceil(frames * this.ratio)) this.core();
+    const cubic = this.ratio !== 1; while (this.writePos - this.readPos < Math.ceil(frames * this.ratio) + (cubic ? 3 : 0)) this.core();
     for (let n = 0; n < frames; n++) {
-      const j = Math.floor(this.readPos), f = this.readPos - j, a = j & this.mask, b = (j + 1 < this.writePos ? j + 1 : j) & this.mask;
-      l[n] = this.left[a] * (1 - f) + this.left[b] * f;
-      r[n] = this.right[a] * (1 - f) + this.right[b] * f;
-      if (rival) rival[n] = this.rival[a] * (1 - f) + this.rival[b] * f;
+      const j = Math.floor(this.readPos), f = this.readPos - j;
+      if (cubic) { l[n] = hermite(this.left, j, f, this.mask); r[n] = hermite(this.right, j, f, this.mask); if (rival) rival[n] = hermite(this.rival, j, f, this.mask); }
+      else { const a = j & this.mask; l[n] = this.left[a]; r[n] = this.right[a]; if (rival) rival[n] = this.rival[a]; }
       this.readPos += this.ratio;
     }
     if (this.readPos > 1e9) { const drop = Math.floor(this.readPos); this.readPos -= drop; this.writePos -= drop; }
@@ -213,14 +226,26 @@ export class FoMaster {
     this.delay = Math.max(1, Math.round(rate * 0.002)); this.l = new Float32Array(this.delay); this.r = new Float32Array(this.delay);
     this.qv = new Float32Array(this.delay + 2); this.qp = new Int32Array(this.delay + 2); this.qh = 0; this.qt = 0;
     this.satPrevL = 0; this.satPrevR = 0; this.satZL = 0; this.satZR = 0; this.peak = 0; this.peakFrames = 0;
+    const hz = (f) => 1 - Math.exp(-2 * Math.PI * f / rate), ms = (t) => 1 - Math.exp(-1 / (rate * t));
+    this.aLow = hz(160); this.aHigh = hz(3200); this.fast = ms(0.012); this.slow = ms(0.16); this.release = ms(0.12);
+    this.lowL = this.lowR = this.topL = this.topR = 0; this.lowEnv = this.highEnv = 0; this.lowGain = this.highGain = 1;
+  }
+  // Dynamic EQ: rein in boom below 160 Hz and glare above 3.2 kHz only while they are loud. Unity otherwise.
+  bands(x, y) {
+    this.lowL += this.aLow * (x - this.lowL); this.lowR += this.aLow * (y - this.lowR); this.topL += this.aHigh * (x - this.topL); this.topR += this.aHigh * (y - this.topR);
+    const hl = x - this.topL, hr = y - this.topR, lp = (this.lowL * this.lowL + this.lowR * this.lowR) * 0.5, hp = (hl * hl + hr * hr) * 0.5;
+    this.lowEnv += (lp - this.lowEnv) * (lp > this.lowEnv ? this.fast : this.slow); this.highEnv += (hp - this.highEnv) * (hp > this.highEnv ? this.fast : this.slow);
+    const lowWant = this.lowEnv > 0.0484 ? Math.sqrt(Math.sqrt(0.0484 / this.lowEnv)) : 1, highWant = this.highEnv > 0.0064 ? Math.sqrt(Math.sqrt(0.0064 / this.highEnv)) : 1;   // 2:1 over 0.22 and 0.08 rms
+    this.lowGain += (Math.max(0.6, lowWant) - this.lowGain) * this.fast; this.highGain += (Math.max(0.5, highWant) - this.highGain) * this.fast;
+    this.eqL = x + (this.lowGain - 1) * this.lowL + (this.highGain - 1) * hl; this.eqR = y + (this.lowGain - 1) * this.lowR + (this.highGain - 1) * hr;
   }
   process(l, r, outL, outR) {
     const n = l.length, qlen = this.qv.length;
     for (let i = 0; i < n; i++) {
-      const x = l[i] || 0, y = r[i] || 0, power = (x * x + y * y) * 0.5;
-      this.env += (power - this.env) * (power > this.env ? 1 - Math.exp(-1 / (this.rate * 0.012)) : 1 - Math.exp(-1 / (this.rate * 0.16)));
+      this.bands(l[i] || 0, r[i] || 0); const x = this.eqL, y = this.eqR, power = (x * x + y * y) * 0.5;
+      this.env += (power - this.env) * (power > this.env ? this.fast : this.slow);
       const rms = Math.sqrt(this.env), target = rms > 0.52 ? Math.pow(0.52 / rms, 1 - 1 / 2.2) : 1;
-      this.comp += (target - this.comp) * (target < this.comp ? 1 - Math.exp(-1 / (this.rate * 0.012)) : 1 - Math.exp(-1 / (this.rate * 0.16)));
+      this.comp += (target - this.comp) * (target < this.comp ? this.fast : this.slow);
       const sat = (v) => v / (1 + 0.045 * Math.abs(v)), xl = x * this.comp, xr = y * this.comp;
       const halfL = sat((this.satPrevL + xl) * 0.5), halfR = sat((this.satPrevR + xr) * 0.5), fullL = sat(xl), fullR = sat(xr);
       this.satZL += (halfL - this.satZL) * 0.65; this.satZR += (halfR - this.satZR) * 0.65; const firstL = this.satZL, firstR = this.satZR;
@@ -233,7 +258,7 @@ export class FoMaster {
       this.qv[this.qt] = v; this.qp[this.qt] = this.pos; this.qt = (this.qt + 1) % qlen;
       const peak = this.qv[this.qh]; this.pos++;
       const want = peak > 0.94 ? 0.94 / peak : 1;
-      this.limit += (want - this.limit) * (want < this.limit ? 0.45 : 1 - Math.exp(-1 / (this.rate * 0.12)));
+      this.limit += (want - this.limit) * (want < this.limit ? 0.45 : this.release);
       const d = this.pos % this.delay, gl = this.l[d] * this.limit, gr = this.r[d] * this.limit;
       outL[i] = Math.abs(gl) < 0.97 ? gl : Math.sign(gl) * (0.97 + 0.02 * Math.tanh((Math.abs(gl) - 0.97) / 0.02));
       outR[i] = Math.abs(gr) < 0.97 ? gr : Math.sign(gr) * (0.97 + 0.02 * Math.tanh((Math.abs(gr) - 0.97) / 0.02));
@@ -255,13 +280,13 @@ export function makeImpulse(ctx, space) {
   for (let c = 0; c < 2; c++) {
     const d = b.getChannelData(c); let z = 0;
     for (let i = 0; i < frames; i++) {
-      const t = i / rate, n = noise(); z += (n - z) * (0.18 + cfg.tone * 0.35);
+      const t = i / rate, n = noise(), live = Math.exp(-t * cfg.decay * 0.8); z += (n - z) * (0.05 + (0.13 + cfg.tone * 0.35) * live);   // walls and air eat the treble first
       const onset = Math.min(1, t / 0.012), env = Math.exp(-t * cfg.decay) * onset;
-      d[i] = (n * 0.22 + z * 0.78) * env * 0.35;
+      d[i] = (n * 0.22 * live + z * 0.78) * env * 0.42;
     }
     for (let k = 0; k < early.length; k++) {
       const i = Math.round((early[k] + (c ? 0.0027 * (k + 1) : 0)) * rate);
-      if (i < frames) d[i] += cfg.early * Math.pow(0.68, k) * (k % 2 ? -1 : 1);
+      const g = cfg.early * Math.pow(0.68, k) * (k % 2 ? -1 : 1); for (let s = 0; s < 6 && i + s < frames; s++) d[i + s] += g * [0.45, 0.28, 0.14, 0.08, 0.03, 0.02][s];   // each bounce is softer than the last wall
     }
     const fade = Math.min(frames, Math.round(rate * 0.025));
     for (let i = 0; i < fade; i++) d[frames - 1 - i] *= i / fade;
