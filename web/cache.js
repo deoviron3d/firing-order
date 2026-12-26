@@ -1,4 +1,4 @@
-const CACHE = 'firing-order-v9';
+const CACHE = 'firing-order-v10';
 const key = (path) => new URL(path, typeof document === 'undefined' ? self.location.href : document.baseURI).href;
 export async function cachedFetch(path, options = {}) {
   const url = key(path); let cache = null;

@@ -39,6 +39,7 @@ let actx = null, graph = null, samples = null, rivalSamples = null, masterNode =
 let redline = 6500;
 const pedals = { gas: 0, brake: 0, clutch: 0 };
 const pedalPtrs = { gas: new Set(), brake: new Set(), clutch: new Set() };
+let autoBefore = true;   // AUTO GEARBOX as it was before SHIFTER opened
 let autoOn = true, tracOn = true, muted = false, crackleOn = true;
 let race = null, forceBrake = false;   // head-to-head race state (see raceTick below)
 let workletNode = null, workletOk = false, uiTimer = null, threads = null;
@@ -128,7 +129,7 @@ function selectEngine(i) {
   if (workletOk) ctl({ t: 'select', i });
   const gb = ex.fo_gearbox ? ex.fo_gearbox() : 0;      // -1 propeller, 0 manual, 1 auto, 2 DCT, 3 sequential
   const gears = ex.fo_gears ? ex.fo_gears() : 0;
-  setAuto(gb > 0);                                     // row it yourself only in the manual cars
+  autoBefore = gb > 0; setAuto(gb > 0 && $('shifter').hidden);   // row it yourself only in the manual cars
   ex.fo_set_traction(tracOn ? 1 : 0); ex.fo_set_crackle(crackleOn ? 1 : 0);
   if (ex.fo_set_mic) ex.fo_set_mic(mic === 'intake' ? 1 : mic === 'cabin' ? 2 : 0);
   ctlSet('valve', valveMode); ex.fo_set_valve(valveMode); ex.fo_set_volume(muted ? 0 : (Number(els.vol.value) / 100) * 1.2);
@@ -177,7 +178,7 @@ function updateHud() {
   setText(els.rpm, Math.round(rpm));
   setText(els.speed, Math.round(workletOk ? telem.kmh : ex.fo_kmh()));
   const g = workletOk ? telem.gear : ex.fo_gear();
-  setText(els.gear, g === 0 ? 'N' : g);
+  setText(els.gear, g === 0 ? 'N' : g); shifterSync(g, rpm);
   const t = workletOk ? telem : (fallbackRenderer ? fallbackRenderer.telemetry() : telemetry(ex, race ? race.gap || 0 : 0));
   const shift = g > 0 && g < (ex.fo_gears ? ex.fo_gears() : 0) && rpm >= redline * (ex.fo_spec_info && ex.fo_spec_info(0) ? ex.fo_spec_info(15) - 0.04 : 0.93);
   els.shiftLamp.classList.toggle('on', shift); els.shiftLamp.setAttribute('aria-hidden', String(!shift)); setData($('dash'), 'shift', shift);
@@ -325,6 +326,101 @@ function bindShift(id, dir) {
 }
 bindShift('shiftUp', 1);
 bindShift('shiftDown', -1);
+
+// --- H-pattern shifter --------------------------------------------------------
+// The knob moves in 44 px columns; the engine shifts by a delta, so skips are fine.
+// The engine has no reverse: R is a lever position with the gearbox in neutral.
+const gate = $('shifter'), knob = $('knob'), hint = $('shiftHint'), REV = 99, NEUTRAL_X = 66, NEUTRAL_Y = 54, slots = [];
+let lever = 0, wanted = 0, wantedUntil = 0, drag = null, aim = 0, warnUntil = 0, grindTimer = 0;
+const slotX = (s) => s === REV ? 154 : 22 + 44 * ((s - 1) >> 1), slotY = (s) => s === REV || s % 2 === 0 ? 86 : 22;
+const slotName = (s) => s === REV ? 'R' : s || 'N';
+const hasSlot = (s) => { const gb = ex ? ex.fo_gearbox() : -1; return gb >= 0 && (s === REV || (s > 0 && s <= ex.fo_gears())); };
+const kmhNow = () => workletOk ? telem.kmh : ex.fo_kmh();
+const gearNow = () => performance.now() < wantedUntil ? wanted : (workletOk ? telem.gear : ex.fo_gear());
+let seen = [], seenCar = null, seenGear = 0, seenAt = 0;   // rpm per km/h by gear, learned on the move for cars without published ratios
+function learnGear(g, rpm) {
+  const now = performance.now(), kmh = kmhNow(); if (seenCar !== currentIdx) { seenCar = currentIdx; seen = []; }
+  if (g !== seenGear || pedals.clutch) { seenGear = g; seenAt = now; }
+  if (g && now - seenAt > 600 && kmh > 15 && rpm > redline * 0.2) seen[g] = Math.min(seen[g] || Infinity, rpm / kmh);   // slip only ever reads high
+}
+function gearRpmAt(g) {   // crank rpm at this road speed; 0 = not known yet
+  if (!ex.fo_spec_info(0)) return kmhNow() * (seenCar === currentIdx && seen[g] || 0);
+  const r = ex.fo_ratio(g) * ex.fo_final_ratio(g) * (ex.fo_spec_info(30) ? 1 : ex.fo_spec_info(9) || 1);
+  return kmhNow() / 3.6 * 60 / (ex.fo_spec_info(8) || 2 * Math.PI * 0.33) * r;
+}
+function overRevs(s, g) { return s !== REV && (s < g || g === 0) && gearRpmAt(s) > redline * (g ? 1.02 : 0.85); }   // same limits as the engine
+function moveKnob(x, y, s) {
+  knob.style.transform = `translate(${x}px, ${y}px)`; knob.classList.toggle('in', s > 0);
+  const text = String(slotName(s)); if (knob.textContent !== text) knob.textContent = text;
+}
+function restKnob() {   // gears past 6th have no slot: the knob waits in neutral and shows the number
+  for (const el of slots) el.classList.toggle('on', el.slot_ === lever);
+  if (lever > 0 && lever <= 6 || lever === REV) moveKnob(slotX(lever), slotY(lever), lever); else { moveKnob(NEUTRAL_X, NEUTRAL_Y, 0); if (lever) knob.textContent = lever; }
+}
+function warn(text) { warnUntil = performance.now() + 700; hint.classList.add('bad'); setText(hint, text); }
+function grind(text) {
+  warn(text); gate.classList.remove('grind'); void gate.offsetWidth; gate.classList.add('grind'); if (navigator.vibrate) navigator.vibrate([20, 15, 20, 15, 20]);
+  clearInterval(grindTimer); ctlThump(0.25); let n = 0;
+  grindTimer = setInterval(() => { if (++n > 8) { clearInterval(grindTimer); gate.classList.remove('grind'); } else ctlBeep(n % 2 ? 170 : 235, 0.03); }, 38);
+}
+function engage(s) {   // 0 = neutral; true if the lever went in
+  const g = gearNow(); if (s === lever) return true;
+  if (s && !hasSlot(s)) return false;
+  if (!pedals.clutch) { if (s) grind('CLUTCH IN'); return false; }
+  if (s === REV && Math.abs(kmhNow()) > 1) { grind('R LOCKED'); return false; }
+  if (s && overRevs(s, g)) { grind('OVER-REV'); return false; }
+  const to = s === REV ? 0 : s; if (to !== g) { ctlShift(to - g); wanted = to; wantedUntil = performance.now() + 700; }
+  lever = s; if (navigator.vibrate) navigator.vibrate(8); return true;
+}
+function dropKnob() { drag = null; aim = 0; knob.classList.remove('drag'); restKnob(); }
+function dragKnob(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const x = Math.max(22, Math.min(154, e.clientX + drag.dx)), dy = e.clientY + drag.dy - NEUTRAL_Y;
+  if (Math.abs(dy) < 9) { drag.col = -1; drag.slot = 0; aim = 0; moveKnob(x, NEUTRAL_Y + dy, 0); return; }   // free along the neutral bar
+  if (drag.col < 0) drag.col = Math.round((x - 22) / 44);
+  const s = drag.col === 3 ? (dy > 0 ? REV : 0) : drag.col * 2 + (dy > 0 ? 2 : 1);
+  if (!hasSlot(s)) { drag.col = -1; drag.slot = 0; aim = 0; moveKnob(x, NEUTRAL_Y, 0); return; }
+  aim = s;
+  if (Math.abs(dy) < 18) { drag.slot = 0; moveKnob(slotX(s), NEUTRAL_Y + dy, 0); return; }
+  if (drag.slot === s) return;
+  if (engage(s)) { drag.slot = s; restKnob(); } else dropKnob();   // the magnet takes it, or it is thrown back
+}
+for (const s of [1, 2, 3, 4, 5, 6, REV]) {
+  const el = document.createElement('button'); el.className = 'slot'; el.slot_ = s; el.innerHTML = `<span>${slotName(s)}</span>`; el.setAttribute('aria-label', s === REV ? 'Reverse' : `Gear ${s}`);
+  el.style.left = `${slotX(s) - 22}px`; el.style.top = `${slotY(s) - 22}px`; slots.push(el); gate.insertBefore(el, knob);
+  el.addEventListener('click', (e) => { if (e.detail === 0) { engage(s); restKnob(); } });   // keyboard and screen readers
+}
+gate.addEventListener('pointerdown', (e) => {
+  if (e.button || drag || !ex) return;
+  e.preventDefault(); const r = gate.getBoundingClientRect(), x = e.clientX - r.left - 1, y = e.clientY - r.top - 1, seated = lever <= 6 || lever === REV ? lever : 0;
+  const kx = seated ? slotX(seated) : NEUTRAL_X, ky = seated ? slotY(seated) : NEUTRAL_Y;
+  if (Math.abs(x - kx) <= 22 && Math.abs(y - ky) <= (seated ? 22 : 16)) {
+    try { gate.setPointerCapture(e.pointerId); } catch (_) {}
+    drag = { id: e.pointerId, dx: kx - e.clientX, dy: ky - e.clientY, col: seated ? (kx - 22) / 44 : -1, slot: seated }; knob.classList.add('drag'); return;
+  }
+  const hit = slots.find((el) => Math.abs(x - slotX(el.slot_)) <= 22 && Math.abs(y - slotY(el.slot_)) <= 22);
+  if (hit) { engage(hit.slot_); restKnob(); }
+});
+gate.addEventListener('pointermove', dragKnob);
+gate.addEventListener('pointerup', (e) => { if (drag && e.pointerId === drag.id) { if (!drag.slot) engage(0); dropKnob(); } });   // let go in neutral: spring to the 3-4 plane
+for (const t of ['pointercancel', 'lostpointercapture']) gate.addEventListener(t, (e) => { if (drag && e.pointerId === drag.id) dropKnob(); });
+gate.addEventListener('mousedown', (e) => e.preventDefault());   // keep focus on a clutch held from the keyboard
+gate.addEventListener('contextmenu', (e) => e.preventDefault()); momentaryReleases.push(dropKnob);
+function shifterSync(g, rpm) {
+  learnGear(g, rpm); if (gate.hidden) return;
+  if (wantedUntil && (g === wanted || performance.now() >= wantedUntil)) wantedUntil = 0;
+  if (!drag && !wantedUntil && g !== (lever === REV ? 0 : lever)) { lever = g; restKnob(); }
+  if (performance.now() < warnUntil) return;
+  for (const el of slots) { const off = !hasSlot(el.slot_); if (el.disabled !== off) el.disabled = off; }
+  const from = gearNow(), to = aim && aim !== REV && aim !== from ? aim : from > 1 ? from - 1 : 0, need = to ? Math.round(gearRpmAt(to) / 100) * 100 : 0;
+  hint.classList.toggle('bad', need > 0 && overRevs(to, from));
+  setText(hint, need ? `${slotName(from)}\u2192${to} ${need} ${Math.abs(rpm - need) < 300 ? '=' : rpm < need ? '\u25b2' : '\u25bc'}` : lever === REV ? 'R' : '');
+}
+$('shifterBtn').addEventListener('click', () => {
+  const open = gate.hidden; gate.hidden = hint.hidden = !open; $('gearRow').classList.toggle('open', open); $('shifterBtn').setAttribute('aria-expanded', String(open));
+  if (open) { autoBefore = autoOn; setAuto(false); lever = ex ? gearNow() : 0; restKnob(); } else { dropKnob(); setAuto(autoBefore || autoOn); }
+  panelHints();
+});
 
 function setAuto(on) { autoOn = on; els.autoBtn.classList.toggle('on', on); els.autoBtn.setAttribute('aria-pressed', String(on)); ctlSet('auto', on ? 1 : 0); }
 function setTrac(on) { tracOn = on; els.tracBtn.classList.toggle('on', on); els.tracBtn.setAttribute('aria-pressed', String(on)); ctlSet('trac', on ? 1 : 0); }
