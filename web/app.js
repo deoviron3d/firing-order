@@ -9,8 +9,8 @@
 // one finger does not cancel another finger still holding the same pedal.
 
 import { WASI, File, OpenFile, ConsoleStdout } from './vendor/wasi-shim/index.js';
-import { FoGraph, SamplePlayer, createFallbackMaster } from './audio-graph.js';
-import { FoEngineRenderer, LiftTracker, LAYER_DEFAULTS, telemetry, wavBlob } from './audio-dsp.js';
+import { FoGraph, SamplePlayer, createFallbackMaster, RIVAL_LEVELS, RIVAL_DEFAULT, mixRivalStereo } from './audio-graph.js';
+import { FoEngineRenderer, LiftTracker, LAYER_DEFAULTS, telemetry, rivalDoppler, wavBlob } from './audio-dsp.js';
 import { renderDriveby } from './driveby.js';
 import { cachedFetch, offlineReady } from './cache.js';
 import { StreetThreads, simdSupported } from './street-threads.js';
@@ -35,7 +35,7 @@ const els = {
 };
 
 let ex = null, wasmBytes = null;  // main-thread names/specs; bytes are copied to the worklet
-let actx = null, graph = null, samples = null, masterNode = null, fallbackRenderer = null, starting = false;
+let actx = null, graph = null, samples = null, rivalSamples = null, masterNode = null, fallbackRenderer = null, starting = false;
 let redline = 6500;
 const pedals = { gas: 0, brake: 0, clutch: 0 };
 const pedalPtrs = { gas: new Set(), brake: new Set(), clutch: new Set() };
@@ -48,9 +48,9 @@ const BUILD_CATEGORIES = ['JDM', 'US', 'EURO', 'SLEEPER', 'DIESEL', 'AUS'], BUIL
 const haptics = new FiringHaptics(typeof navigator.vibrate === 'function' ? navigator.vibrate.bind(navigator) : null);
 let telem = { rpm: 0, kmh: 0, gear: 0, aiRpm: 0, aiKmh: 0, aiGear: 0, aiRedline: 0, aiGears: 0, valve: 1 };
 let valveMode = 1;   // exhaust valve: 0 shut, 1 open, 2 automatic
-let mic = 'exhaust', space = 'open', wet = 0.65, layerGains = { ...LAYER_DEFAULTS };
+let mic = 'exhaust', space = 'open', wet = 0.65, layerGains = { ...LAYER_DEFAULTS }, rivalLevel = RIVAL_DEFAULT;
 let recording = false, recordPending = false, recordChunks = [], recordFrames = 0, recordTimer = null, recordStopTimer = null, recordName = '';
-const liftTracker = new LiftTracker();
+const liftTracker = new LiftTracker(), rivalLiftTracker = new LiftTracker();
 const mobileLayout = window.matchMedia('(max-width: 700px), (max-height: 520px) and (pointer: coarse)');
 function viewportHeight() { const v = window.visualViewport, zoomed = !!v && v.scale > 1.05; document.documentElement.classList.toggle('zoomed', zoomed); document.documentElement.style.setProperty('--app-height', `${v && !zoomed ? v.height : window.innerHeight}px`); panelHints(); }
 viewportHeight(); window.addEventListener('resize', viewportHeight); if (window.visualViewport) window.visualViewport.addEventListener('resize', viewportHeight);
@@ -176,7 +176,7 @@ function updateHud() {
   els.gear.innerHTML = `<b>${g === 0 ? 'N' : g}</b>`;
   const t = workletOk ? telem : (fallbackRenderer ? fallbackRenderer.telemetry() : telemetry(ex, race ? race.gap || 0 : 0));
   const shift = g > 0 && g < (ex.fo_gears ? ex.fo_gears() : 0) && rpm >= redline * (ex.fo_spec_info && ex.fo_spec_info(0) ? ex.fo_spec_info(15) - 0.04 : 0.93);
-  els.shiftLamp.classList.toggle('on', shift && !t.limiter); els.shiftLamp.setAttribute('aria-hidden', String(!shift || !!t.limiter)); $('dash').dataset.shift = String(shift && !t.limiter);
+  els.shiftLamp.classList.toggle('on', shift); els.shiftLamp.setAttribute('aria-hidden', String(!shift)); $('dash').dataset.shift = String(shift);
   $('dash').dataset.limiterTarget = String(Math.round(t.limiterTarget || 0)); $('dash').dataset.cutCount = String(t.cutCount || 0); $('dash').dataset.cutRate = String(t.cutRate || 0); $('dash').dataset.converterSlip = (t.converterSlip || 0).toFixed(3); $('dash').dataset.shiftProgress = (t.shiftProgress || 0).toFixed(3); $('dash').dataset.rattle = (t.rattle || 0).toFixed(3); $('dash').dataset.drone = (t.drone || 0).toFixed(3);
   $('dash').dataset.throttle = (t.throttle || 0).toFixed(3); $('dash').dataset.boost = (t.boost || 0).toFixed(3);
   els.racePanel.dataset.aiRpm = String(Math.round(t.aiRpm || 0)); els.racePanel.dataset.gap = String(t.gap || 0); els.racePanel.dataset.phase = race ? race.phase : '';
@@ -189,6 +189,7 @@ function updateHud() {
   els.feelReadout.textContent = `THROTTLE ${(t.curve || 0) > 0.03 ? 'PROGRESSIVE' : (t.curve || 0) < -0.03 ? 'DIRECT' : 'LINEAR'} · HANG ${Math.round((t.revHang || 0) * 100)}% · FLY ${Number(t.inertia || 0).toFixed(2)}`;
   const ignition = !!(t.running || t.starter); els.ignBtn.classList.toggle('on', ignition); els.ignBtn.setAttribute('aria-pressed', String(ignition));
   if (samples) samples.budget(t.budget ?? 3);
+  if (rivalSamples) rivalSamples.budget(t.budget ?? 3);
   if (threads) threads.setTelemetry(t);
   valveLabel();
 }
@@ -234,11 +235,19 @@ async function startAudio() {
     if (!source) {
       fallbackRenderer = new FoEngineRenderer(ex, actx.sampleRate); fallbackRenderer.config(mic, layerGains, crackleOn);
       try { source = actx.createScriptProcessor(256, 0, 3); } catch (_) { source = actx.createScriptProcessor(256, 0, 2); }
-      source.onaudioprocess = (ev) => { const out = ev.outputBuffer, t = performance.now(); fallbackRenderer.render(out.getChannelData(0), out.getChannelData(1), out.numberOfChannels > 2 ? out.getChannelData(2) : null, out.length); fallbackRenderer.setCost(performance.now() - t, out.length); if (fallbackRenderer.fired) haptics.handle(fallbackRenderer.telemetry()); };
+      let rival = new Float32Array(256);
+      source.onaudioprocess = (ev) => {
+        const out = ev.outputBuffer, l = out.getChannelData(0), r = out.getChannelData(1), t = performance.now();
+        if (out.numberOfChannels > 2) fallbackRenderer.render(l, r, out.getChannelData(2), out.length);
+        else { if (rival.length !== out.length) rival = new Float32Array(out.length); fallbackRenderer.render(l, r, rival, out.length); mixRivalStereo(l, r, rival, rivalLevel, race ? race.gap || 0 : 0, (rivalSamples?.synthLevel ?? 1) / Math.max(0.1, samples?.synthLevel ?? 1)); }
+        fallbackRenderer.setCost(performance.now() - t, out.length); if (fallbackRenderer.fired) haptics.handle(fallbackRenderer.telemetry());
+      };
       masterNode = createFallbackMaster(actx, recordChunk, (peak) => { els.audioStatus.dataset.peak = peak.toFixed(3); }, finishRecord);
     }
-    graph = new FoGraph(actx, source, masterNode); graph.setMic(mic); graph.setSpace(space); graph.setWet(wet);
-    samples = new SamplePlayer(actx, graph.sampleInput(), (s) => { els.audioStatus.textContent = s; els.audioStatus.dataset.state = s; });
+    graph = new FoGraph(actx, source, masterNode); graph.setMic(mic); graph.setSpace(space); graph.setWet(wet); graph.setRivalLevel(rivalLevel);
+    samples = new SamplePlayer(actx, graph.sampleInput(), (s) => { els.audioStatus.textContent = s; els.audioStatus.dataset.state = s; els.audioStatus.dataset.playerPack = samples.current?.packKey || ''; els.audioStatus.dataset.playerFit = samples.current?.fit || samples.selection?.fit || ''; els.audioStatus.dataset.playerNote = samples.current?.note || samples.selection?.note || ''; els.audioStatus.title = samples.current?.note || samples.selection?.note || ''; }, { synth: (v) => graph.setPlayerSynth(v) });
+    rivalSamples = new SamplePlayer(actx, graph.rivalSampleInput(), (s) => { els.audioStatus.dataset.rivalState = s; els.audioStatus.dataset.rivalPack = rivalSamples.current?.packKey || ''; els.audioStatus.dataset.rivalFit = rivalSamples.current?.fit || rivalSamples.selection?.fit || ''; els.audioStatus.dataset.rivalNote = rivalSamples.current?.note || rivalSamples.selection?.note || ''; }, { cache: samples.cache, buffers: samples.buffers, synth: (v) => graph.setRivalSynth(v) });
+    rivalSamples.loadManifest = () => samples.loadManifest();
     if (workletOk) {
       ctl({ t: 'select', i: currentIdx }); ctlSet('auto', autoOn ? 1 : 0); ctlSet('trac', tracOn ? 1 : 0); ctlSet('crackle', crackleOn ? 1 : 0); ctlSet('valve', valveMode);
       ctlSet('volume', muted ? 0 : (Number(els.vol.value) / 100) * 1.2); ctlSet('mic', mic); ctlSet('layers', layerGains);
@@ -254,7 +263,7 @@ async function startAudio() {
     }, 33);
     els.startBtn.hidden = true; panelHints();
   } catch (e) {
-    if (actx) actx.close().catch(() => {}); actx = null; graph = null; samples = null; masterNode = null; workletNode = null; workletOk = false; fallbackRenderer = null;
+    if (actx) actx.close().catch(() => {}); actx = null; graph = null; samples = null; rivalSamples = null; masterNode = null; workletNode = null; workletOk = false; fallbackRenderer = null;
     els.startBtn.hidden = false; recordStatus('Audio start failed'); throw e;
   } finally { starting = false; }
 }
@@ -452,15 +461,15 @@ function raceSetup() {
 }
 function raceExit() {
   if (workletOk) { ctl({ t: 'raceStop' }); ctl({ t: 'drag', v: 1 }); } else if (ex) { ex.fo_race_stop(); ex.fo_set_drag(1); }
-  forceBrake = false; race = null; if (graph) graph.setRival(0); street.burnout = 0; street.chute = 0; ctlStreet(KEYS.burnout, 0); ctlStreet(KEYS.chute, 0); els.chuteBtn.classList.remove('on'); els.chuteBtn.setAttribute('aria-pressed', 'false'); els.raceChute.classList.remove('on'); els.raceChute.setAttribute('aria-pressed', 'false'); sendPedals();
+  forceBrake = false; race = null; if (graph) graph.setRival(0); if (rivalSamples) { rivalSamples.clear(); els.audioStatus.dataset.rivalState = 'OFF'; els.audioStatus.dataset.rivalPack = ''; els.audioStatus.dataset.rivalFit = ''; els.audioStatus.dataset.rivalNote = ''; } street.burnout = 0; street.chute = 0; ctlStreet(KEYS.burnout, 0); ctlStreet(KEYS.chute, 0); els.chuteBtn.classList.remove('on'); els.chuteBtn.setAttribute('aria-pressed', 'false'); els.raceChute.classList.remove('on'); els.raceChute.setAttribute('aria-pressed', 'false'); sendPedals();
   setPanel(els.raceBtn, els.racePanel, false); els.racePanel.dataset.phase = ''; raceLive('');
 }
 function raceBegin() {
   if (!ex) return; if (!actx) { els.raceInfo.textContent = 'Tap ▶ Start sound first, then START RACE'; raceLive(els.raceInfo.textContent); return; }
   const ai = race.aiIdx, mode = race.mode, dist = race.dist; race = new StreetRace({ mode, dist, now: performance.now() / 1000, level: ladder }); race.aiIdx = ai;
   selectEngine(currentIdx); street.burnout = mode === 'burnout' ? 1 : 0; ctlStreet(KEYS.burnout, street.burnout); street.chute = 0; ctlStreet(KEYS.chute, 0); els.chuteBtn.classList.remove('on'); els.chuteBtn.setAttribute('aria-pressed', 'false'); els.raceChute.classList.remove('on'); els.raceChute.setAttribute('aria-pressed', 'false');
-  if (mode !== 'burnout') { if (workletOk) { ctl({ t: 'raceStart', i: race.aiIdx }); ctlShift(1); } else { ex.fo_race_start(race.aiIdx); if (ex.fo_gear() === 0) ex.fo_shift(1); if (ex.fo_rpm() < 60) ex.fo_ignite(); } }
-  else { if (workletOk) ctl({ t: 'raceStop' }); else ex.fo_race_stop(); ctlShift(1); }
+  if (mode !== 'burnout') { if (workletOk) { ctl({ t: 'raceStart', i: race.aiIdx }); ctlShift(1); } else { ex.fo_race_start(race.aiIdx); if (ex.fo_gear() === 0) ex.fo_shift(1); if (ex.fo_rpm() < 60) ex.fo_ignite(); } selectRivalSamples(ai); }
+  else { if (workletOk) ctl({ t: 'raceStop' }); else ex.fo_race_stop(); if (rivalSamples) rivalSamples.clear(); ctlShift(1); }
   race.start(performance.now() / 1000); els.racePanel.dataset.phase = race.phase; forceBrake = isStanding(mode); sendPedals(); setLamps(-1); els.preBeam.classList.remove('on'); els.stageBeam.classList.remove('on'); els.raceSplits.textContent = ''; raceProgress();
   raceShowBtns(false, false, false, false);
   els.raceInfo.textContent = isStanding(mode) ? 'Hold BRAKE + floor the GAS… release BRAKE at green!' : mode === 'burnout' ? 'Hold BRAKE + GAS — heat builds, tires spin; lift to save.' : 'Auto-roll to speed; three honks, then GO!'; raceLive(els.raceInfo.textContent);
@@ -532,10 +541,19 @@ els.raceExit.addEventListener('click', raceExit);
 
 // --- audio positions, spaces and optional textures --------------------------
 function audioStatus(s) { els.audioStatus.textContent = s; els.audioStatus.dataset.state = s; }
+function selectRivalSamples(index) {
+  if (!rivalSamples || !ex) return;
+  const base = index < 0 ? ex.fo_build_base(-index - 1) : index, build = index < 0 ? -index - 1 : null;
+  rivalSamples.select(base, raceName(index, names, builds), { cylinders: telem.aiCylinders, kind: telem.aiKind, blown: telem.aiBlown, diesel: telem.aiDiesel, propeller: telem.aiPropeller, flap: telem.aiFlap }, build);
+}
 function sampleTick() {
   if (!samples || !actx) return;
   const t = workletOk ? telem : telemetry(ex, race ? race.gap || 0 : 0), lift = liftTracker.update(t, 0.033).lift;
-  samples.tick(t, lift); els.audioStatus.dataset.lift = lift.toFixed(3);
+  samples.tick(t, lift); els.audioStatus.dataset.lift = lift.toFixed(3); els.audioStatus.dataset.playerSynth = samples.synthLevel.toFixed(2);
+  if (rivalSamples) {
+    const rt = { rpm: t.aiRpm || 0, throttle: t.aiThrottle || 0, idle: t.aiIdle || 800, redline: t.aiRedline || 6500, cylinders: t.aiCylinders || 0, kind: t.aiKind || 0, blown: t.aiBlown || 0, boost: t.aiBoost || 0, bov: t.aiBov || 0, running: !!t.raceActive && !!(t.aiRunning || t.aiRpm > 0), starter: t.aiStarter || 0, limiter: t.aiLimiter || 0, cut: t.aiCut || 0, shifting: t.aiShifting || 0, shiftProgress: t.aiShiftProgress || 0, valve: t.aiValve || 0, doppler: rivalDoppler(t) };
+    const rl = rivalLiftTracker.update(rt, 0.033).lift; rivalSamples.tick(rt, rl); els.audioStatus.dataset.rivalLift = rl.toFixed(3); els.audioStatus.dataset.rivalSynth = rivalSamples.synthLevel.toFixed(2);
+  }
 }
 function setMic(v) {
   mic = v; if (graph) graph.setMic(v); ctlSet('mic', v);
@@ -547,8 +565,13 @@ function setSpace(v) {
 }
 function setWet(v) { wet = Math.max(0, Math.min(1, v)); if (graph) graph.setWet(wet); els.wetValue.textContent = `${Math.round(wet * 100)}%`; }
 function setLayer(k) {
+  const b = document.querySelector(`[data-layer="${k}"]`);
+  if (k === 'rival') {
+    const at = RIVAL_LEVELS.indexOf(rivalLevel); rivalLevel = RIVAL_LEVELS[(at + 1) % RIVAL_LEVELS.length];
+    b.textContent = `${b.dataset.label} ${Math.round(rivalLevel * 100)}%`; b.classList.toggle('on', rivalLevel > 0); b.setAttribute('aria-pressed', String(rivalLevel > 0)); if (graph) graph.setRivalLevel(rivalLevel); return;
+  }
   const levels = [1, 0.5, 0], at = levels.indexOf(layerGains[k]); layerGains[k] = levels[(at + 1) % levels.length];
-  const b = document.querySelector(`[data-layer="${k}"]`); b.textContent = `${b.dataset.label} ${Math.round(layerGains[k] * 100)}%`; b.classList.toggle('on', layerGains[k] > 0); ctlSet('layers', layerGains);
+  b.textContent = `${b.dataset.label} ${Math.round(layerGains[k] * 100)}%`; b.classList.toggle('on', layerGains[k] > 0); ctlSet('layers', layerGains);
 }
 els.audioBtn.addEventListener('click', () => setPanel(els.audioBtn, els.audioPanel, els.audioPanel.hidden));
 document.querySelectorAll('[data-mic]').forEach((b) => b.addEventListener('click', () => setMic(b.dataset.mic)));

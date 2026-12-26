@@ -78,8 +78,10 @@
   #streetReadout { color: #b9f2c0; font-size: 11px; font-variant-numeric: tabular-nums; }
   #twoStepFlame { color: #ffb000; font-size: 12px; opacity: 0; transition: opacity 80ms; }
   #twoStepFlame.on { opacity: 1; }
-  #shiftLamp { color: #58c77a; font-size: 11px; font-weight: 800; letter-spacing: .08em; opacity: 0; transition: opacity 60ms; }
-  #shiftLamp.on { opacity: 1; text-shadow: 0 0 8px #58c77a; }
+  #shiftLamp { color: #ff4040; font-size: 11px; font-weight: 800; letter-spacing: .08em; opacity: 0; }
+  #shiftLamp.on { animation: shift-flash .5s steps(1, end) infinite; }
+  @keyframes shift-flash { 0%, 49% { opacity: 1; text-shadow: 0 0 8px #ff4040; } 50%, 100% { opacity: .2; text-shadow: none; } }
+  @media (prefers-reduced-motion: reduce) { #shiftLamp.on { animation: none; opacity: 1; text-shadow: 0 0 8px #ff4040; } }
   #specReadout { margin: 4px 0 0; color: #9aa0b0; font-size: 10px; font-variant-numeric: tabular-nums; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #specReadout:empty { display: none; }
   #racePanel[data-mode="burnout"] #raceLights, #racePanel[data-mode="burnout"] #beams { display: none; }
@@ -342,7 +344,7 @@
     </div>
     <div class="audio-row"><span class="label">WET</span><button id="wetDown" class="tog" aria-label="Less reverb">−</button><span id="wetValue">65%</span><button id="wetUp" class="tog" aria-label="More reverb">+</button></div>
     <div class="audio-row"><span class="label">LAYERS</span>
-      <button class="tog on" data-layer="intake" data-label="INTAKE">INTAKE 100%</button><button class="tog on" data-layer="tick" data-label="TICK">TICK 100%</button><button class="tog on" data-layer="turbo" data-label="TURBO">TURBO 100%</button><button class="tog on" data-layer="supercharger" data-label="WHINE">WHINE 100%</button>
+      <button class="tog on" data-layer="intake" data-label="INTAKE">INTAKE 100%</button><button class="tog on" data-layer="tick" data-label="TICK">TICK 100%</button><button class="tog on" data-layer="turbo" data-label="TURBO">TURBO 100%</button><button class="tog on" data-layer="supercharger" data-label="WHINE">WHINE 100%</button><button class="tog on" data-layer="rival" data-label="RIVAL" aria-pressed="true" title="Rival racer volume">RIVAL 150%</button>
     </div>
     <p id="audioStatus" aria-live="polite">SYNTH ONLY</p><p id="perfStatus">PERFORMANCE: START SOUND</p><p id="recordStatus" aria-live="polite"></p>
   </section>
