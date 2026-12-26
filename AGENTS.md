@@ -9,11 +9,13 @@ Read [README.md](README.md) for what it does and how to build it, and
 
 ## Keep it simple
 
-- All the code is in `firing-order.cpp`, split into 12 numbered sections. New
-  code goes in the section it belongs to.
-- No third-party libraries and no audio samples. That is the point of the project.
+- The simulation is `engine-core.hpp`; `firing-order.cpp` is the terminal
+  front end, and `web/main.cpp` exposes the same core as a headless
+  WebAssembly module. New code goes in the section it belongs to.
+- No third-party libraries, and no recorded audio samples ship in the repo —
+  that is the point of the project.
 - It has to build and run on Windows, Linux and macOS.
-- The dashboard fits in 80 x 24 and has room for 30 engines. A 31st needs pages.
+- The dashboard fits in 80 x 24 and the engine list pages.
   Engine names fit up to 20 characters.
 - Comments are short: the fact, not the story.
 
@@ -75,3 +77,25 @@ Pushing a `v` tag publishes a release straight away, so only the owner does it.
    the notes replaces all of the text, so keep the link.
 
 The demo video in the README is a GitHub upload, not a file in the repository.
+
+## Ace's fast lane (owner's AI updates)
+
+Owner-directed work on `arena/9038cb66-firing-order` skips the plan-and-wait
+steps above. Speed rules:
+
+- Work on arena directly or one short-lived branch per item. Small diffs.
+  Never merge `main` into arena (PR #16 traffic/cockpit line stays out).
+- Do all of what the owner asked in one pass, every numbered section, not a
+  sample. If part is impossible, say exactly what and why, finish the rest.
+- Work silently. Report once at the end: diff stat, tests run, what is
+  untested. No re-explaining the repo, no asking what is already in this file.
+- Keep the old classic terminal style and same web layout. Red only for
+  shift/limiter/alerts. No cockpit, navy, drift, or pseudo-3D.
+- Terminal-fit only: sound, numbers, text. iPhone web must stay smooth:
+  no per-tick DOM churn, meters cheap, audio lazy-loaded and cached.
+- Native engine per build with researched specs; real gearbox ratios;
+  rev limiter that sounds like a limiter; engine, intake, tick, turbo and rival
+  layers are synthesized live. No recorded audio is shipped or loaded.
+- Test before pushing: `-Wall -Wextra` clean, `./firing-order --test`,
+  web smoke/street tests. Unchanged engines byte-identical WAV.
+- Push, then stop. Owner merges/imports; do not merge without his word.

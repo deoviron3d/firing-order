@@ -1,0 +1,15 @@
+{
+  "version": 3,
+  "type": "procedural",
+  "gain": 0.14,
+  "families": {
+    "v8": {"id": "v8", "states": {"idle": {"file": "packs/v8/idle.ogg", "ref": 850}, "low": {"file": "packs/v8/low.ogg", "ref": 1600}, "mid": {"file": "packs/v8/mid.ogg", "ref": 2800}, "high": {"file": "packs/v8/high.ogg", "ref": 4200}, "full": {"file": "packs/v8/full.ogg", "ref": 5200}, "lift": {"file": "packs/v8/lift.ogg", "ref": 3600}}},
+    "honda4": {"id": "honda4", "states": {"idle": {"file": "packs/honda4/idle.ogg", "ref": 900}, "low": {"file": "packs/honda4/low.ogg", "ref": 1800}, "mid": {"file": "packs/honda4/mid.ogg", "ref": 3200}, "high": {"file": "packs/honda4/high.ogg", "ref": 5200}, "full": {"file": "packs/honda4/full.ogg", "ref": 7000}, "lift": {"file": "packs/honda4/lift.ogg", "ref": 4200}}},
+    "turbo": {"id": "turbo", "states": {"idle": {"file": "packs/turbo/idle.ogg", "ref": 900}, "low": {"file": "packs/turbo/low.ogg", "ref": 1800}, "mid": {"file": "packs/turbo/mid.ogg", "ref": 3000}, "high": {"file": "packs/turbo/high.ogg", "ref": 4500}, "full": {"file": "packs/turbo/full.ogg", "ref": 5800}, "lift": {"file": "packs/turbo/lift.ogg", "ref": 3600}}},
+    "supercharged": {"id": "supercharged", "states": {"idle": {"file": "packs/supercharged/idle.ogg", "ref": 800}, "low": {"file": "packs/supercharged/low.ogg", "ref": 1600}, "mid": {"file": "packs/supercharged/mid.ogg", "ref": 2800}, "high": {"file": "packs/supercharged/high.ogg", "ref": 4000}, "full": {"file": "packs/supercharged/full.ogg", "ref": 5200}, "lift": {"file": "packs/supercharged/lift.ogg", "ref": 3400}}},
+    "four": {"id": "four", "states": {"idle": {"file": "packs/four/idle.ogg", "ref": 950}, "low": {"file": "packs/four/low.ogg", "ref": 1800}, "mid": {"file": "packs/four/mid.ogg", "ref": 3200}, "high": {"file": "packs/four/high.ogg", "ref": 4800}, "full": {"file": "packs/four/full.ogg", "ref": 6200}, "lift": {"file": "packs/four/lift.ogg", "ref": 3800}}},
+    "multi": {"id": "multi", "states": {"idle": {"file": "packs/multi/idle.ogg", "ref": 850}, "low": {"file": "packs/multi/low.ogg", "ref": 1800}, "mid": {"file": "packs/multi/mid.ogg", "ref": 3000}, "high": {"file": "packs/multi/high.ogg", "ref": 4500}, "full": {"file": "packs/multi/full.ogg", "ref": 6200}, "lift": {"file": "packs/multi/lift.ogg", "ref": 3600}}},
+    "diesel": {"id": "diesel", "states": {"idle": {"file": "packs/diesel/idle.ogg", "ref": 700}, "low": {"file": "packs/diesel/low.ogg", "ref": 1300}, "mid": {"file": "packs/diesel/mid.ogg", "ref": 2100}, "high": {"file": "packs/diesel/high.ogg", "ref": 3000}, "full": {"file": "packs/diesel/full.ogg", "ref": 4000}, "lift": {"file": "packs/diesel/lift.ogg", "ref": 2500}}},
+    "rotary": {"id": "rotary", "states": {"idle": {"file": "packs/rotary/idle.ogg", "ref": 900}, "low": {"file": "packs/rotary/low.ogg", "ref": 2000}, "mid": {"file": "packs/rotary/mid.ogg", "ref": 3500}, "high": {"file": "packs/rotary/high.ogg", "ref": 5200}, "full": {"file": "packs/rotary/full.ogg", "ref": 7000}, "lift": {"file": "packs/rotary/lift.ogg", "ref": 4200}}}
+  }
+}

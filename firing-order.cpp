@@ -83,7 +83,7 @@
 #include <thread>
 #include <vector>
 
-#include "engine-core.hpp"      // sections 1-7: simulation, engines, mixing (shared with the browser version in web/)
+#include "engine-core.hpp"      // sections 1-8: simulation, engines, mixing, traffic
 
 // =============================================================================
 //  9. WAV FILES
@@ -474,20 +474,12 @@ static std::string bar(double x, int width, double redFrom = 2) {
     return s + "\x1b[0m";
 }
 
-// Fills from the middle: right (cyan) when speeding up, left (orange) when braking. Full scale 1.6 g.
-// The white ticks are the peak readings held since they happened, decaying slowly.
-static std::string gMeter(double g, int width, double peakPos, double peakNeg) {
+// Fills from the middle: right when speeding up, left when braking. Full scale is 1.6 g.
+static std::string gMeter(double g, int width) {
     const int mid = width / 2, n = static_cast<int>(std::lround(clampd(g / 1.6, -1, 1) * mid));
-    const int pPos = mid + static_cast<int>(std::lround(clampd(peakPos / 1.6, 0, 1) * mid));
-    const int pNeg = mid - static_cast<int>(std::lround(clampd(peakNeg / 1.6, 0, 1) * mid));
     std::string s;
     for (int i = 0; i < width; ++i) {
-        const bool filled = (i >= mid && i < mid + n) || (i < mid && i >= mid + n);
-        if (!filled && ((i == pPos && peakPos > 0.02) || (i == pNeg && peakNeg > 0.02))) {
-            s += "\x1b[48;5;238m\x1b[38;5;255m|\x1b[0m";
-            continue;
-        }
-        s += i >= mid && i < mid + n ? "\x1b[48;5;51m" : (i < mid && i >= mid + n ? "\x1b[48;5;214m" : "\x1b[48;5;236m");
+        s += i >= mid && i < mid + n ? "\x1b[48;5;78m" : (i < mid && i >= mid + n ? "\x1b[48;5;214m" : "\x1b[48;5;236m");
         s += i == mid ? "\u258F" : " ";
     }
     return s + "\x1b[0m";
@@ -507,7 +499,7 @@ static void termSize(int& cols, int& rows) {
 #endif
 }
 
-// Plain-language family of an engine, for the dashboard heading and --list.
+// Plain-language family of an engine, for --list and --spec.
 static std::string engineGroup(const EngineSpec& s) {
     if (s.propeller) return "Aircraft";
     if (s.kind == Kind::Rotary) return "Rotary";
@@ -655,7 +647,7 @@ static int runInteractive(int startEngine = 0) {
     // The audio thread owns the running engine. The screen thread hands it commands.
     std::mutex mx;                                       // protects the block below, held only briefly
     std::unique_ptr<Engine> incoming, outgoing;
-    int cmdShift = 0; bool cmdIgnition = false, cmdAuto = false;
+    int cmdShift = 0; bool cmdIgnition = false, cmdCold = false, cmdAuto = false;
     Telemetry shown; std::vector<float> recorded; bool recording = false;
     // Traffic: the screen thread moves the cars and hands the nearby ones to the audio thread under mx.
     Traffic traffic; bool trafficOn = false;               // screen thread only
@@ -665,10 +657,10 @@ static int runInteractive(int startEngine = 0) {
     TrafficSound trafficSound;                              // audio thread only
     std::atomic<double> thrCmd{0}, brakeCmd{0}, clutchCmd{0}, cpu{0};
     std::atomic<bool> autoOn{false}, autoGear{false}, traction{true}, tooFast{false}, crackleOn{true};
+    std::atomic<int> valveMode{1};   // exhaust valve: 0 shut, 1 open, 2 automatic
 
     constexpr int ENGINES_PER_PAGE = 24;             // 8 rows x 3 columns; the rest of the screen is instruments
     const int pageCount = static_cast<int>((specs.size() + ENGINES_PER_PAGE - 1) / ENGINES_PER_PAGE);
-    double peakGPos = 0, peakGNeg = 0;
     int current = std::max(0, std::min(startEngine, static_cast<int>(specs.size()) - 1));
     auto running = std::make_unique<Engine>(specs[current]);
     running->start();
@@ -721,6 +713,7 @@ static int runInteractive(int startEngine = 0) {
             if (cmdShift) { if (running->userShift(cmdShift) == Engine::Shift::TooFast) tooFast = true; cmdShift = 0; }
             if (cmdIgnition) { running->toggleIgnition(); cmdIgnition = false; }
             voicesAudio.assign(voicesShared.begin(), voicesShared.end());
+            if (cmdCold) { running->coldStart(); cmdCold = false; }
             if (cmdAuto) { cmdAuto = false; driver.reset(); if (!autoOn) running->neutral(); }
             if (cmdRaceStart && !next) {
                 cmdRaceStart = false; aiSpecIdx = aiCmd; aiModeIdx = cmdRaceMode;
@@ -728,7 +721,7 @@ static int runInteractive(int startEngine = 0) {
                 if (specs[current].gears > 1 && running->telemetry().gear == 0) running->userShift(+1);
                 aiRunning = std::make_unique<Engine>(specs[aiSpecIdx]); aiRunning->start();
                 if (specs[aiSpecIdx].gears > 1 && aiRunning->telemetry().gear == 0) aiRunning->userShift(+1);
-                aiRunning->setAutomatic(false); aiRunning->setTraction(true); aiRunning->setCrackle(crackleOn);
+                aiRunning->setAutomatic(false); aiRunning->setTraction(true); aiRunning->setCrackle(crackleOn); aiRunning->setValveMode(2);   // the rival's valve works for a living
                 aiRingL.assign(65536, 0.0f); aiRingR.assign(65536, 0.0f);
                 aiWritePos = 40000; aiReadPos = 40000 - 560; aiRate = 1;
                 raceDistP = 0; raceDistA = 0; raceClock = 0; raceElapsed = 0; playerET = 0; aiET = 0; raceFalse = false;
@@ -749,7 +742,7 @@ static int runInteractive(int startEngine = 0) {
         if (autoOn) driver.drive(*running, frames / static_cast<double>(RATE));
         else { running->setThrottle(thrCmd); running->setBrake(brakeCmd); running->setClutch(clutchCmd); running->setAutomatic(autoGear); }
         running->setTraction(traction);
-        running->setCrackle(crackleOn);
+        running->setCrackle(crackleOn); running->setValveMode(valveMode);
         if (aiRunning) {
             const double rdt = frames / static_cast<double>(RATE);
             const Telemetry tp = running->telemetry(), ta = aiRunning->telemetry();
@@ -810,13 +803,22 @@ static int runInteractive(int startEngine = 0) {
             for (int n = 0; n < frames; ++n) out[2 * n + 1] *= 0.42f;
         if (aiRunning) {                                        // the rival, where the gap puts it
             if (static_cast<int>(aiBuf.size()) < frames * 2) aiBuf.resize(frames * 2);
-            aiStudio.render(*aiRunning, aiBuf.data(), frames);
+            // The rival rendered raw, not through a microphone chain: no double low-pass and no
+            // AGC pumping - clean and present. Distance below still laws his level and brightness.
+            for (int n = 0; n < frames; ++n) {
+                double msum = 0;
+                for (int k = 0; k < 2; ++k) {
+                    double a, b, c, d; aiRunning->step(a, b, c, d);
+                    msum += 0.5 * (a + b) + 0.5 * c + 0.6 * d + 0.25 * aiRunning->road;
+                }
+                aiBuf[2 * n] = aiBuf[2 * n + 1] = static_cast<float>(msum * 0.11);   // raw channels run hot vs the mic chain; scale to sit beside the player's level
+            }
             const double gap = raceDistA.load() - raceDistP.load(), dist = std::sqrt(gap * gap + 16.0);
-            double g = std::min(1.0, 7.0 / dist);
-            if (dist > 200) g *= clampd((260.0 - dist) / 60.0, 0, 1);
-            const double fc = clampd(9000.0 * std::pow(6.0 / dist, 0.7), 300, 9000) * (gap < 0 ? 0.7 : 1.0);   // behind you: exhaust points away, duller
+            double g = std::min(1.0, 14.0 / dist);
+            if (dist > 400) g *= clampd((600.0 - dist) / 200.0, 0, 1);
+            const double fc = clampd(14000.0 * std::pow(6.0 / dist, 0.45), 1200, 12000) * (gap < 0 ? 0.85 : 1.0);   // behind you: exhaust points away, a touch duller
             aiAirL.set(fc, RATE); aiAirR.set(fc, RATE);
-            const double gl = g * (gap >= 0 ? 0.38 : 0.14), gr = g * (gap >= 0 ? 0.92 : 1.0);   // ahead of you he leans toward centre; behind, full right ear and dull
+            const double gl = g * (gap >= 0 ? 0.45 : 0.18), gr = g * (gap >= 0 ? 0.95 : 1.0);   // ahead of you he leans toward centre; behind, full right ear
             {   // Doppler: continuous-rate delay, so the rival's pitch bends as the gap opens and closes
                 const Telemetry tp2 = running->telemetry(), ta2 = aiRunning->telemetry();
                 const double relV = (ta2.kmh - tp2.kmh) / 3.6 * (gap / dist);
@@ -949,7 +951,14 @@ static int runInteractive(int startEngine = 0) {
             else if (k == 27) { if (racePhase.load() > 0) { std::lock_guard<std::mutex> l(mx); cmdRaceAbort = true; say("Race abandoned"); } }
             else if (k == 'g') { autoGear = !autoGear; say(autoGear ? "Automatic gearbox: just use the gas and brake" : "Manual gearbox: X shifts up, Z shifts down"); }
             else if (k == 't') { traction = !traction; say(traction ? "Traction control on" : "Traction control off: expect wheelspin"); }
-            else if (k == 'k') { crackleOn = !crackleOn; say(crackleOn ? "Crackle pops on" : "Crackle pops off: just the exhaust note"); }
+            else if (k == 'k') {
+                if (racePhase.load() == 0) {
+                    autoOn = false; latched = 0; say("Cold start: the engine stops first");
+                    std::lock_guard<std::mutex> l(mx); cmdCold = true;
+                }
+            }
+            else if (k == 'j') { crackleOn = !crackleOn; say(crackleOn ? "Crackle pops on" : "Crackle pops off: just the exhaust note"); }
+            else if (k == 'b') { valveMode = valveMode == 1 ? 0 : valveMode == 0 ? 2 : 1; say(valveMode == 0 ? "Exhaust valve shut: quiet cruise" : valveMode == 2 ? "Exhaust valve automatic: opens with the throttle" : "Exhaust valve open: full voice"); }
             else if (k == 'y') {
                 trafficOn = !trafficOn;
                 if (trafficOn) {
@@ -977,7 +986,7 @@ static int runInteractive(int startEngine = 0) {
         }
         if (want != current && racePhase.load() == 0) {
             current = want; latched = 0;
-            auto e = std::make_unique<Engine>(specs[current]); e->start();
+            auto e = std::make_unique<Engine>(specs[current]); e->setCold(0); e->start();
             std::lock_guard<std::mutex> l(mx); incoming = std::move(e);
         }
         thrCmd = std::max({con.gasLevel(), latched, blip > 0 ? 0.85 : 0.0});
@@ -1010,16 +1019,11 @@ static int runInteractive(int startEngine = 0) {
             screenWrite(trafficScreen(traffic, t, rn));
             continue;
         }
-        termSize(termCols, termRows);
-        const int barW = std::max(24, std::min(termCols - 26, 96));
         const double scale = s.redline * 1.08;
-        peakGPos = std::max({0.0, t.g, peakGPos - dt * 4 * 0.12});
-        peakGNeg = std::max({0.0, -t.g, peakGNeg - dt * 4 * 0.12});
         std::string o = "\x1b[H"; char line[320];
         auto put = [&](const std::string& x) { o += x + "\x1b[K\r\n"; };
         const int page = current / ENGINES_PER_PAGE;
-        std::snprintf(line, sizeof line, "engine %d/%zu · page %d/%d", current + 1, specs.size(), page + 1, pageCount);
-        put("\x1b[1m  FIRING ORDER\x1b[0m\x1b[38;5;245m   simulated live, no samples   " + std::string(line) + "\x1b[0m");
+        put("\x1b[1m  FIRING ORDER\x1b[0m\x1b[38;5;245m   simulated live, no samples\x1b[0m");
         {
             const int remain = static_cast<int>(specs.size()) - page * ENGINES_PER_PAGE;
             const int rows = (std::min(ENGINES_PER_PAGE, remain) + 2) / 3;
@@ -1035,32 +1039,19 @@ static int runInteractive(int startEngine = 0) {
             }
         }
         put("");
-        put("  \x1b[38;5;245m[" + engineGroup(s) + "]  " + s.blurb + "\x1b[0m");
-        const bool shiftNow = t.gear > 0 && t.gear < s.gears && t.rpm > s.redline * 0.93;
+        put("  \x1b[38;5;245m" + s.blurb + "\x1b[0m");
+        const bool shiftNow = t.gear > 0 && t.gear < s.gears && t.rpm > s.redline * (s.physical ? s.shiftUp - 0.04 : 0.93);
         std::snprintf(line, sizeof line, "  \x1b[1m%6.0f\x1b[0m rpm  ", t.rpm);
-        put(line + bar(t.rpm / scale, barW, 1 / 1.08 - 0.03) +
+        put(line + bar(t.rpm / scale, 54, 1 / 1.08 - 0.03) +
             (t.limiter ? " \x1b[1;38;5;196mLIMIT\x1b[0m" : shiftNow ? " \x1b[1;38;5;78m\u25B2 SHIFT\x1b[0m" : ""));
         std::snprintf(line, sizeof line, "  %+6.2f g    ", std::fabs(t.g) < 0.005 ? 0.0 : t.g);
-        put(line + gMeter(t.g, barW, peakGPos, peakGNeg));
-        {
-            std::string camInfo;
-            if (t.vtec) camInfo = "\x1b[38;5;51mVTEC high cam\x1b[0m";
-            else if (t.camDeg > 2) { std::snprintf(line, sizeof line, "\x1b[38;5;51mcam +%0.0f\xc2\xb0\x1b[0m", t.camDeg); camInfo = line; }
-            else if (t.deact) camInfo = "\x1b[38;5;245mcylinders deactivated\x1b[0m";
-            if (s.blown != Blown::None) {
-                std::snprintf(line, sizeof line, "  boost   %+5.2f bar ", t.boost);
-                put(line + bar(t.boost / std::max(s.boostBar, 0.01), 30, 0.95) + (camInfo.empty() ? "" : "  " + camInfo));
-            } else {
-                std::snprintf(line, sizeof line, "  intake  %5.2f bar ", t.map * 1.013);
-                put(line + bar(t.map * 1.013 / 1.3, 30, 2) + (camInfo.empty() ? "" : "  " + camInfo));
-            }
-        }
+        put(line + gMeter(t.g, 54));
         put("  gas   " + bar(t.throttle, 26) + "   brake " + bar(t.brake, 12) + "   clutch " + bar(1 - t.clutch, 8));
         std::string g = s.propeller ? "prop" : (t.gear == 0 ? "N" : std::to_string(t.gear));
         std::snprintf(line, sizeof line, "  gear \x1b[1m%-4s\x1b[0m  %3.0f km/h   %4.0f kW   %5.0f Nm   manifold %4.2f bar", g.c_str(), t.kmh, t.kw, t.nm, t.map * 1.013);
         put(line);
-        std::snprintf(line, sizeof line, "  \x1b[38;5;245mgearbox\x1b[0m %s   \x1b[38;5;245mtraction\x1b[0m %s   \x1b[38;5;245mmic\x1b[0m %s   \x1b[38;5;245mvolume\x1b[0m %.0f%%   \x1b[38;5;245mcrackle\x1b[0m %s",
-                      s.propeller ? "none" : (autoOn ? "auto-drive" : autoGear ? "automatic" : "manual"), traction ? "on" : "off", micName(studio.mic), studio.volume * 100, crackleOn ? "on" : "off");
+        std::snprintf(line, sizeof line, "  \x1b[38;5;245mgearbox\x1b[0m %s   \x1b[38;5;245mtraction\x1b[0m %s   \x1b[38;5;245mmic\x1b[0m %s   \x1b[38;5;245mvolume\x1b[0m %.0f%%",
+                      s.propeller ? "none" : (autoOn ? "auto-drive" : autoGear ? "automatic" : "manual"), traction ? "on" : "off", micName(studio.mic), studio.volume * 100);
         put(line);
         std::string doing;
         if (t.launch) doing = "\x1b[1;38;5;214mlaunch control: let go of the brake\x1b[0m";
@@ -1095,8 +1086,13 @@ static int runInteractive(int startEngine = 0) {
         put(line);
         put("");
         put("  \x1b[1mW\x1b[0m/\u2191 gas  \x1b[1mS\x1b[0m/\u2193 brake  \x1b[1mV\x1b[0m clutch  \x1b[1mSpace\x1b[0m blip  \x1b[1m0-9\x1b[0m hold throttle  \x1b[1mX\x1b[0m/\x1b[1mZ\x1b[0m gear up/down");
-        put("  \x1b[1mG\x1b[0m auto  \x1b[1mT\x1b[0m traction  \x1b[1mE\x1b[0m ignition  \x1b[1mA\x1b[0m auto-drive  \x1b[1mF\x1b[0m race  \x1b[1mM\x1b[0m race mode  \x1b[1mK\x1b[0m crackle");
-        put("  \x1b[1m\u2190 \u2192\x1b[0m engine  \x1b[1m[\x1b[0m \x1b[1m]\x1b[0m page  \x1b[1mC\x1b[0m mic  \x1b[1mR\x1b[0m record  \x1b[1m+/-\x1b[0m volume  \x1b[1mY\x1b[0m traffic  \x1b[1mQ\x1b[0m quit");
+        put("  \x1b[1mG\x1b[0m automatic gearbox  \x1b[1mT\x1b[0m traction control  \x1b[1mE\x1b[0m ignition  \x1b[1mA\x1b[0m auto-drive  \x1b[1mY\x1b[0m traffic");
+        std::string keys = "  \x1b[1m\u2190 \u2192\x1b[0m engine  \x1b[1mK\x1b[0m cold start  \x1b[1mC\x1b[0m mic  \x1b[1mR\x1b[0m record  \x1b[1m+/-\x1b[0m volume  \x1b[1mQ\x1b[0m quit";
+        if (pageCount > 1) {
+            std::snprintf(line, sizeof line, "  \x1b[1m[ ]\x1b[0m page %d/%d", page + 1, pageCount);
+            keys += line;
+        }
+        put(keys);
         std::string warn = cpu > 0.9 ? "This computer cannot keep up; build with optimisation (-O2)" : "";
         o += "  \x1b[38;5;214m" + (T < noteUntil ? note : warn) + "\x1b[0m\x1b[K\x1b[J";
         screenWrite(o);
@@ -1263,10 +1259,16 @@ static bool trafficSelfTest() {
 }
 
 // Runs every engine through a start, an idle and full throttle, and checks the results.
+// Engines are independent, so each core takes the next one; lines print in list order.
 static int selfTest(const std::vector<EngineSpec>& specs, int only = -1) {
-    int failed = 0;
-    for (size_t ei = 0; ei < specs.size(); ++ei) {
-        if (only >= 0 && static_cast<int>(ei) != only) continue;
+    const size_t first = only >= 0 ? static_cast<size_t>(only) : 0, last = only >= 0 ? first + 1 : specs.size();
+    std::atomic<size_t> nextEngine{first};
+    std::atomic<int> failed{0};
+    std::mutex printMx;
+    std::vector<std::string> lines(last);
+    size_t printed = first;                              // under printMx
+    auto work = [&] {
+      for (size_t ei; (ei = nextEngine++) < last;) {
         const EngineSpec& s = specs[ei];
         Engine e(s); Studio st; e.start();
         std::vector<float> buf(512 * 2);
@@ -1290,9 +1292,20 @@ static int selfTest(const std::vector<EngineSpec>& specs, int only = -1) {
         const bool ok = finite && fireOk && std::fabs(idle - s.idle) < 0.12 * s.idle && rms > 0.03
                         && top > s.redline * (s.propeller ? 0.80 : 0.95) && top < s.redline * 1.05;
         if (!ok) ++failed;
-        std::printf("%-4s %-22s idle %5.0f (target %5.0f)   top %6.0f (redline %6.0f)   loudness %.2f   fire %3.0f Hz\n",
-                    ok ? "ok" : "FAIL", s.name.c_str(), idle, s.idle, top, s.redline, rms, fireHz);
-    }
+        char line[256];
+        std::snprintf(line, sizeof line, "%-4s %-22s idle %5.0f (target %5.0f)   top %6.0f (redline %6.0f)   loudness %.2f   fire %3.0f Hz\n",
+                      ok ? "ok" : "FAIL", s.name.c_str(), idle, s.idle, top, s.redline, rms, fireHz);
+        std::lock_guard<std::mutex> l(printMx);
+        lines[ei] = line;
+        while (printed < last && !lines[printed].empty()) std::fputs(lines[printed++].c_str(), stdout);
+        std::fflush(stdout);
+      }
+    };
+    std::vector<std::thread> pool;
+    const size_t threads = std::min<size_t>(last - first, std::max(1u, std::thread::hardware_concurrency()));
+    for (size_t i = 1; i < threads; ++i) pool.emplace_back(work);
+    work();
+    for (std::thread& th : pool) th.join();
     std::printf("%s\n", failed ? "Some engines failed." : "All engines passed.");
     return failed ? 1 : 0;
 }
@@ -1351,8 +1364,25 @@ static void printSpec(const EngineSpec& s) {
     if (s.vtecAt > 0) std::printf("  two-stage cam above %.0f rpm\n", s.vtecAt);
     if (s.deact) std::printf("  cylinder deactivation at light cruise\n");
     if (s.converter) std::printf("  torque converter with lock-up\n");
-    if (s.launchCtl) std::printf("  launch control at %.0f%% of the rev range\n", s.launchAt * 100);
+    if (s.launchCtl && s.physical && s.launchTarget > 0) std::printf("  launch control at %.0f rpm\n", s.launchTarget);
+    else if (s.launchCtl) std::printf("  launch control at %.0f%% of the rev range\n", s.launchAt * 100);
     if (s.jake) std::printf("  compression-release engine brake\n");
+    if (s.physical) {
+        if (!s.engineCode.empty()) std::printf("  engine code %s\n", s.engineCode.c_str());
+        if (!s.firingOrder.empty()) std::printf("  firing order %s\n", s.firingOrder.c_str());
+        if (s.bore > 0 && s.stroke > 0) std::printf("  bore/stroke %.1f x %.1f mm\n", s.bore, s.stroke);
+        if (s.powerHp > 0 || s.torqueNm > 0) std::printf("  rated %.0f hp @ %.0f rpm / %.0f Nm @ %.0f rpm\n", s.powerHp, s.powerRpm, s.torqueNm, s.torqueRpm);
+        if (!s.induction.empty()) std::printf("  induction %s\n", s.induction.c_str());
+        if (!s.exhaustCharacter.empty()) std::printf("  exhaust %s\n", s.exhaustCharacter.c_str());
+        if (s.finalDrive > 0) std::printf("  final drive %.3f  rolling circumference %.2f m  transfer %.3f%s\n", s.finalDrive, s.tire, s.transfer, s.transferIncluded ? " (included in final)" : "");
+        if (!s.finalRatios.empty()) {
+            std::printf("  final by gear");
+            for (size_t i = 0; i < s.finalRatios.size(); ++i) std::printf(" %zu:%.3f", i + 1, s.finalRatios[i]);
+            std::printf("\n");
+        }
+        if (!s.gearboxCode.empty()) std::printf("  gearbox %s\n", s.gearboxCode.c_str());
+        if (s.limiterHz > 0) std::printf("  limiter %.0f rpm  %.0f Hz  %.0f%% duty\n", s.limiterRpm > 0 ? s.limiterRpm : s.redline, s.limiterHz, s.limiterDuty * 100);
+    }
 }
 
 static int usage(int code) {

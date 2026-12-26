@@ -6,10 +6,14 @@
 *.o
 *.obj
 /firing-order
+/web/firing-order-core.wasm
+/web/firing-order-core-simd.wasm
+/web/street-dsp.wasm
 .vs/
 .vscode/
 .DS_Store
 
 # local UI screenshots, not part of the app
 /mobile-preview/
-/web/firing-order-core.wasm
+__pycache__/
+*.pyc

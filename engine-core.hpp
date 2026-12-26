@@ -1,13 +1,12 @@
 // =============================================================================
-//  FIRING ORDER  -  engine core: the platform-independent simulation (sections 1-7)
+//  FIRING ORDER  -  engine core: the platform-independent simulation (sections 1-8)
 //  SPDX-License-Identifier: MIT
 // =============================================================================
 //
 //  Everything here is pure C++17 with no operating-system calls: the engine
-//  simulation, the 72 engine descriptions, the microphone/studio mixing and
-//  the auto-driver. The terminal program in firing-order.cpp includes this
-//  header, and so does the browser version in web/main.cpp (compiled to
-//  WebAssembly). If you add an engine, add it at the end of makeEngines() in
+//  simulation, the 245 engine descriptions, the microphone/studio mixing and
+//  the auto-driver. The terminal program and the WebAssembly host include this
+//  header. If you add an engine, add it at the end of makeEngines() in
 //  section 5 below; do not renumber the existing ones.
 
 #pragma once
@@ -22,6 +21,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include "car-data.hpp"
 #include <memory>
 #include <string>
 #include <vector>
@@ -188,15 +188,17 @@ enum class Kind  { FourStroke, TwoStroke, Rotary };
 enum class Blown { None, Turbo, Roots, Centrifugal };
 enum class Limit { Spark, Fuel, Soft };
 enum class Drive { Rear, Front, All };
-enum class Valve { None, BlowOff, Flutter };
+enum class Valve { None, BlowOff, Flutter, Recirc };
 
 struct CylSpec  { double fireDeg; int bank; double headerLen; int header; }; // header -1 = its own
 struct PipeSpec { double len, dia, lossHz, gain; };                          // metres, metres, Hz, 0..1
 
-enum class Gearbox { Manual, Auto, DCT, Sequential };   // what kind of transmission the car has
+enum class Gearbox { Manual, Auto, DCT, Sequential, CVT };   // what kind of transmission the car has
+struct CurvePoint { double rpm, torque; };
 
 struct EngineSpec {
-    std::string name, blurb;
+    std::string name, blurb, engineCode, firingOrder, induction, exhaustCharacter;
+    std::string gearboxCode;
     Kind   kind = Kind::FourStroke;
     bool   diesel = false;
     std::vector<CylSpec> cyl;
@@ -249,14 +251,23 @@ struct EngineSpec {
     double antilag = 0;                          // 0..1, off-throttle boost held by late burning
     bool   jake = false;                         // compression-release (Jake) engine brake
     std::vector<double> ratios;                  // optional real gear ratios, 1st..top
+    std::vector<double> finalRatios;             // optional final drive per gear (e.g. LDF)
+    std::vector<CurvePoint> torqueCurve;         // rpm and Nm, ascending; optional
+    double finalDrive = 0, tire = 0, transfer = 1; // final drive, rolling circumference m, transfer ratio
+    bool transferIncluded = false;               // final drive already includes the transfer (split AWD axles)
+    double bore = 0, stroke = 0, powerHp = 0, powerRpm = 0, torqueNm = 0, torqueRpm = 0, torqueScale = 1;
+    double limiterHold = 0.012, limiterDrop = 0.022, limiterHz = 0, limiterDuty = 0.70, limiterRpm = 0;
+    double converterStall = 0, converterLock = 0.86, clutchBite = 0.34, launchTarget = 0;
+    double rattle = 0, drone = 0, shiftUp = 0.975, shiftDown = 0.65, shiftCooldown = 0.35;
+    bool physical = false, modern = false;
     double cdA = 0;                              // optional drag area, m^2 (0 = derived from vmax)
 };
 
-static const char* gearboxName(const EngineSpec& s) {
-    static thread_local char buf[48];
+[[maybe_unused]] static const char* gearboxName(const EngineSpec& s) {
+    static thread_local char buf[64];
     if (s.propeller) return "aircraft propeller";
     const char* kind = s.gearbox == Gearbox::Auto ? "automatic" : s.gearbox == Gearbox::DCT ? "DCT"
-                     : s.gearbox == Gearbox::Sequential ? "sequential" : "manual";
+                     : s.gearbox == Gearbox::Sequential ? "sequential" : s.gearbox == Gearbox::CVT ? "CVT" : "manual";
     std::snprintf(buf, sizeof buf, "%d-speed %s", s.gears, kind);
     return buf;
 }
@@ -270,7 +281,10 @@ struct Telemetry {
     int  gear = 0;
     bool running = false, limiter = false, shifting = false, clutchSlip = false, traction = false, launch = false;
     bool automatic = false, tcOn = true;
-    bool crackle = true;
+    bool crackle = true, cut = false;
+    double limiterTarget = 0, cutRate = 0, converterSlip = 0, shiftProgress = 0;
+    int cutCount = 0;
+    bool valve = true;
     bool deact = false, jake = false, vtec = false;
     double camDeg = 0;
 };
@@ -278,6 +292,21 @@ struct Telemetry {
 class Engine {
 public:
     EngineSpec spec;
+    struct TuneState {
+        double bore = 0, stroke = 0, compression = 0, cam = 0, idle = 0, redline = 0, lope = 0, flywheel = 1, throttle = 1, revHang = 0;
+        double boost = 0, turboSize = 1, pulley = 1, intercooler = 1, als = 0, two = 0, launchBoost = 0, nitrous = 0;
+        double afr = 0, timing = 0, fuel = 0, limiter = 0, crackle = 0, exhaust = 1, intake = 1, tire = 0, grip = 1, mass = 1, distribution = 0.5, drag = 1, suspension = 1, squat = 1, wheelspin = 1;
+        double final = 0, shift = 0, clutch = 0, stall = 0, launch = 0, autoUp = 0, autoDown = 0, mic = 0, reverb = 0.65, rival = 1.5;
+        std::array<double, 12> ratios{};
+    } tune;
+    struct WebState {
+        double launchRpm = 3500, rollRpm = 3500, curve = 0, revHang = 0, heat = 0, pressure = 1;
+        double load = 0, lift = 0, weight = 0, wheelie = 0, smoke = 0, grip = 1, sideways = 0;
+        double spray = 0, purge = 0, flame = 0, rolling = 0, boost = 0, lastPedal = 0, rollSpeed = 0;
+        int mode = 0, two = 0, als = 0, rollAls = 0, brakeBoost = 0, transbrake = 0, gearBoost = 0;
+        int nosArm = 0, nosSpray = 0, nosPurge = 0, surface = 0, tire = 0, chute = 0, window = 0, burnout = 0, corner = 0, misfire = 0, budget = 3;
+        int missed = 0, lash = 0;
+    } web;
 
     explicit Engine(const EngineSpec& s, bool calibrate = true) : spec(s) {
         build();
@@ -292,10 +321,15 @@ public:
     void setAutomatic(bool on) { automatic = on && !spec.propeller; }
     void setTraction(bool on)  { tcOn = on; }
     void setCrackle(bool on) { crackleOn = on; }   // exhaust pops and bangs on/off
+    void setValveMode(int m) { valveMode = (m < 0 || m > 2) ? 1 : m; }   // exhaust valve: 0 shut, 1 open, 2 automatic
+    int  valveModeNow() const { return valveMode; }
+    bool valveOpenNow() const { return valveMode == 1 || (valveMode == 2 && valveAutoOpen); }
     void setDragScale(double s) { dragScale = clampd(s, 0.3, 1.5); }   // slipstreaming: the car ahead punches a hole in the air
     void toggleIgnition()      { if (ignition) ignition = false; else start(); }
-    void start()               { ignition = true; starter = 5.0; catchT = 0.45 + 0.5 * rng.uni(); }
-    void warmStart()           { ignition = true; catchT = 0; omega = spec.idle * 2 * PI / 60; }
+    void setCold(double c)     { cold = coldNow = clampd(c, 0, 1); }
+    void coldStart()           { neutral(); ignition = false; starter = 0; coolT = 0.4; }  // stops first, then restarts cold
+    void start()               { ignition = true; starter = 5.0; catchT = 0.45 + 0.5 * rng.uni(); flarePending = true; startFlare = 0; coolT = 0; }
+    void warmStart()           { ignition = true; catchT = 0; flarePending = false; startFlare = 0; omega = spec.idle * 2 * PI / 60; }
 
     enum class Shift { Ok, AtEnd, TooFast };
     Shift shift(int dir) {
@@ -313,7 +347,7 @@ public:
     }
     Shift userShift(int dir) { userHold = 2.5; return shift(dir); }     // the automatic leaves the driver's choice alone for a bit
     void neutral() { if (gear || shifting) { queued = 0; beginShift(0); } }
-    double gearRpm(int g) const { return wheel * ratio(g) * 60 / (2 * PI); }              // rpm the wheels would ask for
+    double gearRpm(int g) const { return wheel * drivetrain(g) * 60 / (2 * PI); }  // wheel m/s to crank rpm
 
     Telemetry telemetry() const {
         Telemetry t;
@@ -321,15 +355,114 @@ public:
         t.map = pPlenum / PATM; t.boost = boost / 1e5;
         t.kmh = vel * 3.6; t.nm = showT; t.kw = std::max(0.0, showT * omega / 1000);
         t.gear = shifting && swapped ? shiftTo : gear;
-        t.running = ignition && rpm() > spec.idle * 0.5; t.limiter = limiting;
+        t.running = ignition && rpm() > spec.idle * 0.5; t.limiter = limiting; t.cut = limiting || cutSpark;
+        t.limiterTarget = limiterTarget; t.cutRate = cutRate; t.cutCount = cutCount; t.converterSlip = converterSlip;
+        t.shiftProgress = shifting ? shiftT / std::max(0.001, spec.shiftTime) : 0;
         t.shifting = shifting; t.clutchSlip = gear > 0 && !shifting && !locked && pedal > 0.03 && ignition;
         t.slip = slip; t.g = accel / 9.81; t.traction = tcCut > 0.08; t.launch = launchHold; t.automatic = automatic; t.tcOn = tcOn; t.crackle = crackleOn;
-        t.deact = deactOn; t.jake = jakeOn; t.vtec = vtecState > 0.5; t.camDeg = vvtNow;
+        t.deact = deactOn; t.jake = jakeOn; t.vtec = vtecState > 0.5; t.camDeg = vvtNow; t.valve = valveOpenNow();
         return t;
     }
     double rpm() const { return omega * 60 / (2 * PI); }
+    double firingPhase() const { return thetaDeg / cycle; }
+    int firingEvents() const { return firings; }
+    double crankCycle() const { return cycle; }
+    void webBudget(int v) { web.budget = static_cast<int>(clampd(v, 0, 3)); }
+    void tuneSet(int k, double v) {
+        if (k >= 100 && k < 112) { if (k - 100 < spec.gears) { v = clampd(v, 0.25, 8); tune.ratios[k - 100] = v; if (static_cast<int>(spec.ratios.size()) == spec.gears) spec.ratios[k - 100] = v; } return; }
+        switch (k) {
+            case 0: tune.bore = clampd(v, 0, 150); if (tune.bore > 0) spec.bore = tune.bore; break;
+            case 1: tune.stroke = clampd(v, 0, 150); if (tune.stroke > 0) spec.stroke = tune.stroke; break;
+            case 2: tune.compression = clampd(v, 6, 18); spec.compression = tune.compression; break;
+            case 3: tune.cam = clampd(v, 0, 40); break; case 4: tune.idle = clampd(v, 350, 1800); spec.idle = tune.idle; break;
+            case 5: tune.redline = clampd(v, 2000, 12500); spec.redline = tune.redline; if (spec.limiterRpm > 0) spec.limiterRpm = std::min(spec.limiterRpm, tune.redline); break;
+            case 6: tune.lope = clampd(v, 0, 1); break; case 7: tune.flywheel = clampd(v, 0.4, 2.5); spec.inertia = std::max(0.05, baseTuneInertia * tune.flywheel); break;
+            case 8: tune.throttle = clampd(v, 0.2, 2.5); break; case 9: tune.revHang = clampd(v, 0, 1); web.revHang = tune.revHang; break;
+            case 10: tune.boost = clampd(v, 0, 4); if (tune.boost > 0 && spec.blown == Blown::None) spec.blown = Blown::Turbo; if (tune.boost == 0 && baseTuneBlown == Blown::None) spec.blown = Blown::None; spec.boostBar = tune.boost; break;
+            case 11: tune.turboSize = clampd(v, 0.5, 2.5); break; case 12: tune.pulley = clampd(v, 0.5, 2.0); break;
+            case 13: tune.intercooler = clampd(v, 0.5, 1.5); break; case 14: tune.als = clampd(v, 0, 1); spec.antilag = tune.als; break;
+            case 15: tune.two = clampd(v, 0, 9000); spec.launchTarget = tune.two; spec.launchCtl = tune.two > 0 || (tune.two == 0 && baseTuneLaunchCtl); break;
+            case 16: tune.launchBoost = clampd(v, 0, 4); break; case 17: tune.nitrous = clampd(v, 0, 0.75); break;
+            case 18: tune.afr = clampd(v, 9, 18); break; case 19: tune.timing = clampd(v, -15, 30); break; case 20: tune.fuel = clampd(v, 0, 3); break;
+            case 21: tune.limiter = clampd(v, 0, 12500); if (tune.limiter > 0) spec.limiterRpm = std::min(spec.redline, tune.limiter); break;
+            case 22: tune.crackle = clampd(v, 0, 1); spec.crackle = tune.crackle; break;
+            case 23: tune.exhaust = clampd(v, 0.25, 2); spec.exLevel = baseTuneEx * tune.exhaust; break;
+            case 24: tune.intake = clampd(v, 0.25, 2); spec.inLevel = baseTuneIn * tune.intake; break;
+            case 25: tune.tire = clampd(v, 0, 3); if (tune.tire > 0) spec.tire = tune.tire; break; case 26: tune.grip = clampd(v, 0.3, 2.0); spec.grip = baseTuneGrip * tune.grip; break;
+            case 27: tune.mass = clampd(v, 0.5, 2); spec.mass = baseTuneMass * tune.mass; break; case 28: tune.distribution = clampd(v, 0.25, 0.75); break;
+            case 29: tune.drag = clampd(v, 0.35, 2); break; case 30: tune.suspension = clampd(v, 0.3, 2); break; case 31: tune.squat = clampd(v, 0, 2); break; case 32: tune.wheelspin = clampd(v, 0, 2); break;
+            case 33: tune.final = clampd(v, 0, 8); spec.finalDrive = tune.final > 0 ? tune.final : baseTuneFinal; if (tune.final <= 0 || std::fabs(tune.final - baseTuneFinal) < 0.001) spec.finalRatios = baseTuneFinalRatios; else spec.finalRatios.clear(); break;
+            case 34: tune.shift = clampd(v, 0.04, 1.5); spec.shiftTime = tune.shift; break; case 35: tune.clutch = clampd(v, 0.05, 0.95); spec.clutchBite = tune.clutch; break;
+            case 36: tune.stall = clampd(v, 0, 6500); spec.converterStall = tune.stall; break; case 37: tune.launch = clampd(v, 0, 1); spec.launchAt = tune.launch; break;
+            case 38: tune.autoUp = clampd(v, 0.45, 0.99); spec.shiftUp = tune.autoUp; break; case 39: tune.autoDown = clampd(v, 0.20, 0.85); spec.shiftDown = tune.autoDown; break;
+            case 40: tune.mic = clampd(v, 0, 2); break; case 41: tune.reverb = clampd(v, 0, 1); break; case 42: tune.rival = clampd(v, 0, 2); break;
+            default: return;
+        }
+        if (k == 0 || k == 1) {
+            if (spec.bore > 0 && spec.stroke > 0) { spec.boreStroke = spec.bore / spec.stroke; if (baseTuneBore > 0 && baseTuneStroke > 0 && baseTuneLitres > 0) spec.litres = baseTuneLitres * (spec.bore / baseTuneBore) * (spec.bore / baseTuneBore) * (spec.stroke / baseTuneStroke); }
+            if (spec.bore > 0 && spec.stroke > 0) { const int n = std::max(1, static_cast<int>(cyls.size())), breathers = spec.kind == Kind::Rotary ? std::max(1, n / 3) : n; Vd = spec.litres * 1e-3 / (spec.kind == Kind::Rotary ? n / 3.0 : n); Vc = Vd / std::max(2.0, spec.compression - 1); crankR = spec.stroke * 0.0005; rodL = crankR * 2 * spec.rodRatio; pistonA = PI * spec.bore * spec.bore * 0.25e-6; Aex = 0.120 * pistonA * spec.breath; Ain = 0.155 * pistonA * spec.breath; Athr = 0.085 * pistonA * breathers * spec.breath * std::pow(std::max(1.0, 4.0 / breathers), 0.7); if (spec.kind == Kind::TwoStroke) Athr *= 1.4; for (auto& c : cyls) { double a = thetaDeg - c.s.fireDeg; if (a < 0) a += cycle; c.V = volume(a * norm); } }
+        }
+        if (k == 2) Vc = Vd / std::max(2.0, spec.compression - 1);
+        if (k == 5) exFlowRef = spec.litres * 1e-3 * (spec.kind == Kind::Rotary ? 2 : 1) * (spec.kind == Kind::TwoStroke ? 2 : 1) * 1.1 * spec.redline / 120 * 0.42;
+        if (k == 0 || k == 1 || k == 2 || k == 3 || k == 10 || k == 11 || k == 12 || k == 13 || k == 17 || k == 18 || k == 19 || k == 20) {
+            double scale = baseTuneScale * (1 + (spec.boostBar - baseTuneBoost) * 0.22 / (1 + baseTuneBoost));
+            if (baseTuneLitres > 0) scale *= std::pow(spec.litres / baseTuneLitres, 0.7);
+            scale *= 1 + (tune.cam / 40) * 0.04 + (tune.pulley - 1) * 0.10 + (tune.intercooler - 1) * 0.08 + tune.nitrous * 0.45;
+            if (tune.afr > 0) scale *= 1 - std::fabs(tune.afr - 13.1) * 0.012;
+            scale *= 1 + tune.timing * 0.003 + tune.fuel * 0.015;
+            spec.torqueScale = clampd(scale, 0.50, 2.50);
+            if (spec.physical && spec.torqueNm > 0) peakTorque = spec.torqueNm * spec.torqueScale;
+        }
+    }
+    double tuneGet(int k) const {
+        if (k >= 100 && k < 112) return k - 100 < spec.gears && static_cast<int>(spec.ratios.size()) == spec.gears ? spec.ratios[k - 100] : 0;
+        switch (k) {
+            case 0: return spec.bore; case 1: return spec.stroke; case 2: return spec.compression; case 3: return tune.cam; case 4: return spec.idle; case 5: return spec.redline; case 6: return tune.lope; case 7: return tune.flywheel;
+            case 8: return tune.throttle; case 9: return tune.revHang; case 10: return spec.boostBar; case 11: return tune.turboSize; case 12: return tune.pulley; case 13: return tune.intercooler; case 14: return tune.als; case 15: return tune.two; case 16: return tune.launchBoost; case 17: return tune.nitrous;
+            case 18: return tune.afr; case 19: return tune.timing; case 20: return tune.fuel; case 21: return spec.limiterRpm > 0 ? spec.limiterRpm : spec.redline; case 22: return spec.crackle; case 23: return tune.exhaust; case 24: return tune.intake;
+            case 25: return spec.tire; case 26: return tune.grip; case 27: return tune.mass; case 28: return tune.distribution; case 29: return tune.drag; case 30: return tune.suspension; case 31: return tune.squat; case 32: return tune.wheelspin;
+            case 33: return spec.finalDrive; case 34: return spec.shiftTime; case 35: return spec.clutchBite; case 36: return spec.converterStall; case 37: return spec.launchAt; case 38: return spec.shiftUp; case 39: return spec.shiftDown; case 40: return tune.mic; case 41: return tune.reverb; case 42: return tune.rival;
+            default: return 0;
+        }
+    }
+    void webSet(int k, double v) {
+        switch (k) {
+            case 0: web.mode = v > 0; break; case 1: web.two = v > 0; break;
+            case 2: web.launchRpm = clampd(v, 1200, spec.redline * 0.98); break;
+            case 3: web.als = v > 0; break; case 4: web.rollAls = v > 0; break;
+            case 5: web.rollRpm = clampd(v, 1200, spec.redline * 0.98); break;
+            case 6: web.brakeBoost = v > 0; break; case 7: web.transbrake = v > 0; break;
+            case 8: web.gearBoost = v > 0; break; case 9: web.nosArm = v > 0; break;
+            case 10: web.nosSpray = v > 0; break; case 11: web.nosPurge = v > 0; break;
+            case 12: web.surface = static_cast<int>(clampd(v, 0, 4)); break;
+            case 13: web.tire = static_cast<int>(clampd(v, 0, 2)); break;
+            case 14: web.chute = v > 0; break; case 15: web.window = v > 0; break;
+            case 16: web.curve = clampd(v, -0.65, 0.65); break; case 17: web.revHang = clampd(v, 0, 1); break;
+            case 18: if (v > 0) web.pressure = 1; break; case 19: web.burnout = v > 0; break; case 20: web.corner = v > 0; break;
+            case 21: web.misfire = v > 0; break;
+        }
+    }
+    double webGet(int k) const {
+        switch (k) {
+            case 0: return web.mode; case 1: return launchHold; case 2: return limiting; case 3: return web.heat;
+            case 4: return web.grip; case 5: return web.smoke; case 6: return web.wheelie; case 7: return web.weight;
+            case 8: return web.sideways; case 9: return web.pressure; case 10: return web.spray; case 11: return web.purge;
+            case 12: return web.flame; case 13: return web.rolling; case 14: return web.load; case 15: return web.lift;
+            case 16: return starter > 0 ? 1 : 0; case 17: return startFlare; case 18: return deactOn;
+            case 19: return web.boost; case 20: return lagOn; case 21: return slip; case 22: return web.window;
+            case 23: return web.surface; case 24: return web.tire; case 25: return web.burnout; case 26: return web.corner;
+            case 27: return web.misfire; case 28: return web.missed; case 29: return web.lash; case 30: return spec.gearWhine;
+            case 31: return static_cast<int>(spec.limitStyle); case 32: return web.curve; case 33: return web.revHang; case 34: return spec.inertia;
+            case 35: return spec.deact; case 36: return spec.burnVar; case 37: return limiterTarget; case 38: return cutCount;
+            case 39: return cutRate; case 40: return converterSlip; case 41: return spec.rattle; case 42: return spec.drone;
+            case 43: return spec.physical ? spec.clutchBite : 0.34; case 44: return spec.physical ? spec.converterStall : 0;
+            case 45: return spec.converter && locked; case 46: return shifting ? shiftT / std::max(0.001, spec.shiftTime) : 0;
+        }
+        return 0;
+    }
 
-    double road = 0;             // tyres, a fifth microphone signal written by step()
+    double road = 0;             // tyres and wind, a fifth microphone signal written by step()
+    double layerBlower = 0;      // separately available to the web mixer; still included in intake
 
     // One simulation step. Fills the exhaust (stereo), intake and mechanical signals.
     void step(double& exL, double& exR, double& in, double& mech) {
@@ -353,13 +486,30 @@ public:
         stepIntake(runnerFlow, in);
         stepExhaust(exL, exR);
         if (spec.flap) exL = exR = flapSound();
+        if (!valveOpenNow() && !spec.propeller && !spec.flap) {   // exhaust valve shut: an extra muffler chamber at the tips
+            exL = valveLpL.lp(exL) * 0.62;
+            exR = valveLpR.lp(exR) * 0.62;
+        }
         stepCrank(torque);
         stepMechanical(knock, mech);
         road = roadSound();
 
         exL *= gEx * spec.exLevel; exR *= gEx * spec.exLevel;
-        in = in * gIn * spec.inLevel + blowerSound();
+        layerBlower = blowerSound();
+        in = in * gIn * spec.inLevel + layerBlower;
         if (spec.propeller) { double p = propSound(); exL += p; exR += p; }
+        if (web.mode) {
+            const double drop = std::max(0.0, web.lastPedal - pedal);
+            web.load += (pedal * (0.65 + 0.35 * clampd(boost / std::max(spec.boostBar * 1e5, 1.0), 0, 1)) - web.load) * DT * (pedal > web.load ? 2.0 : 0.55);
+            web.lift = std::max(web.lift * (1 - DT * 1.8), drop > 0.00005 ? std::min(1.0, drop * 5000) * web.load : 0);
+            web.lastPedal = pedal;
+            web.flame = std::max(0.0, web.flame - DT * 4.0);
+            if (launchHold && limiting && crackleOn && !spec.diesel && rng.uni() < DT * 18) web.flame = 0.6 + 0.4 * rng.uni();
+            web.spray = web.nosArm && web.nosSpray && ignition && pedal > 0.3 && rpm() > spec.idle * 1.3 && web.pressure > 0.02 ? 1 : 0;
+            web.purge = web.nosArm && web.nosPurge && web.pressure > 0.02 ? 1 : 0;
+            if (web.spray) web.pressure = std::max(0.0, web.pressure - DT / 12.0);
+            if (web.purge) web.pressure = std::max(0.0, web.pressure - DT / 9.0);
+        }
     }
 
 private:
@@ -369,7 +519,7 @@ private:
         double V = 0, P = PATM, T = 400, m = 0, mf = 0;   // volume, pressure, temp, mass, fresh mass
         double back = 0;                                   // burnt gas pushed back into the intake
         double Q = 0, xb = 0, burnStart = 0, burnDur = 50; // heat release
-        bool   armed = true, burning = false;
+        bool   armed = true, burning = false, firing = false;
         double Ux = 0;                                     // last exhaust flow
         double trim = 1;                                   // each cylinder is a little different
         int    idx = 0; bool dead = false;                   // firing index; dead = deactivated
@@ -395,30 +545,36 @@ private:
     Rng rng;
 
     double cycle = 720, norm = 1;             // shaft degrees per cycle; scale to 4-stroke degrees
+    double baseTuneBore = 0, baseTuneStroke = 0, baseTuneLitres = 0, baseTuneInertia = 0, baseTuneGrip = 0, baseTuneMass = 0, baseTuneEx = 0, baseTuneIn = 0, baseTuneBoost = 0, baseTuneScale = 1, baseTuneFinal = 0;
+    std::vector<double> baseTuneFinalRatios; bool baseTuneLaunchCtl = false;
+    Blown baseTuneBlown = Blown::None;
     double Vd = 0, Vc = 0, crankR = 0, rodL = 0, pistonA = 0;
     double Aex = 0, Ain = 0, Athr = 0, Vpl = 0;
 
-    double omega = 0, thetaDeg = 0;
+    double omega = 0, thetaDeg = 0; int firings = 0;
     double pedal = 0, thr = 0, thrLP = 0, idleTrim = 0.02, idleAir = 0, idleSpark = 1, rateLP = 0, lastRpm = 0, brake = 0, rpmFast = 0;
     double gasTarget = 0, brakeTarget = 0, clutchTarget = 0, clutchPedal = 0, want = 0, alpha = 0, lastOmega = 0;
     double pPlenum = PATM, boost = 0, turbo = 0, exFlow = 0, exFlowRef = 1, throttleFlow = 0;
     double heat = 0.4, torqueLP = 0, peakTorque = 100;
     bool   ignition = false;
-    double catchT = 0, starter = 0, fuelCut = 0, limitHold = 0;
+    double catchT = 0, starter = 0, fuelCut = 0, limitHold = 0, limitRelease = 0;
+    double limiterTarget = 0, cutRate = 0, converterSlip = 0; int cutCount = 0;
+    double startFlare = 0; bool flarePending = false;   // revs jump when the engine catches, then settle
     bool   limiting = false, overrun = false, cutSpark = false;
     bool   fuelLimiting = false, deactOn = false, jakeOn = false, lagOn = false, vtecOn = false;
-    double cold = 1, coldNow = 1, softCut = 0, vvtNow = 0, vtecState = 0, deactT = 0, rootsBoost = 0, convMult = 1;
+    double cold = 1, coldNow = 1, coolT = 0, softCut = 0, vvtNow = 0, vtecState = 0, deactT = 0, rootsBoost = 0, convMult = 1;
     bool   holdRpm = false;
     // gearbox and clutch
     int    gear = 0, shiftFrom = 0, shiftTo = 0, queued = 0;
     bool   shifting = false, swapped = false, quick = false, locked = false, automatic = false, launchHold = false, crackleOn = true;
-    double shiftT = 0, bite = 1, twist = 0, shaftT = 0, autoWait = 0, userHold = 0, matchedT = 0, prevShaftT = 0, lashT = 0;
+    int    valveMode = 1; bool valveAutoOpen = true;   // 0 shut, 1 open, 2 automatic (opens with throttle and revs)
+    double shiftT = 0, bite = 1, twist = 0, shaftT = 0, autoWait = 0, userHold = 0, matchedT = 0, prevShaftT = 0, lashT = 0, cvtRatio = 0;
     // car
     double vel = 0, accel = 0, wheel = 0, slip = 0, tyreF = 0, gTop = 1, tcCut = 0, tcHeld = 0, showT = 0, dragScale = 1;
     bool   tcOn = true;
     double bovPhase = 0, bovT = 0, bovAmp = 0, lastThr = 0;
     double phTurbo = 0, phBlower = 0, phGear = 0, phStart = 0, phProp = 0;
-    OnePole bovLp, bovHp, propLp, propHp, whLp, roadLp, scrubLp;
+    OnePole bovLp, bovHp, propLp, propHp, whLp, roadLp, windLp, windHp, scrubLp, valveLpL, valveLpR;
     Biquad sq1, sq2;
     double sqEnv = 0, clunk = 0;
     double wob = 0;
@@ -435,6 +591,8 @@ private:
 
     // ---- construction --------------------------------------------------------
     void build() {
+        baseTuneBore = spec.bore; baseTuneStroke = spec.stroke; baseTuneLitres = spec.litres; baseTuneInertia = spec.inertia; baseTuneGrip = spec.grip; baseTuneMass = spec.mass; baseTuneEx = spec.exLevel; baseTuneIn = spec.inLevel; baseTuneBoost = spec.boostBar; baseTuneScale = spec.torqueScale; baseTuneBlown = spec.blown; baseTuneFinal = spec.finalDrive; baseTuneFinalRatios = spec.finalRatios; baseTuneLaunchCtl = spec.launchCtl;
+        tune.als = spec.antilag; tune.two = spec.launchTarget; tune.afr = 13.1;
         const int n = static_cast<int>(spec.cyl.size());
         cycle = spec.kind == Kind::Rotary ? 1080 : (spec.kind == Kind::TwoStroke ? 360 : 720);
         norm  = spec.kind == Kind::Rotary ? 720.0 / 1080.0 : 1.0;
@@ -501,15 +659,17 @@ private:
         tickLp.set(5500); knockHp.set(700); mechLp.set(9000);
         kOpen = lpCoef(25); kClose = lpCoef(spec.shiftTime < 0.1 ? 18 : 11);
         bovLp.set(5200); bovHp.set(900); propLp.set(700); propHp.set(60); whLp.set(9000);
-        roadLp.set(260); scrubLp.set(2600);
+        valveLpL.set(1100); valveLpR.set(1100);   // shut valve: bright exhaust turned to a cruise murmur
+        roadLp.set(260); windLp.set(900); windHp.set(250); scrubLp.set(2600);
         sway.set(2.5); soft.set(2600); wet.set(3500); cheeks.bandpass(250, 1.1, SR);
         sq1.bandpass(815, 14, SR); sq2.bandpass(1240, 11, SR);
 
         const double perCycle = spec.kind == Kind::TwoStroke ? 2 : 1;
         const double shown = spec.litres * (spec.kind == Kind::Rotary ? 2 : 1);
-        peakTorque = 95 * shown * perCycle * (1 + 0.8 * spec.boostBar);
+        peakTorque = spec.physical && spec.torqueNm > 0 ? spec.torqueNm * spec.torqueScale : 95 * shown * perCycle * (1 + 0.8 * spec.boostBar);
         exFlowRef = shown * 1e-3 * perCycle * 1.1 * spec.redline / 120 * 0.42;
         gTop = spec.redline * 2 * PI / 60 / (spec.vmax / 3.6);
+        if (spec.physical && spec.gearbox == Gearbox::CVT && !spec.ratios.empty()) cvtRatio = spec.ratios.front();
     }
 
     // Run on a virtual dyno for a moment and set each microphone to the same level,
@@ -557,7 +717,11 @@ private:
         return now + clampd(to - now, -DT / secondsDown, DT / secondsUp);
     }
     void pedals() {
-        pedal       = travel(pedal, gasTarget, spec.pedalTime, spec.pedalTime * 0.55);
+        double gas = gasTarget;
+        if (web.mode && web.curve != 0) gas = std::pow(gas, 1.0 + web.curve);
+        if (web.mode && web.revHang && gas < 0.02 && rpm() > spec.idle * 1.6 && rpm() < spec.redline * 0.85 && (gear == 0 || clutchTarget > 0.5))
+            gas = web.revHang * 0.08;
+        pedal       = travel(pedal, gas, spec.pedalTime / tune.throttle, spec.pedalTime * (web.mode && web.revHang ? 0.55 + web.revHang * 0.9 : 0.55) / tune.throttle);
         brake       = travel(brake, brakeTarget, 0.25, 0.12);
         clutchPedal = travel(clutchPedal, clutchTarget, 0.09, 0.11);
     }
@@ -573,20 +737,37 @@ private:
         clunk = 6.0 + 9.0 * clampd(std::fabs(shaftT) / peakTorque, 0, 1);              // dogs / synchros engaging
     }
     void finishShift() {
-        shifting = false; autoWait = std::max(0.30, userHold); userHold = 0;
+        shifting = false; autoWait = std::max(spec.physical ? spec.shiftCooldown : 0.30, userHold); userHold = 0;
         if (queued) { const int q = queued; queued = 0; shift(q); }
     }
     void gearbox() {
+        if (spec.physical && spec.gearbox == Gearbox::CVT && !spec.ratios.empty()) {
+            const double lo = spec.ratios.back(), hi = spec.ratios.front(), radius = (spec.tire > 0 ? spec.tire : 2 * PI * 0.33) / (2 * PI);
+            const double rpmWant = spec.idle + (spec.redline - spec.idle) * (0.28 + 0.62 * pedal), wheelW = wheel * finalRatio(1) * (spec.transferIncluded ? 1 : spec.transfer) / radius;
+            const double target = wheelW > 1 ? clampd(rpmWant * 2 * PI / 60 / wheelW, lo, hi) : hi;
+            cvtRatio += (target - cvtRatio) * DT * 3.0;
+        }
         alpha += ((omega - lastOmega) / DT - alpha) * DT * 70; lastOmega = omega;          // crank acceleration
         want = pedal; cutSpark = false;
         double biteTo = 1, open = 0.045, close = 0.12;
-        launchHold = (spec.crackle >= 0.3 || spec.launchCtl) && !spec.diesel && ignition && gear == 1 && !shifting
+        launchHold = (spec.physical ? spec.launchCtl : (spec.crackle >= 0.3 || spec.launchCtl)) && !spec.diesel && ignition && gear == 1 && !shifting
                      && brake > 0.35 && pedal > 0.75 && vel < 0.7;
+        if (web.mode) {
+            const bool trans = web.transbrake && spec.gearbox == Gearbox::Auto && brake > 0.35 && gear == 1 && !shifting && vel < 0.7;
+            if (web.two || trans) launchHold = ignition && gear == 1 && !shifting && brake > 0.35 && pedal > 0.60 && vel < 0.7;
+            if (web.burnout && brake > 0.15 && pedal > 0.3) launchHold = false;
+            if (trans && !web.burnout && pedal > 0.05) { bite = 0; locked = false; }
+            const bool rolling = web.rollAls && gear > 0 && vel > 3 && brake > 0.15 && pedal > 0.15;
+            if (rolling && !web.rolling) web.rollSpeed = vel;
+            if (!rolling) web.rollSpeed = 0;
+            web.rolling = rolling ? 1 : 0;
+            if (web.rolling) { want = 0.28 + 0.45 * pedal; if (rpm() > web.rollRpm * 0.98) want *= 0.60; }
+        }
 
         if (shifting) {
             shiftT += DT;
             const double S = spec.shiftTime * (automatic && !quick && spec.shiftTime >= 0.1 ? clampd(1.55 - 1.05 * pedal, 0.65, 1.55) : 1.0), idleW = spec.idle * 2 * PI / 60, redW = spec.redline * 2 * PI / 60;   // automatics shift soft cruising, firm at full throttle
-            const double wt = std::max(wheel * ratio(shiftTo), idleW);                     // crank speed the new gear needs
+            const double wt = std::max(wheel * drivetrain(shiftTo), idleW);             // crank speed the new gear needs
             if (shiftTo == 0) {                                                            // out of gear
                 biteTo = 0; open = 0.025;
                 if (bite < 0.05 || gear == 0) { swapGear(); bite = 1; locked = false; finishShift(); }
@@ -629,10 +810,12 @@ private:
         const double red = spec.redline, r = rpm();
         if (!ignition || r < spec.idle * 0.7) return;
         if (gear == 0) { if (pedal > 0.03) shift(+1); return; }
-        const double up = std::max(spec.idle * 1.8, red * (0.29 + 0.685 * pedal));
-        const double down = red * std::max(0.17 + 0.55 * pedal, brake > 0.1 ? 0.32 + 0.34 * brake : 0.0);
+        if (spec.physical && spec.gearbox == Gearbox::CVT) { if (gear != 1) shift(1 - gear); return; }
+        const double up = std::max(spec.idle * 1.8, red * (spec.physical ? (0.29 + (spec.shiftUp - 0.29) * pedal) : (0.29 + 0.685 * pedal)));
+        const double down = red * (spec.physical && tune.autoDown > 0 ? std::max(spec.shiftDown * pedal, brake > 0.1 ? 0.32 + 0.34 * brake : 0.0) : std::max(0.17 + 0.55 * pedal, brake > 0.1 ? 0.32 + 0.34 * brake : 0.0));
+        if (spec.physical && gear < spec.gears && pedal > 0.92 && r >= red * spec.shiftUp && std::fabs(slip) < 0.28) { shift(+1); return; }
         if (gear < spec.gears && locked && pedal > 0.02 && r > up && std::fabs(slip) < 0.25) shift(+1);
-        else if (gear > 1 && gearRpm(gear - 1) < down) shift(-1);
+        else if (gear > 1 && gearRpm(gear - 1) < down && (!spec.physical || (gearRpm(gear - 1) > spec.idle * 1.35 && (pedal > 0.72 || brake > 0.12 || r < red * 0.28)))) shift(-1);
     }
 
     // ---- idle control, limiter, turbo --------------------------------------------------
@@ -641,10 +824,16 @@ private:
         thrLP += (want > thrLP ? kOpen : kClose) * (want - thrLP);
 
         // Warm-up: a cold engine idles fast, drags more and burns rougher until it warms.
+        if (coolT > 0 && omega < 1 && (coolT -= DT) <= 0) { setCold(1); start(); }
         if (!ignition) cold += (1 - cold) * DT * 0.004;
         else cold = clampd(cold * (1 - DT * (0.16 + 0.55 * clampd(thrLP + 0.3 * r / red, 0, 1))), 0, 1);
         coldNow = cold;
-        const double idleTarget = spec.idle * (1 + 0.20 * coldNow);
+        const double idleTarget = spec.idle * (1 + 0.20 * coldNow) * (1 + 0.38 * startFlare * (0.35 + 0.65 * coldNow));   // the catch flare: jump, then settle to the cold idle
+
+        if (valveMode == 2) {   // automatic exhaust valve: shut for a quiet cruise, wide open when asked
+            if (thrLP > 0.45 || r > red * 0.55) valveAutoOpen = true;
+            else if (thrLP < 0.22 && r < red * 0.38) valveAutoOpen = false;
+        }
 
         // Cam phaser follows load and revs; a two-stage cam (VTEC) needs warmth, revs and load.
         const double vvtWant = spec.vvt * smooth01((r / red - 0.25) / 0.5) * (0.35 + 0.65 * thrLP);
@@ -685,13 +874,34 @@ private:
         // Anti-lag: hold the throttle cracked open off-throttle so air keeps reaching the exhaust.
         lagOn = spec.antilag > 0 && spec.blown == Blown::Turbo && ignition && !spec.diesel
              && want < 0.05 && thrLP < 0.10 && r > spec.idle * 2.0 && coldNow < 0.6;
-        if (lagOn) thr = std::max(thr, 0.14 + 0.10 * spec.antilag);
+        if (web.mode && (web.als || web.rolling || web.brakeBoost) && spec.blown == Blown::Turbo && ignition && !spec.diesel && r > spec.idle * 1.6) {
+            if (web.rolling || (web.brakeBoost && brake > 0.15 && pedal > 0.15) || (web.als && want < 0.08)) lagOn = true;
+        }
+        if (lagOn) thr = std::max(thr, 0.14 + 0.10 * (web.mode && (web.als || web.rolling || web.brakeBoost) ? 0.9 : spec.antilag));
 
         // Rev limiter: cuts the spark until the revs have dropped a little. Holding the brake
         // and the gas in first gear uses it as launch control, at a lower speed.
-        const double lim = launchHold ? spec.idle + spec.launchAt * (red - spec.idle) : red;
-        softCut = 0;
-        if (spec.limitStyle == Limit::Soft && !launchHold) {         // retard and weaken, revs settle on the soft wall
+        double lim = launchHold ? spec.idle + spec.launchAt * (red - spec.idle) : red;
+        if (spec.physical && spec.limiterRpm > 0 && !launchHold) lim = spec.limiterRpm;
+        if (spec.physical && launchHold && spec.launchTarget > 0) lim = spec.launchTarget;
+        if (web.mode && launchHold && (web.two || web.transbrake)) lim = std::min(web.launchRpm, red * 0.98);
+        if (launchHold && tune.two > 0) lim = std::min(tune.two, red * 0.98);
+        if (web.mode && web.rolling && rpm() > web.rollRpm) lim = std::min(lim, web.rollRpm);
+        limiterTarget = lim; softCut = 0;
+        if (spec.physical && spec.limitStyle == Limit::Soft && !launchHold) {
+            softCut = holdRpm ? 0 : clampd((r - lim * (1 - spec.limiterDrop)) / (lim * 0.045), 0, 1);
+            limiting = softCut > 0.55; cutRate = 0;
+        } else if (spec.physical && spec.limiterHz > 0) {
+            limitRelease = std::max(0.0, limitRelease - DT);
+            const bool wall = r >= lim * (1 - spec.limiterDrop * 0.25), eligible = !holdRpm && (gear == 0 || launchHold || !automatic || gear >= spec.gears || (r > lim * 1.01 && autoWait > 0));
+            if (eligible && wall && !limiting && limitRelease <= 0) { limiting = true; limitHold = spec.limiterDuty / spec.limiterHz; ++cutCount; }
+            if (limiting) { limitHold -= DT; if (limitHold <= 0) { limiting = false; limitRelease = (1 - spec.limiterDuty) / spec.limiterHz; } }
+            if (eligible && r > lim * (1 + spec.limiterDrop * 0.50)) { limiting = true; limitHold = std::max(limitHold, 0.001); }
+            if (!wall && r < lim * (1 - spec.limiterDrop)) { limiting = false; limitRelease = 0; }
+            if (spec.limitStyle == Limit::Fuel) fuelLimiting = limiting && !launchHold;
+            if (spec.limitStyle == Limit::Soft) softCut = limiting ? 0.85 : 0;
+            cutRate = spec.limiterHz;
+        } else if (spec.limitStyle == Limit::Soft && !launchHold) {         // retard and weaken, revs settle on the soft wall
             if (!holdRpm) softCut = clampd((r - lim) / (0.045 * red), 0, 1);
             limiting = softCut > 0.55;
         } else if (spec.limitStyle == Limit::Fuel && !launchHold) {  // fuel cut: the charge still leaves, and pops
@@ -707,7 +917,10 @@ private:
         if (lagOn) overrun = false;                                 // anti-lag keeps fuelling off-throttle
         fuelCut = clampd(fuelCut + DT * (overrun ? 7.0 : (want > 0.02 ? -40.0 : -4.0)), 0, 1);
         if (lagOn) fuelCut = 0;
+        const bool wasCranking = catchT > 0;
         if (catchT > 0) catchT -= DT;                                   // still cranking, not caught yet
+        if (wasCranking && catchT <= 0 && flarePending) { startFlare = 1; flarePending = false; }   // caught: the flare
+        startFlare = clampd(startFlare - startFlare * DT * 0.55, 0, 1);
         spark = ignition && !cutSpark && !(limiting && (spec.limitStyle == Limit::Spark || launchHold)) && catchT <= 0;   // launchHold: two-step cut applies to every limiter style
 
         if (starter > 0) { starter -= DT; if (r > spec.idle * 0.7) starter = 0; }
@@ -717,11 +930,12 @@ private:
         if (spec.blown == Blown::Turbo) {
             double drive = clampd(exFlow / exFlowRef, 0, 1.6);
             double target = std::min(1.0, std::pow(drive, 0.8) * (0.25 + 0.75 * thr));
-            if (lagOn) target = std::max(target, 0.35 + 0.45 * spec.antilag);   // held spooled by late burning
-            double tau = (target > turbo ? 0.55 : 0.85) * spec.spool;
+            if (lagOn) target = std::max(target, 0.35 + 0.45 * (web.mode && (web.als || web.rolling || web.brakeBoost) ? 0.9 : spec.antilag));
+            if (launchHold && tune.launchBoost > 0) target = std::max(target, std::min(1.0, tune.launchBoost / std::max(0.01, spec.boostBar)));
+            double tau = (target > turbo ? 0.55 : 0.85) * spec.spool * tune.turboSize;
             turbo += (target - turbo) * DT / tau;
             boost = spec.boostBar * 1e5 * turbo * turbo;
-            if (lastThr - thrLP > 0.35 && boost > 0.22e5 && bovT <= 0 && spec.bov != Valve::None) {
+            if (lastThr - thrLP > 0.35 && boost > 0.22e5 && bovT <= 0 && spec.bov != Valve::None && !(web.mode && lagOn)) {
                 bovT = spec.bov == Valve::BlowOff ? 0.55 : 0.95;
                 bovAmp = clampd(boost / (spec.boostBar * 1e5), 0, 1); bovPhase = 0;
                 if (spec.bov == Valve::BlowOff) turbo *= 0.8;
@@ -731,12 +945,18 @@ private:
             // Roots blower with a bypass valve: it takes a moment to close (full boost) or open (none).
             const double wantBoost = smooth01(thr * 1.3) * clampd(r / red * 1.8, 0, 1);
             rootsBoost += (wantBoost - rootsBoost) * DT * (wantBoost > rootsBoost ? 7.0 : 10.0);
-            boost = spec.boostBar * 1e5 * rootsBoost;
+            boost = spec.boostBar * 1e5 * rootsBoost * tune.pulley;
         } else if (spec.blown == Blown::Centrifugal) {
             // Gear-driven impeller (9.2x crank on the Kawasaki H2): boost rises with the square of speed.
             const double x = clampd(r / red, 0, 1.05);
-            boost = std::min(spec.boostBar * 1e5, spec.boostBar * 1e5 * x * x * (0.15 + 0.85 * smooth01(thr * 1.35)));
+            boost = std::min(spec.boostBar * 1e5 * tune.pulley, spec.boostBar * 1e5 * tune.pulley * x * x * (0.15 + 0.85 * smooth01(thr * 1.35)));
         }
+        boost *= 0.80 + 0.20 * tune.intercooler;
+        if (web.mode && web.gearBoost && spec.blown == Blown::Turbo && gear > 0) {
+            const double factor = gear == 1 ? 0.60 : gear == 2 ? 0.78 : gear == 3 ? 0.90 : 1.0;
+            boost *= factor;
+        }
+        web.boost = boost / 1e5;
         double load = clampd(exFlow / exFlowRef, 0, 1);
         heat += (load - heat) * DT * 1.2;
     }
@@ -746,22 +966,25 @@ private:
     // ---- combustion ------------------------------------------------------------
     // Called once per cycle: decides how much heat this charge will release and when.
     void armCombustion(Cylinder& c) {
+        c.firing = false;
         if (c.dead) { c.burning = false; return; }            // lifters collapsed: no fuel, no spark, no breath
         const double n = clampd(rpm() / spec.redline, 0, 1);
         const double fresh = clampd(c.mf / std::max(c.m, 1e-9), 0, 1), residual = 1 - fresh;
         const double fuelMix = 2.55e6;                                   // J per kg of mixture
         double eff = 1, late = 0;
         c.burning = false;
+        if (web.mode && web.two && launchHold && limiting && spec.diesel) return;
 
         if (spec.diesel) {
             if (!ignition || catchT > 0 || fuelLimiting || jakeOn) return;
             if (spec.limitStyle != Limit::Soft && limiting) return;
+            if (web.mode && web.misfire && rng.uni() < 0.07 * (1 - 0.6 * pedal)) { ++web.missed; return; }
             double full = c.mf * 1.75e6;
             c.Q = full * std::min(1.0, thr) * (1 + spec.burnVar * (1 + 0.8 * coldNow) * rng.gauss()) * c.trim;
             if (softCut > 0) c.Q *= 1 - 0.92 * softCut;
             if (rpm() > spec.redline * 0.97) c.Q *= clampd((spec.redline * 1.03 - rpm()) / (spec.redline * 0.06), 0, 1);
             c.burnStart = -9 - 7 * n; c.burnDur = 62;
-            c.burning = c.Q > 0; c.xb = 0;
+            c.burning = c.Q > 0; c.firing = c.burning; c.xb = 0;
             c.mf *= 1 - 0.9 * clampd(c.Q / std::max(full, 1e-9), 0, 1);      // oxygen used up
             return;
         }
@@ -770,12 +993,17 @@ private:
         // Combustion is steadier at full load than at idle.
         const double steady = 1 - 0.65 * clampd(pPlenum / PATM, 0, 1);
         eff = 1 - 0.45 * dil + (spec.burnVar * steady * 1.4 + 0.16 * dil) * (1 + 0.7 * coldNow) * rng.gauss();
+        if (tune.lope > 0 && rpm() < spec.idle * 1.5) eff *= 1 - tune.lope * (0.12 + 0.38 * std::fabs(rng.gauss()));
+        if (tune.afr > 0) eff *= clampd(1 - std::fabs(tune.afr - 13.1) * 0.025, 0.72, 1.05);
+        if (tune.fuel > 0) eff *= tune.fuel == 1 ? 1.025 : tune.fuel == 2 ? 1.045 : 1.07;
         eff *= 1 - 0.08 * coldNow;                            // a cold charge burns weakly and unevenly
         if (softCut > 0) eff *= 1 - 0.92 * softCut;           // soft limiter: weaker and later, never a bang
         bool fire = spark && !fuelLimiting && !(rng.uni() < (dil - 0.62) * 0.9) && !(rng.uni() < tcCut * 0.5);
+        if (web.mode && web.misfire && fire && !spec.flap && rng.uni() < 0.09 * (1 - 0.6 * pedal)) { fire = false; ++web.missed; }
         if (lagOn && fire) { late = 38 + 20 * spec.antilag * rng.uni(); eff *= 0.55; }   // burn in the exhaust, spool the turbo
 
-        const double crack = crackleOn ? spec.crackle : 0.0;   // the driver's crackle switch
+        double crack = crackleOn ? spec.crackle : 0.0;   // the driver's crackle switch
+        if (web.mode && crack > 0 && fuelCut > 0) crack = std::min(1.0, crack * (0.55 + 0.9 * web.load));
         if (fire && fuelCut > 0) {
             // On the overrun a crackle tune fires a few cylinders very late, straight into the exhaust.
             if (rng.uni() < crack * 0.45 * fuelCut) { late = 48 + 25 * rng.uni(); eff *= 0.95; }
@@ -788,11 +1016,12 @@ private:
         c.Q = c.mf * fuelMix * clampd(eff, 0.1, 1.25) * c.trim * idleSpark;
         double adv = 9 + 17 * n + 6 * (1 - clampd(pPlenum / PATM, 0, 1)) - 6 * dil;
         if (spec.boostBar > 0) adv -= 5 * boost / (spec.boostBar * 1e5);
+        adv += tune.timing;
         if (softCut > 0) adv -= 42 * softCut;                 // retarded towards (and past) TDC
         if (lagOn) adv -= 18 * spec.antilag;
         c.burnStart = -adv + late;
         c.burnDur = spec.burnDur * (1 + 0.55 * dil) * (1 + 0.08 * steady * rng.gauss());
-        c.burning = true; c.xb = 0;
+        c.burning = c.firing = true; c.xb = 0;
         c.mf *= 0.02;                                                    // burnt: no longer fresh mixture
     }
 
@@ -864,14 +1093,15 @@ private:
         const double a = sh * norm;                                      // 0..720, 0 = firing TDC
         const double ph = a > 360 ? a - 720 : a;
         c.dead = deactOn && (c.idx % 2 == 1);                 // every second firing, so the rest stay even
+        if (c.lastPh < 0 && ph >= 0 && ignition && catchT <= 0 && !c.dead && c.firing) ++firings;
         if (c.lastPh < -75 && ph >= -75) armCombustion(c);
         valveTicks(c, a);
         c.lastPh = ph;
 
         // Phaser advance narrows with revs; a two-stage cam opens earlier, closes later and lifts more.
-        const double ivO = spec.ivo - vvtNow - 10 * vtecState, ivC = spec.ivc - vvtNow + 34 * vtecState;
-        const double exO = spec.evo - 0.6 * vvtNow - 12 * vtecState, exC = spec.evc - 0.6 * vvtNow + 30 * vtecState;
-        const double lift = (1 + 0.32 * vtecState) * (c.dead ? 0 : 1);
+        const double ivO = spec.ivo - vvtNow - 10 * vtecState - tune.cam, ivC = spec.ivc - vvtNow + 34 * vtecState + tune.cam;
+        const double exO = spec.evo - 0.6 * vvtNow - 12 * vtecState - tune.cam, exC = spec.evc - 0.6 * vvtNow + 30 * vtecState + tune.cam;
+        const double lift = (1 + 0.32 * vtecState + tune.cam * 0.006) * (c.dead ? 0 : 1);
 
         compress(c, volume(a), ph, dTheta, PATM, torque, knock);
         exhaustFlow(c, Aex * lift * opening(a, exO, exC));
@@ -910,6 +1140,7 @@ private:
         double a = thetaDeg - c.s.fireDeg;
         if (a < 0) a += 360;
         const double ph = a > 180 ? a - 360 : a;
+        if (c.lastPh < 0 && ph >= 0 && ignition && catchT <= 0 && !c.dead && c.firing) ++firings;
         if (c.lastPh < -75 && ph >= -75) armCombustion(c);
         c.lastPh = ph;
 
@@ -951,7 +1182,7 @@ private:
         pPlenum = clampd(pPlenum, 0.12 * PATM, 6 * PATM);
         throttleFlow += 0.02 * (-md - throttleFlow);
 
-        const double hiss = inNoise.lp(rng.bi()) * std::fabs(Ud) * duct.Z * 0.05;
+        const double hiss = inNoise.lp(rng.bi()) * std::fabs(Ud) * duct.Z * 0.012;   // intake rush, kept under the engine note
         const double back = -ductTip.lp(duct.outF) * 0.96;
         in = duct.outF + back + hiss;
         duct.send(duct.outB + duct.Z * Ud, back);
@@ -1005,7 +1236,7 @@ private:
                     // sample collapses the top end to a point inside the head.
                     double nzL = b.nL1.lp(rng.bi()); nzL -= b.nL2.lp(nzL);
                     double nzR = b.nR1.lp(rng.bi()); nzR -= b.nR2.lp(nzR);
-                    const double hs = flow * 0.085 * spec.exNoise;   // jet hiss: a fifth of the tone at full flow, negligible at idle
+                    const double hs = flow * 0.035 * spec.exNoise;   // jet hiss at the tips: edge on the tone, not a layer over it
                     exL += (rad + b.aL.lp(nzL * hs)) * b.panL;
                     exR += (rad + b.aR.lp(nzR * hs)) * b.panR;
                 }
@@ -1023,7 +1254,8 @@ private:
         // and only while the fuel is actually cut - it dies away before idle, like the real thing.
         double bur = 0;
         if (!spec.diesel && fuelCut > 0.3 && heat > 0.15) {
-            const double bf = 0.15 + 0.85 * spec.crackle;
+            const double history = web.mode ? 0.30 + 0.70 * web.load : 1;
+            const double bf = (0.15 + 0.85 * spec.crackle) * history;
             if (b.burEnv < 0.02 && rng.uni() < DT * 16.0 * bf * fuelCut) {
                 const double unit = Vd * 1.2;
                 b.burAmp = unit * 55000 * 0.07 * bf * (0.4 + 0.8 * rng.uni());
@@ -1033,8 +1265,8 @@ private:
         if (b.burEnv > 1e-3) { b.burEnv -= b.burEnv * DT / b.burTau; bur = clampd(b.burAmp * b.burEnv, -0.05, 0.16) * (1 + 0.35 * rng.bi()); }
         if (b.popEnv < 0.02) {
             const double unit = Vd * 1.2;
-            const double f = b.fuel / unit;
-            if (f > 0.15 && heat > 0.12 && rng.uni() < DT * std::min(f, 6.0) * 7.0 * (0.03 + 1.25 * spec.crackle * spec.crackle)) {   // only a tuned car bangs easily
+            const double f = b.fuel / unit, history = web.mode ? 0.30 + 0.70 * web.load : 1;
+            if (f > 0.15 && heat > 0.12 && rng.uni() < DT * std::min(f, 6.0) * 7.0 * (0.03 + 1.25 * spec.crackle * spec.crackle) * history) {   // only a tuned car bangs easily
                 b.popAmp = std::min(f, 4.0) * (0.25 + rng.uni()) * (0.45 + 0.55 * spec.crackle) * unit * 55000;
                 b.popEnv = b.popTail = 1; b.popRise = 0; b.popTau = 0.0010 + 0.0022 * rng.uni();
                 b.fuel *= 0.35;
@@ -1076,11 +1308,20 @@ private:
     // ---- crankshaft, clutch, gearbox, car -----------------------------------------------
     double ratio(int g) const {
         if (g <= 0) return 0;
+        if (spec.physical && spec.gearbox == Gearbox::CVT && !spec.ratios.empty()) return cvtRatio > 0 ? cvtRatio : spec.ratios.front();
         if (static_cast<int>(spec.ratios.size()) == spec.gears && g <= spec.gears)
-            return gTop * spec.ratios[g - 1] / spec.ratios.back();   // real ratios, same top-gear speed
+            return spec.physical ? spec.ratios[g - 1] : gTop * spec.ratios[g - 1] / spec.ratios.back();
         if (spec.gears == 1) return gTop;
         double u = static_cast<double>(spec.gears - g) / (spec.gears - 1);
         return gTop * std::pow(spec.spread, std::pow(u, 1.12));
+    }
+    double finalRatio(int g) const {
+        if (spec.physical && !spec.finalRatios.empty()) return spec.finalRatios[std::max(0, std::min(g - 1, static_cast<int>(spec.finalRatios.size()) - 1))];
+        return spec.physical && spec.finalDrive > 0 ? spec.finalDrive : 1;
+    }
+    double drivetrain(int g) const {
+        if (g <= 0) return 0;
+        return spec.physical ? ratio(g) * finalRatio(g) * (spec.transferIncluded ? 1 : spec.transfer) / ((spec.tire > 0 ? spec.tire : 2 * PI * 0.33) / (2 * PI)) : ratio(g);
     }
     void stepCrank(double gasTorque) {
         const double n = omega * 60 / (2 * PI) / spec.redline;
@@ -1088,6 +1329,19 @@ private:
         const double fmep = (0.55 + 0.45 * n + 0.75 * n * n) * 1e5 * spec.friction;
         const double strokes = spec.kind == Kind::TwoStroke ? 2 * PI : 4 * PI;
         double T = gasTorque;
+        if (spec.physical && !spec.torqueCurve.empty() && spec.torqueNm > 0) {
+            const double r = rpm(); double target = spec.torqueCurve.front().torque;
+            for (size_t i = 1; i < spec.torqueCurve.size(); ++i) {
+                const auto& a = spec.torqueCurve[i - 1]; const auto& b = spec.torqueCurve[i];
+                if (r <= b.rpm) { target = a.torque + (b.torque - a.torque) * clampd((r - a.rpm) / std::max(1.0, b.rpm - a.rpm), 0, 1); break; }
+                target = b.torque;
+            }
+            const double norm = std::max(1.0, spec.torqueNm), factor = clampd(target / norm, 0.30, 1.12);
+            T *= 0.65 + 0.35 * factor;
+        }
+        if (web.mode && web.spray) T *= 1.28;
+        if (tune.nitrous > 0 && pedal > 0.3 && rpm() > spec.idle * 1.3) T *= 1 + tune.nitrous;
+        if (tune.intercooler != 1) T *= 0.90 + 0.10 * tune.intercooler;
         double drag = fmep * vol / strokes * (1 + 0.35 * coldNow);   // cold oil and fuel drag
         if (spec.blown == Blown::Roots) drag += 0.10 * boost * vol / strokes * 4;
         T -= omega > 0.5 ? drag : drag * omega * 2;
@@ -1106,7 +1360,7 @@ private:
         } else {
             load = clutchTorque();
             const double driveScale = 0.94 * (spec.converter && gear > 0 && !locked ? convMult : 1.0);
-            stepCar(load * ratio(gear) * driveScale);
+            stepCar(load * drivetrain(gear) * driveScale * (web.mode && web.spray ? 1.12 : 1.0));
         }
         if (!holdRpm) omega = std::max(0.0, omega + (T - load) / spec.inertia * DT);
     }
@@ -1114,9 +1368,10 @@ private:
     // The clutch is a friction plate in series with a springy driveline. It locks once both
     // sides turn together, and slips when asked for more torque than it is clamped for.
     double clutchTorque() {
-        if (gear == 0) { twist = shaftT = 0; locked = false; return 0; }
+        if (gear == 0) { twist = shaftT = 0; locked = false; converterSlip = 0; return 0; }
         const double idleW = spec.idle * 2 * PI / 60, redW = spec.redline * 2 * PI / 60;
-        const double wg = wheel * ratio(gear), d = omega - wg;
+        const double wg = wheel * drivetrain(gear), d = omega - wg;
+        converterSlip = spec.converter ? clampd((omega - wg) / std::max(omega, 1.0), 0, 1) : 0;
         double engage = bite * (1 - smooth01(clutchPedal * 1.15));
         convMult = 1;
         if (spec.converter && !locked) {
@@ -1124,9 +1379,9 @@ private:
             // coupling point (~0.85 speed ratio, torque ratio 2.0 at stall falling to 1.0).
             // A lock-up clutch then ties pump and turbine together, as on a real automatic.
             const double sr = clampd(wg / std::max(omega, 0.001), 0, 1.25);
-            if (sr > 0.86 && bite > 0.9 && clutchPedal < 0.1 && vel > 3) locked = true;
+            if (sr > (spec.physical ? spec.converterLock : 0.86) && bite > 0.9 && clutchPedal < 0.1 && vel > 3) locked = true;
             else {
-                const double stallW = std::max(idleW * 2.4, redW * 0.27);
+                const double stallW = spec.physical && spec.converterStall > 0 ? spec.converterStall * 2 * PI / 60 : std::max(idleW * 2.4, redW * 0.27);
                 const double K = peakTorque / (stallW * stallW);
                 const double Tp = K * omega * omega;
                 convMult = sr < 0.85 ? 2.0 - 1.0 * (sr / 0.85) : 1.0;
@@ -1139,7 +1394,7 @@ private:
         if (locked && !shifting && (wg < idleW * 0.90 || (pedal < 0.03 && wg < idleW * 1.12))) locked = false;
         if (!locked) {                                                    // pulling away: hold the revs up and let it slip
             const double lift = std::pow(pedal, 1.3);
-            const double bitePoint = idleW * 1.42 * (1 - lift) + (idleW + 0.34 * (redW - idleW)) * lift;
+            const double bitePoint = idleW * 1.42 * (1 - lift) + (idleW + (spec.physical ? spec.clutchBite : 0.34) * (redW - idleW)) * lift;
             engage *= launchHold ? 0 : smooth01((omega - 0.82 * bitePoint) / (0.55 * bitePoint));
             if (std::fabs(d) < 0.012 * redW && wg > idleW * 1.15 && bite > 0.9 && clutchPedal < 0.1) locked = true;
         }
@@ -1160,15 +1415,37 @@ private:
         // Longitudinal load transfer (h/L ~ 0.20): accel loads the rear, braking unloads it.
         // Rear-wheel drive gains grip accelerating, front-wheel drive loses it, AWD keeps the total
         // (minus a little to tyre load sensitivity: a harder-loaded tyre gains grip less than in proportion).
-        const double ls = clampd(accel / 9.81, -1.2, 1.2) * 0.20;
-        double dynGrip = spec.grip * (spec.drive == Drive::Rear ? 1 + ls : spec.drive == Drive::Front ? 1 - ls : 1 - 0.25 * std::fabs(ls));
+        const double ls = clampd(accel / 9.81, -1.2, 1.2) * 0.20 * tune.suspension * tune.squat;
+        const double rear = 1 - tune.distribution, front = tune.distribution;
+        double dynGrip = spec.grip * (spec.drive == Drive::Rear ? 1 + ls * (0.5 + rear) : spec.drive == Drive::Front ? 1 - ls * (0.5 + front) : 1 - 0.25 * std::fabs(ls));
+        dynGrip *= 1 - (1 - tune.wheelspin) * 0.25 * clampd(std::fabs(slip) * 2, 0, 1);
+        if (web.mode) {
+            const double spinning = clampd(std::fabs(slip) * 1.8, 0, 1) * clampd(pedal * 1.4, 0, 1);
+            const double hot = std::max(0.0, web.heat - 0.72) / 0.28;
+            const double tire = web.tire == 2 ? 1.28 : web.tire == 1 ? 1.13 : 1.0;
+            const double cold = web.tire == 0 ? 0.83 + 0.17 * smooth01(web.heat / 0.35) : 0.72 + 0.28 * smooth01(web.heat / 0.35);
+            const double surface = web.surface == 1 ? 0.57 : web.surface == 2 ? 1.10 : web.surface == 3 ? 0.98 : web.surface == 4 ? 0.62 : 1.0;
+            const double wheelTarget = spec.drive == Drive::Rear && gear == 1 && pedal > 0.8 ? clampd((std::fabs(accel) - 4.5) / 7.0, 0, 0.65) : 0;
+            web.weight += (clampd(accel / 9.81, -1, 1) - web.weight) * DT * 3.0;
+            web.wheelie += (wheelTarget - web.wheelie) * DT * (wheelTarget > web.wheelie ? 3 : 7);
+            web.heat = clampd(web.heat + DT * (spinning * (0.025 + 0.085 * clampd(std::fabs(wheel - vel) / 18.0, 0, 1)) - 0.006 * (0.25 + web.heat) * (1 - spinning * 0.6)), 0, 1);
+            web.smoke = clampd(spinning * (0.2 + 0.8 * web.heat) * (web.tire == 2 ? 1.25 : 1), 0, 1);
+            const double sideTarget = spinning > 0.35 && (web.surface == 1 || web.surface == 4) ? clampd((spinning - 0.35) * 1.5, 0, 1) : 0;
+            web.sideways += (sideTarget - web.sideways) * DT * (sideTarget > web.sideways ? 1.5 : 5);
+            if (pedal < 0.35) web.sideways *= 1 - DT * 3;
+            dynGrip *= tire * cold * surface * (1 - hot * (web.tire == 2 ? 0.48 : 0.32)) * (1 - web.wheelie * 0.45) * (1 - web.sideways * 0.24) * (web.corner ? 0.92 : 1);
+        }
         dynGrip = clampd(dynGrip, 0.15, 2.4);
+        web.grip = dynGrip;
         tyreF = m * 9.81 * dynGrip * std::sin(1.5 * std::atan(8.5 * slip));
-        const double stop = brake * std::min(9.0, spec.grip * 10.5) * m;
-        const double top = spec.vmax / 3.6, dragK = spec.cdA > 0 ? 0.5 * 1.225 * spec.cdA : peakTorque * 0.85 * gTop / (top * top);
+        double stop = brake * std::min(9.0, spec.grip * 10.5) * m;
+        if (web.mode && web.rolling) stop *= 0.18;
+        const double top = spec.vmax / 3.6, dragK = (spec.cdA > 0 ? 0.5 * 1.225 * spec.cdA : peakTorque * 0.85 * (spec.physical ? drivetrain(spec.gears) : gTop) / (top * top)) * tune.drag;
         const double before = vel;
+        const double chute = web.mode && web.chute ? std::min(1.0, vel / 15.0) * 0.75 * m * 9.81 : 0;
         wheel += DT / mw * (drive - tyreF - 0.35 * stop * clampd(wheel * 8, 0, 1));
-        vel   += DT / m * (tyreF - 0.65 * stop * clampd(vel * 8, 0, 1) - 0.12 * m * clampd(vel * 4, 0, 1) - dragK * dragScale * vel * vel);
+        vel   += DT / m * (tyreF - 0.65 * stop * clampd(vel * 8, 0, 1) - 0.12 * m * clampd(vel * 4, 0, 1) - dragK * dragScale * vel * vel - chute);
+        if (web.mode && web.rolling && web.rollSpeed > 0) vel += (web.rollSpeed - vel) * DT * 2.0;
         if (wheel < 0) wheel = 0;
         if (vel < 0) vel = 0;
         accel += ((vel - before) / DT - accel) * DT * 12;                  // smoothed for the g-meter
@@ -1176,7 +1453,7 @@ private:
 
     // ---- valve train, block, starter, gears -----------------------------------------------
     void valveTicks(Cylinder& c, double a) {
-        if (c.dead) return;
+        if (c.dead || web.budget < 2) return;
         const double prev = c.lastPh < 0 ? c.lastPh + 720 : c.lastPh;
         if (spec.kind != Kind::FourStroke) return;
         const double n = 0.25 + rpm() / spec.redline;
@@ -1188,7 +1465,7 @@ private:
             if ((prevShaftT < 0 && shaftT >= 0) || (prevShaftT > 0 && shaftT <= 0)) lashT = 0.22;
             if (lashT > 0) {
                 lashT -= DT;
-                if (std::fabs(shaftT) > 0.12 * peakTorque) { clunk = std::max(clunk, 4.5 + 9.0 * clampd(std::fabs(shaftT) / (0.5 * peakTorque), 0, 1)); lashT = 0; }
+                if (std::fabs(shaftT) > 0.12 * peakTorque) { clunk = std::max(clunk, 4.5 + 9.0 * clampd(std::fabs(shaftT) / (0.5 * peakTorque), 0, 1)); if (web.mode) ++web.lash; lashT = 0; }
             }
         }
         prevShaftT = shaftT;
@@ -1206,7 +1483,7 @@ private:
             mech += s * 0.05 * clampd(omega / 20, 0, 1);
         }
         if (spec.gearWhine > 0 && gear > 0 && !spec.propeller) {            // straight-cut gears
-            phGear += wheel * gTop * (1.6 + 0.12 * gear) * 7.0 * DT;
+            phGear += wheel * (spec.physical ? drivetrain(gear) : gTop) * (1.6 + 0.12 * gear) * 7.0 * DT;
             if (phGear > 2 * PI) phGear -= 2 * PI * std::floor(phGear / (2 * PI));
             const double l = 0.3 + clampd(std::fabs(shaftT) / peakTorque, 0, 1);
             mech += (std::sin(phGear) + 0.4 * std::sin(2 * phGear)) * spec.gearWhine * l * 0.05 * clampd(vel / 25, 0, 1);
@@ -1215,7 +1492,7 @@ private:
     double roadSound() {
         if (muteExtras || spec.propeller) return 0;
         const double n = rng.bi(), sp = vel / 40;
-        double y = roadLp.lp(n) * 3.0 * std::min(1.5, sp);
+        double y = roadLp.lp(n) * 1.5 * std::min(1.3, sp) + windHp.hp(windLp.lp(n)) * 0.18 * std::min(sp * sp, 1.8);   // a whisper of tyres and air under the engine, never over it: uncapped speed-squared wind buried the engine under static
         // Tyres past their grip: scrub plus a wavering squeal.
         const double over = clampd((std::fabs(slip) - 0.16) * 4, 0, 1) * clampd(std::fabs(wheel - vel) / 2.0, 0, 1);
         sqEnv += (over - sqEnv) * DT * (over > sqEnv ? 25 : 12);
@@ -1233,13 +1510,16 @@ private:
             phTurbo += rps * (1 + 0.05 * wob) * DT; phTurbo -= std::floor(phTurbo);
             const double lvl = std::pow(turbo, 1.6) * (0.35 + 0.65 * thr);
             y += (std::sin(2 * PI * phTurbo) * 0.55 + 0.30 * std::sin(4 * PI * phTurbo)) * lvl * 0.075 * spec.whistle;
-            y += whLp.lp(rng.bi()) * lvl * turbo * 0.045 * spec.whistle;            // compressor rush
+            y += whLp.lp(rng.bi()) * lvl * turbo * 0.02 * spec.whistle;             // compressor rush
             if (bovT > 0) {
                 bovT -= DT;
                 double nz = bovLp.lp(rng.bi()); nz = bovHp.hp(nz);
                 if (spec.bov == Valve::BlowOff) {
                     const double t = 0.55 - bovT;
                     y += nz * bovAmp * std::exp(-t * 8.5) * (1 - std::exp(-t * 220)) * 0.95;
+                } else if (spec.bov == Valve::Recirc) {
+                    const double t = 0.95 - bovT;
+                    y += nz * bovAmp * std::exp(-t * 12) * (1 - std::exp(-t * 120)) * 0.12;
                 } else {                                                            // compressor surge: "stu-tu-tu"
                     const double t = 0.95 - bovT;
                     bovPhase += (27 - 15 * t) * DT; bovPhase -= std::floor(bovPhase);
@@ -1254,7 +1534,7 @@ private:
             const double p = 2 * PI * phBlower;
             const double lvl = clampd(boost / std::max(spec.boostBar * 1e5, 1.0), 0, 1) * (0.3 + 0.7 * thr);
             y += (std::sin(p) + 0.45 * std::sin(2 * p + 0.6) + 0.2 * std::sin(3 * p + 1.7)) * lvl * 0.09 * spec.whistle;
-            y += whLp.lp(rng.bi()) * lvl * 0.05 * spec.whistle;
+            y += whLp.lp(rng.bi()) * lvl * 0.025 * spec.whistle;
         } else {
             // Meshing rotors: pitch locked to the crank, loudness follows boost.
             phBlower += omega / (2 * PI) * 2.15 * 6 * (1 + 0.004 * wob) * DT; phBlower -= std::floor(phBlower);
@@ -1292,6 +1572,124 @@ static std::vector<double> even(int n, double cycle = 720) {
     std::vector<double> d;
     for (int i = 0; i < n; ++i) d.push_back(i * cycle / n);
     return d;
+}
+static std::vector<double> parseRatios(const char* text) {
+    std::vector<double> out; if (!text) return out;
+    while (*text) { char* end = nullptr; const double v = std::strtod(text, &end); if (end == text) break; if (v > 0) out.push_back(v); text = end; if (*text == ',') ++text; }
+    return out;
+}
+static void makeCurve(EngineSpec& s) {
+    s.torqueCurve.clear(); if (s.torqueNm <= 0 || s.powerRpm <= s.torqueRpm || s.redline < s.powerRpm) return;
+    const double atPower = std::min(s.torqueNm, s.powerHp * 745.7 / (2 * PI * s.powerRpm / 60));
+    const double first = std::min(s.idle, s.torqueRpm * 0.5), limit = s.redline == s.powerRpm;
+    const double fourth = limit ? s.torqueRpm + (s.powerRpm - s.torqueRpm) * 0.75 : s.powerRpm;
+    s.torqueCurve = {{first, s.torqueNm * (s.diesel ? 0.55 : 0.40)}, {s.torqueRpm * 0.60, s.torqueNm * 0.83},
+                     {s.torqueRpm, s.torqueNm}, {fourth, limit ? s.torqueNm + (atPower - s.torqueNm) * 0.75 : atPower},
+                     {s.redline, limit ? atPower : s.torqueNm * 0.74}};
+}
+static EngineSpec tunedSpec(EngineSpec s, const TunedCar& t) {
+    const auto baseFinals = s.finalRatios; const double baseFinal = s.finalDrive, baseTransfer = s.transfer; const bool baseIncluded = s.transferIncluded;
+    s.name = t.name; s.mass = t.mass; s.grip = t.grip; s.drive = static_cast<Drive>(t.drive); s.physical = true;
+    s.powerHp = t.hp; s.powerRpm = std::min(s.redline * 0.94, s.powerRpm + (s.diesel ? 150 : 400)); s.torqueNm = t.tq; s.torqueRpm = std::min(s.powerRpm * 0.82, s.torqueRpm + (s.diesel ? 150 : 350)); s.torqueScale = 1;
+    s.finalDrive = t.final; s.finalRatios = std::fabs(t.final - baseFinal) < 0.001 ? baseFinals : std::vector<double>{}; s.transfer = std::fabs(t.final - baseFinal) < 0.001 ? baseTransfer : 1; s.transferIncluded = std::fabs(t.final - baseFinal) < 0.001 ? baseIncluded : false; s.tire = t.tire; s.ratios = parseRatios(t.ratios); s.gears = static_cast<int>(s.ratios.size()); s.gearboxCode = t.gearbox; s.gearbox = static_cast<Gearbox>(t.gearboxType); s.converter = t.gearboxType == CarAuto; s.converterStall = t.gearboxType == CarAuto ? (s.diesel ? 1800 : 2400) : 0; s.shiftTime = t.shift; s.spool = t.spool > 0 ? t.spool : 0.8; s.shiftUp = 0.96; s.shiftDown = 0.65;
+    s.blown = t.base == -32 || std::strstr(t.name, "ProCharged") ? Blown::Centrifugal : (std::strstr(t.name, "Whipple") || std::strstr(t.name, "SC J") || std::strstr(t.name, "E85 Pulley") || std::strstr(t.name, "Demon") ? Blown::Roots : Blown::Turbo);
+    s.boostBar = t.boost; s.bov = s.blown == Blown::Turbo ? Valve::BlowOff : Valve::None; s.whistle = s.blown == Blown::Turbo ? 1.2 : 1.35;
+    s.launchCtl = t.two > 0; s.launchTarget = t.two; s.antilag = t.als; s.crackle = t.als > 0 ? std::max(s.crackle, 0.8) : s.crackle; s.limitStyle = t.limit == 1 ? Limit::Fuel : Limit::Spark; s.limiterHz = 18; s.limiterDuty = 0.65; s.limiterDrop = 0.023;
+    const char* limiter = std::strchr(t.limiter, '/'); const double limitRpm = limiter ? std::strtod(limiter + 1, nullptr) : 0; s.limiterRpm = limitRpm > 0 ? limitRpm : s.redline;
+    s.redline = s.limiterRpm; s.powerRpm = std::min(s.redline * 0.94, s.powerRpm); s.induction = t.fuelName; s.exhaustCharacter = t.exhaust; s.blurb = t.note;
+    if (std::strstr(t.name, "K20") || std::strstr(t.name, "K24")) { s.engineCode = std::strstr(t.name, "K24") ? "K24A2" : "K20A2"; if (std::strstr(t.name, "K24")) { s.litres = 2.354; s.bore = 87; s.stroke = 99; } else { s.litres = 1.998; s.bore = 86; s.stroke = 86; } }
+    if (std::strstr(t.name, "J32")) { s.engineCode = "J32A2"; s.litres = 3.210; s.bore = 89; s.stroke = 86; }
+    if (std::strstr(t.name, "J35")) { s.engineCode = "J35Z2"; s.litres = 3.471; s.bore = 89; s.stroke = 93; }
+    if (std::strstr(t.name, "AWD K") || std::strstr(t.name, "AWD Drag")) { s.engineCode = "K20A / K24 AWD swap"; s.litres = std::strstr(t.name, "AWD Drag") ? 2.354 : 1.998; s.bore = std::strstr(t.name, "AWD Drag") ? 87 : 86; s.stroke = std::strstr(t.name, "AWD Drag") ? 99 : 86; }
+    if (std::strstr(t.name, "20B")) { s.engineCode = "20B"; s.litres = 1.962; s.firingOrder = "1-2-3"; }
+    if (std::strstr(t.name, "4-Rotor")) { s.engineCode = "26B"; s.litres = 2.616; s.firingOrder = "1-3-2-4"; }
+    if (std::strstr(t.name, "compound")) s.engineCode = "6.7 compound diesel";
+    if (std::strstr(t.name, "Foxbody") || std::strstr(t.name, "No-Prep")) s.engineCode = "LM7 5.3 LS swap";
+    if (std::strstr(t.name, "Coyote")) s.engineCode = "Coyote 5.0";
+    if (std::strstr(t.name, "Whipple")) s.engineCode = "Trinity 5.8";
+    if (std::strstr(t.name, "Hellcat") || std::strstr(t.name, "Demon")) s.engineCode = "HEMI 6.2";
+    if (std::strstr(t.name, "GT-R") || std::strstr(t.name, "GTR")) s.engineCode = "RB26DETT";
+    if (std::strstr(t.name, "Viper")) s.engineCode = "V10 8.4";
+    if (std::strstr(t.name, "STI")) s.engineCode = "EJ207";
+    if (std::strstr(t.name, "Silvia")) s.engineCode = "SR20DET";
+    if (std::strstr(t.name, "Huracan")) s.engineCode = "L539";
+    if (std::strstr(t.name, "R8")) s.engineCode = "BUJ / CTYA";
+    if (s.bore > 0 && s.stroke > 0) s.boreStroke = s.bore / s.stroke;
+    if (t.fuel == 1) s.modern = true;
+    for (auto& p : s.exhaust) { p.len *= t.pipe; p.dia *= t.diameter; }
+    for (auto& c : s.cyl) c.headerLen *= t.pipe;
+    makeCurve(s); return s;
+}
+static int stockTemplate(const StockCar& c) {
+    switch (c.shape) {
+        case I4: return std::strstr(c.code, "4G63") ? (std::strstr(c.code, "MIVEC") ? 106 : 105) : (c.induction == CarTurbo ? 72 : (std::strstr(c.code, "F20C") ? 23 : (std::strstr(c.code, "B16") ? 82 : (std::strstr(c.code, "K20") ? 99 : 9))));
+        case I6: return std::strstr(c.code, "RB26") ? 22 : (std::strstr(c.code, "2JZ") || std::strstr(c.code, "1JZ") ? 21 : (std::strstr(c.code, "S54") || std::strstr(c.code, "S50") ? 35 : (c.category == CarDiesel ? 40 : (c.induction == CarTurbo ? 7 : 35))));
+        case V6: return std::strstr(c.code, "C30") || std::strstr(c.code, "C32") ? 45 : (std::strstr(c.code, "VG30") ? 94 : (std::strstr(c.code, "VQ") ? 109 : (std::strstr(c.code, "APB") || std::strstr(c.code, "ASJ") ? 93 : 44)));
+        case GmV8: return std::strstr(c.code, "LS1") ? 108 : (std::strstr(c.code, "LT4") || std::strstr(c.code, "LT5") || std::strstr(c.code, "LSA") ? 63 : 30);
+        case FordV8: return std::strstr(c.code, "Terminator") ? 62 : (std::strstr(c.code, "Trinity") ? 61 : 31);
+        case HemiV8: return 32; case AmgV8: return 33; case BmwV8: return std::strstr(c.code, "S65") ? 34 : 0;
+        case V8: return c.category == CarDiesel ? 41 : (std::strstr(c.code, "Predator") ? 60 : (std::strstr(c.code, "M840T") || std::strstr(c.code, "M838T") ? 2 : (c.induction == CarTurbo ? 78 : 0)));
+        case FlatV8: return std::strstr(c.code, "LT6") || std::strstr(c.code, "LT7") ? 64 : 2;
+        case V10: return 3; case OddV10: return std::strstr(c.code, "S85") ? 67 : (std::strstr(c.code, "BUJ") || std::strstr(c.code, "CTYA") ? 104 : 103); case V12: return 4;
+        case Boxer4: return 10; case Boxer6: return c.induction == CarTurbo ? (std::strstr(c.code, "930") || std::strstr(c.code, "M30") || std::strstr(c.code, "M64") ? 6 : 48) : 47;
+        case Rotary2: return c.induction == CarTurbo ? 28 : 11; case Rotary3: return 29; case Rotary4: return 29; case I5: return 8;
+    }
+    return 0;
+}
+static void applyStock(EngineSpec& s, const StockCar& c) {
+    s.name = c.name; s.engineCode = c.code; s.firingOrder = c.firing; s.blurb = c.note; s.physical = true; s.modern = c.category != CarDiesel || (std::strstr(c.code, "12V") == nullptr && std::strstr(c.code, "7.3") == nullptr);
+    s.litres = c.litres; s.bore = c.bore; s.stroke = c.stroke; s.compression = c.compression; s.idle = c.idle; s.redline = c.red;
+    s.powerHp = c.hp; s.powerRpm = c.hpR; s.torqueNm = c.tq; s.torqueRpm = c.tqR; s.torqueScale = 1;
+    if (c.bore > 0 && c.stroke > 0) s.boreStroke = c.bore / c.stroke;
+    s.mass = c.mass; s.grip = c.grip; s.drive = static_cast<Drive>(c.drive); s.tire = c.tire; s.finalDrive = c.final; s.finalRatios.clear(); s.transfer = 1; s.transferIncluded = false;
+    s.ratios = parseRatios(c.ratios); s.gears = static_cast<int>(s.ratios.size()); s.gearboxCode = c.gearbox; s.gearbox = static_cast<Gearbox>(c.gearboxType); s.converter = c.gearboxType == CarAuto;
+    s.shiftTime = c.gearboxType == CarDct ? 0.09 : c.gearboxType == CarSequential ? 0.075 : c.gearboxType == CarAuto ? 0.26 : 0.23;
+    s.converterStall = c.gearboxType == CarAuto ? (c.category == CarDiesel ? 1800 : 2200) : 0; s.clutchBite = 0.34; s.shiftUp = 0.96; s.shiftDown = 0.65; s.shiftCooldown = 0.30;
+    s.limiterRpm = c.red; s.limiterHz = c.category == CarDiesel ? 8 : 16; s.limiterDuty = 0.65; s.limiterDrop = 0.022; s.limitStyle = c.induction == CarTurbo || c.induction == CarRoots || c.category == CarDiesel ? Limit::Fuel : Limit::Spark;
+    s.launchCtl = c.gearboxType != CarManual; s.launchTarget = c.gearboxType == CarAuto ? 2400 : 3500; s.launchAt = 0.42;
+    s.blown = static_cast<Blown>(c.induction); s.boostBar = c.boost; s.spool = c.spool > 0 ? c.spool : 0.8; s.whistle = c.induction == CarTurbo ? 1.1 : c.induction == CarRoots ? 1.3 : 1.0;
+    s.bov = c.induction == CarTurbo ? (c.shape == Boxer4 ? Valve::Flutter : (std::strstr(c.code, "VQ") ? Valve::None : Valve::Recirc)) : Valve::None;
+    s.induction = c.induction == CarTurbo ? (std::strstr(c.note, "twin") || std::strstr(c.note, "Twin") ? "twin turbo; intercooler" : "single turbo; intercooler") : c.induction == CarRoots ? "supercharged; Roots / twin-screw" : c.induction == CarCentrifugal ? "centrifugal supercharger" : "naturally aspirated";
+    s.exhaustCharacter = c.note; s.diesel = c.category == CarDiesel; s.antilag = 0; s.crackle = c.category == CarDiesel ? 0 : (c.induction == CarTurbo ? 0.55 : c.shape == FlatV8 || c.shape == OddV10 ? 0.65 : 0.35);
+    s.rattle = c.category == CarDiesel ? 0.8 : 0.4; s.drone = c.category == CarDiesel ? 0.6 : 0.3; s.gearWhine = c.gearboxType == CarSequential ? 0.65 : 0.08;
+    s.inertia = c.category == CarDiesel ? 0.42 : c.shape == Rotary2 || c.shape == Rotary3 || c.shape == Rotary4 ? 0.11 : c.shape == I4 ? 0.12 : c.shape == I6 || c.shape == V6 ? 0.20 : c.shape == V8 || c.shape == GmV8 || c.shape == FordV8 || c.shape == HemiV8 || c.shape == AmgV8 ? 0.32 : 0.23;
+    s.burnVar = c.shape == Boxer4 ? 0.065 : c.category == CarDiesel ? 0.08 : 0.045;
+    s.vtecAt = std::strstr(c.code, "K20") || std::strstr(c.code, "B16") || std::strstr(c.code, "B18") || std::strstr(c.code, "H22") || std::strstr(c.code, "F20C") ? 5800 : 0;
+    s.vvt = std::strstr(c.code, "VVT") || std::strstr(c.code, "VANOS") || std::strstr(c.code, "VVEL") ? 28 : (c.shape == Boxer6 ? 18 : 0);
+    const int n = c.shape == I4 ? 4 : c.shape == I6 || c.shape == V6 || c.shape == Boxer6 ? 6 : c.shape == V8 || c.shape == GmV8 || c.shape == FordV8 || c.shape == BmwV8 || c.shape == AmgV8 || c.shape == HemiV8 || c.shape == FlatV8 ? 8 : c.shape == V10 || c.shape == OddV10 ? 10 : c.shape == V12 ? 12 : c.shape == I5 ? 5 : c.shape == Boxer4 ? 4 : 0;
+    if (n) {
+        std::vector<double> degrees = even(n); if (c.shape == OddV10) degrees = {0,54,144,198,288,342,432,486,576,630};
+        std::vector<int> banks; std::vector<double> headers;
+        for (int j = 0; j < n; ++j) {
+            const int cylinder = j + 1; int bank = 0;
+            if (c.shape == V6 || c.shape == V8 || c.shape == GmV8 || c.shape == FordV8 || c.shape == BmwV8 || c.shape == AmgV8 || c.shape == HemiV8 || c.shape == FlatV8 || c.shape == V10 || c.shape == OddV10 || c.shape == V12 || c.shape == Boxer6) bank = j % 2;
+            if (c.shape == GmV8 && std::strstr(c.firing, "1-8-7")) { const int gm[] = {0,1,0,1,1,0,1,0}; bank = gm[j]; }
+            if (c.shape == HemiV8) { const int hemi[] = {0,1,1,0,1,0,0,1}; bank = hemi[j]; }
+            if (c.shape == FordV8) { const int ford[] = {0,0,1,0,1,1,0,1}; bank = ford[j]; }
+            if (c.shape == BmwV8 && std::strstr(c.firing, "1-5-4-8")) { const int bmw[] = {0,1,0,1,1,0,1,0}; bank = bmw[j]; }
+            if (c.shape == V8 && std::strstr(c.firing, "1-5-4-8")) { const int banked[] = {0,1,0,1,1,0,1,0}; if (std::strstr(c.code, "Predator") || std::strstr(c.code, "M840T") || std::strstr(c.code, "M838T")) bank = j % 2; else bank = banked[j]; }
+            if (std::strstr(c.firing, "1-8-3-6-4-5-2-7")) { const int mclaren[] = {0,1,0,1,1,0,1,0}; bank = mclaren[j]; }
+            if (c.shape == Boxer4) bank = 0;
+            banks.push_back(bank); headers.push_back(c.shape == Boxer4 ? (j < 2 ? 0.50 + j * 0.08 : 1.35 + (j - 2) * 0.13) : 0.42 + (cylinder % 4) * 0.065 + (c.shape == I5 ? (j % 2) * 0.08 : 0));
+        }
+        s.cyl = layout(degrees, banks, headers); s.kind = Kind::FourStroke;
+    } else {
+        const int rotors = c.shape == Rotary2 ? 2 : c.shape == Rotary3 ? 3 : 4; const double phase = rotors == 2 ? 180 : rotors == 3 ? 120 : 90;
+        s.cyl.clear(); s.kind = Kind::Rotary; const int four[] = {0, 180, 90, 270}; for (int r = 0; r < rotors; ++r) for (int f = 0; f < 3; ++f) s.cyl.push_back({(rotors == 4 ? four[r] : r * phase) + f * 360.0, 0, 0.56 + r * 0.035, r});
+        std::sort(s.cyl.begin(), s.cyl.end(), [](const CylSpec& a, const CylSpec& b) { return a.header < b.header; });
+        s.burnDur = 66; s.breath = 1.08; s.headerDia = 0.052;
+    }
+    if (c.shape == Boxer4) { s.crossAfter = -1; s.crossMix = 0; }
+    if (c.shape == Boxer6) { s.crossAfter = 0; s.crossMix = 0.22; }
+    if (c.shape == I5) { s.steep = 1.25; s.exNoise = 1.3; }
+    if (c.shape == FlatV8) { s.steep = 1.2; s.exNoise = 1.25; }
+    if (c.shape == OddV10) { s.steep = 1.3; s.exNoise = 1.4; }
+    if (c.category == CarDiesel) { s.steep = 0.85; s.exNoise = 0.9; s.bov = Valve::None; }
+    if (c.gearboxType == CarDct && std::strstr(c.code, "L539")) { s.finalRatios = {4.89,3.94,3.94,4.89,4.89,3.94,3.94}; s.transfer = 1.06; s.transferIncluded = true; }
+    if (c.gearboxType == CarDct && std::strstr(c.code, "BUJ")) s.finalRatios = {4.458,3.588,3.588,4.458,4.458,3.588,3.588};
+    if (std::strstr(c.code, "CJX")) s.finalRatios = {4.77,4.77,4.77,4.77,3.44,3.44};
+    if (std::strstr(c.code, "26B")) s.firingOrder = "1-3-2-4";
+    makeCurve(s);
 }
 
 static std::vector<EngineSpec> makeEngines() {
@@ -2506,7 +2904,292 @@ static std::vector<EngineSpec> makeEngines() {
         s.airHz = 4699; s.exNoise = 1.51; s.ductLen = 0.40; s.mechLevel = 0.19;
     });
 
+
+    add("Honda B16B Type R", "1.6 L DOHC VTEC, Integra Type R, 8700 rpm", [](EngineSpec& s) {
+        s.cyl = layout(even(4), {0}, {0.50, 0.56, 0.53, 0.59});
+        s.litres = 1.6; s.boreStroke = 1.08; s.compression = 11.0; s.idle = 900; s.redline = 8700; s.inertia = 0.095;
+        s.breath = 1.18; s.evo = 122; s.evc = 382; s.ivo = 340; s.ivc = 598; s.burnVar = 0.035; s.vtecAt = 5800;
+        s.headerDia = 0.040; s.runnerLen = 0.38; s.plenum = 2.6;
+        s.exhaust = {{1.15, 0.050, 9000, 0.98}, {0.30, 0.110, 4200, 0.94}, {0.40, 0.050, 9000, 0.98}};
+        s.steep = 1.15; s.crackle = 0.3; s.inLevel = 0.50;
+        s.mass = 1070; s.vmax = 232; s.gears = 5; s.spread = 4.6; s.shiftTime = 0.22;
+        s.grip = 0.95; s.drive = Drive::Front; s.pedalTime = 0.14; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
+        s.airHz = 4600; s.exNoise = 0.8; s.ductLen = 0.50; s.mechLevel = 0.13;
+    });
+
+    add("Honda K24 Tuned", "2.4 L frank, cams and ITBs, the street K-swap", [](EngineSpec& s) {
+        s.cyl = layout(even(4), {0}, {0.58, 0.64, 0.61, 0.67});
+        s.litres = 2.4; s.boreStroke = 1.12; s.compression = 12.3; s.idle = 850; s.redline = 8300; s.inertia = 0.13;
+        s.breath = 1.22; s.evo = 118; s.evc = 388; s.ivo = 334; s.ivc = 604; s.burnVar = 0.045; s.vtecAt = 5500;
+        s.headerDia = 0.044; s.runnerLen = 0.17; s.plenum = 2.0;
+        s.exhaust = {{0.85, 0.055, 9000, 0.98}, {0.25, 0.120, 3800, 0.93}, {0.35, 0.055, 9000, 0.98}};
+        s.steep = 1.25; s.crackle = 0.5; s.inLevel = 0.62;
+        s.mass = 1240; s.vmax = 248; s.gears = 6; s.spread = 4.5; s.shiftTime = 0.20;
+        s.grip = 1.02; s.drive = Drive::Front; s.pedalTime = 0.13; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
+        s.airHz = 5200; s.exNoise = 1.05; s.ductLen = 0.27; s.mechLevel = 0.16;
+    });
+
+    add("Honda J35 V6", "3.5 L single-cam V6, the Accord hammer", [](EngineSpec& s) {
+        s.cyl = layout(even(6), {0, 1}, {0.56, 0.62, 0.58, 0.65, 0.60, 0.66});
+        s.litres = 3.5; s.boreStroke = 1.02; s.compression = 10.5; s.idle = 750; s.redline = 6900; s.inertia = 0.17;
+        s.breath = 1.08; s.evo = 122; s.evc = 382; s.ivo = 340; s.ivc = 600; s.burnVar = 0.04; s.vtecAt = 5000;
+        s.headerDia = 0.044;
+        s.exhaust = {{0.80, 0.060, 9000, 0.97}, {0.35, 0.130, 3800, 0.94}, {0.45, 0.056, 9000, 0.97}};
+        s.crossAfter = 1; s.crossMix = 0.35; s.steep = 1.0; s.crackle = 0.3;
+        s.inLevel = 0.55; s.mass = 1520; s.vmax = 252; s.gears = 5; s.shiftTime = 0.26;
+        s.grip = 0.95; s.drive = Drive::Front; s.pedalTime = 0.18; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Auto;
+        s.airHz = 5400; s.exNoise = 1.0; s.ductLen = 0.38; s.mechLevel = 0.20;
+    });
+
+    add("Honda H22A Prelude", "2.2 L DOHC VTEC, third cam lobe at 4800", [](EngineSpec& s) {
+        s.cyl = layout(even(4), {0}, {0.54, 0.60, 0.57, 0.63});
+        s.litres = 2.2; s.boreStroke = 1.14; s.compression = 10.6; s.idle = 800; s.redline = 7600; s.inertia = 0.12;
+        s.breath = 1.12; s.evo = 124; s.evc = 382; s.ivo = 342; s.ivc = 600; s.burnVar = 0.04; s.vtecAt = 4800;
+        s.headerDia = 0.042; s.runnerLen = 0.44; s.plenum = 3.4;
+        s.exhaust = {{1.00, 0.052, 9000, 0.98}, {0.30, 0.115, 4000, 0.94}, {0.40, 0.052, 9000, 0.98}};
+        s.steep = 1.1; s.crackle = 0.35; s.inLevel = 0.52;
+        s.mass = 1340; s.vmax = 240; s.gears = 5; s.spread = 4.4; s.shiftTime = 0.24;
+        s.grip = 0.95; s.drive = Drive::Front; s.pedalTime = 0.15; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
+        s.airHz = 4800; s.exNoise = 0.85; s.ductLen = 0.40; s.mechLevel = 0.15;
+    });
+
+    add("Honda F22C Turbo", "2.2 L S2000, homebuilt turbo at 8100", [](EngineSpec& s) {
+        s.cyl = layout(even(4), {0}, {0.58, 0.64, 0.61, 0.67});
+        s.litres = 2.2; s.boreStroke = 0.95; s.compression = 9.0; s.idle = 850; s.redline = 8100; s.inertia = 0.115;
+        s.breath = 1.15; s.evo = 122; s.evc = 384; s.ivo = 340; s.ivc = 600; s.burnVar = 0.04; s.vtecAt = 6000;
+        s.headerDia = 0.044;
+        s.exhaust = {{0.15, 0.050, 3000, 0.80}, {1.45, 0.070, 7200, 0.97}, {0.40, 0.140, 2700, 0.93}, {0.45, 0.070, 7200, 0.97}};
+        s.steep = 1.2; s.crackle = 0.65;
+        s.blown = Blown::Turbo; s.boostBar = 1.0; s.spool = 0.8; s.whistle = 1.15; s.bov = Valve::BlowOff;
+        s.inLevel = 0.58; s.mass = 1320; s.vmax = 262; s.gears = 6; s.spread = 4.3; s.shiftTime = 0.22;
+        s.grip = 1.05; s.pedalTime = 0.14; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
+        s.airHz = 6000; s.exNoise = 1.15; s.ductLen = 0.34; s.mechLevel = 0.16;
+    });
+
+    add("Cammed Big-Block V8", "7.4 L 454, big cam lope, side-exit bark", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1, 1, 0, 1, 0, 0, 1}, {0.70, 0.86, 0.64, 0.92, 0.78, 0.68, 0.95, 0.74});
+        s.litres = 7.4; s.boreStroke = 1.08; s.compression = 10.8; s.idle = 650; s.redline = 6300; s.inertia = 0.46;
+        s.breath = 1.18; s.evo = 112; s.evc = 392; s.ivo = 330; s.ivc = 606; s.burnVar = 0.06;
+        s.headerDia = 0.050; s.runnerLen = 0.28;
+        s.exhaust = {{0.95, 0.068, 9000, 0.98}, {0.45, 0.150, 3400, 0.94}, {0.50, 0.064, 9000, 0.98}};
+        s.crossAfter = 0; s.crossMix = 0.5; s.steep = 1.3; s.crackle = 0.5;
+        s.inLevel = 0.52; s.mass = 1780; s.vmax = 272; s.gears = 4; s.spread = 3.4; s.shiftTime = 0.30;
+        s.grip = 0.95; s.pedalTime = 0.18;
+        s.gearbox = Gearbox::Manual;
+        s.airHz = 5600; s.exNoise = 1.35; s.ductLen = 0.40; s.mechLevel = 0.22;
+    });
+
+    add("Procharged Coyote", "5.0 L Coyote, centrifugal blower, 7600 rpm", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1, 1, 0, 1, 0, 0, 1}, {0.63, 0.77, 0.66, 0.84, 0.72, 0.60, 0.89, 0.70});
+        s.litres = 5.0; s.boreStroke = 0.93; s.compression = 10.5; s.idle = 750; s.redline = 7600; s.inertia = 0.30;
+        s.breath = 1.15; s.evo = 120; s.evc = 386; s.ivo = 338; s.ivc = 602; s.burnVar = 0.04;
+        s.headerDia = 0.048; s.runnerLen = 0.24; s.plenum = 3.2;
+        s.exhaust = {{0.85, 0.060, 9000, 0.98}, {0.30, 0.130, 3600, 0.94}, {0.45, 0.058, 9000, 0.98}};
+        s.crossAfter = 0; s.crossMix = 0.45; s.steep = 1.25; s.crackle = 0.55;
+        s.blown = Blown::Centrifugal; s.boostBar = 0.75; s.spool = 0.7; s.whistle = 1.25;
+        s.inLevel = 0.60; s.mass = 1660; s.vmax = 290; s.gears = 6; s.spread = 4.6; s.shiftTime = 0.20;
+        s.grip = 1.02; s.pedalTime = 0.15; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
+        s.airHz = 6200; s.exNoise = 1.2; s.ductLen = 0.36; s.mechLevel = 0.20;
+    });
+
+    add("Turbo LS 5.3 Street", "5.3 L junkyard LS, single turbo, no BOV", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1, 1, 0, 1, 0, 0, 1}, {0.66, 0.80, 0.70, 0.88, 0.76, 0.65, 0.92, 0.74});
+        s.litres = 5.3; s.boreStroke = 1.0; s.compression = 9.3; s.idle = 700; s.redline = 6900; s.inertia = 0.34;
+        s.breath = 1.12; s.evo = 118; s.evc = 388; s.ivo = 336; s.ivc = 600; s.burnVar = 0.05;
+        s.headerDia = 0.050;
+        s.exhaust = {{0.16, 0.060, 2800, 0.80}, {1.50, 0.085, 7000, 0.97}, {0.45, 0.160, 2600, 0.94}, {0.50, 0.080, 7000, 0.97}};
+        s.crossAfter = 0; s.crossMix = 0.4; s.steep = 1.3; s.crackle = 0.7;
+        s.blown = Blown::Turbo; s.boostBar = 1.1; s.spool = 0.95; s.whistle = 1.1; s.bov = Valve::Flutter;
+        s.inLevel = 0.55; s.mass = 1720; s.vmax = 278; s.gears = 6; s.spread = 4.8; s.shiftTime = 0.26;
+        s.grip = 1.0; s.pedalTime = 0.17; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Manual;
+        s.airHz = 5800; s.exNoise = 1.45; s.ductLen = 0.42; s.mechLevel = 0.21;
+    });
+
+    add("Hellcat Redeye Tuned", "6.2 L pulley and E85 tune, 700 hp of pops", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1, 1, 0, 1, 0, 0, 1}, {0.72, 0.85, 0.75, 0.90, 0.80, 0.70, 0.94, 0.78});
+        s.litres = 6.2; s.boreStroke = 1.09; s.compression = 9.6; s.idle = 680; s.redline = 7000; s.inertia = 0.40;
+        s.breath = 1.18; s.evo = 114; s.evc = 390; s.ivo = 332; s.ivc = 602; s.burnVar = 0.045;
+        s.headerDia = 0.054; s.runnerLen = 0.20; s.plenum = 3.8;
+        s.exhaust = {{0.80, 0.075, 9500, 0.98}, {0.40, 0.155, 3000, 0.94}, {0.50, 0.070, 9500, 0.98}};
+        s.crossAfter = 0; s.crossMix = 0.5; s.steep = 1.4; s.crackle = 0.85;
+        s.blown = Blown::Roots; s.boostBar = 1.55; s.whistle = 1.35;
+        s.inLevel = 0.66; s.mass = 2010; s.vmax = 330; s.gears = 8; s.spread = 5.4; s.shiftTime = 0.14;
+        s.grip = 1.08; s.pedalTime = 0.16; s.limitStyle = Limit::Fuel;
+        s.gearbox = Gearbox::Auto;
+        s.airHz = 6600; s.exNoise = 1.6; s.ductLen = 0.34; s.mechLevel = 0.24;
+    });
+
+    add("Supercharged 440", "7.2 L big-block Magnum, roots-blown street torque", [](EngineSpec& s) {
+        s.cyl = layout(even(8), {0, 1, 1, 0, 1, 0, 0, 1}, {0.72, 0.88, 0.66, 0.95, 0.80, 0.70, 0.98, 0.76});
+        s.litres = 7.2; s.boreStroke = 1.12; s.compression = 9.0; s.idle = 650; s.redline = 6100; s.inertia = 0.48;
+        s.breath = 1.12; s.evo = 112; s.evc = 394; s.ivo = 330; s.ivc = 606; s.burnVar = 0.055;
+        s.headerDia = 0.052;
+        s.exhaust = {{0.90, 0.072, 9000, 0.98}, {0.45, 0.155, 3300, 0.94}, {0.50, 0.066, 9000, 0.98}};
+        s.crossAfter = 0; s.crossMix = 0.45; s.steep = 1.35; s.crackle = 0.45;
+        s.blown = Blown::Roots; s.boostBar = 0.85; s.whistle = 1.15;
+        s.inLevel = 0.55; s.mass = 1820; s.vmax = 265; s.gears = 4; s.spread = 3.3; s.shiftTime = 0.30;
+        s.grip = 0.95; s.pedalTime = 0.18;
+        s.gearbox = Gearbox::Manual;
+        s.airHz = 5400; s.exNoise = 1.4; s.ductLen = 0.40; s.mechLevel = 0.23;
+    });
+
+    // Native street families: append only, so every existing engine ID and render is stable.
+    auto native = [&](int templateId, const char* name, const char* blurb, const std::function<void(EngineSpec&)>& tune) {
+        EngineSpec s = list[templateId]; s.name = name; s.blurb = blurb; s.physical = true; s.modern = true;
+        s.finalRatios.clear(); s.torqueCurve.clear(); s.ratios.clear(); s.finalDrive = 3.7; s.tire = 2.0; s.transfer = 1; s.transferIncluded = false;
+        s.limiterHz = 16; s.limiterDuty = 0.65; s.limiterDrop = 0.022; s.rattle = 0.4; s.drone = 0.3;
+        tune(s); if (s.bore > 0 && s.stroke > 0) s.boreStroke = s.bore / s.stroke;
+        if (s.engineCode == "LSX 454" || s.engineCode == "LS1" || s.engineCode == "LM7") {
+            const int banks[] = {0, 1, 0, 1, 1, 0, 1, 0}; for (int c = 0; c < 8 && c < static_cast<int>(s.cyl.size()); ++c) s.cyl[c].bank = banks[c];
+        }
+        if (s.engineCode == "6.7 Scorpion") {
+            const int banks[] = {0, 0, 1, 0, 1, 1, 0, 1}; for (int c = 0; c < 8 && c < static_cast<int>(s.cyl.size()); ++c) s.cyl[c].bank = banks[c];
+        }
+        if (s.ratios.empty()) s.ratios = {3.5, 2.2, 1.55, 1.18, 1.0, 0.78};
+        s.gears = static_cast<int>(s.ratios.size());
+        if (s.engineCode == "2JZ-GE") s.blown = Blown::None;
+        if (s.engineCode == "6BT / 12V") s.modern = false;
+        if (s.torqueCurve.empty() && s.torqueNm > 0) {
+            s.torqueCurve = {{s.idle, s.torqueNm * 0.40}, {s.torqueRpm * 0.60, s.torqueNm * 0.83}, {s.torqueRpm, s.torqueNm},
+                             {s.powerRpm > 0 ? s.powerRpm : s.redline * 0.86, s.powerHp > 0 ? s.powerHp * 745.7 / (2 * PI * (s.powerRpm > 0 ? s.powerRpm : s.redline * 0.86) / 60) : s.torqueNm * 0.90},
+                             {s.redline, s.torqueNm * 0.74}};
+        }
+        list.push_back(s);
+    };
+    auto dimensions = [](EngineSpec& s, double l, double b, double st, double c, double idle, double red, double hp, double hpR, double tq, double tqR) {
+        s.litres = l; s.bore = b; s.stroke = st; s.compression = c; s.idle = idle; s.redline = red; s.powerHp = hp; s.powerRpm = hpR; s.torqueNm = tq; s.torqueRpm = tqR;
+    };
+    auto trans = [](EngineSpec& s, std::initializer_list<double> r, double f, double tire, Gearbox g, double time, const char* code) {
+        s.ratios = r; s.finalDrive = f; s.tire = tire; s.gearbox = g; s.shiftTime = time; s.converter = g == Gearbox::Auto; s.gearboxCode = code;
+    };
+    auto pipes = [](EngineSpec& s, double factor, double dia, double noise) {
+        for (auto& p : s.exhaust) { p.len *= factor; p.dia *= dia; } for (auto& c : s.cyl) c.headerLen *= factor; s.exNoise = noise;
+    };
+    native(10, "Subaru EJ257 STI", "2.457 L boxer, unequal headers, 300 hp / 407 Nm", [&](EngineSpec& s) {
+        dimensions(s, 2.457, 99.5, 79, 8.2, 750, 7000, 300, 6000, 407, 4000); s.engineCode = "EJ257"; s.firingOrder = "1-3-2-4"; s.induction = "single turbo, intercooler"; s.exhaustCharacter = "unequal-length boxer rumble, flutter";
+        s.cyl = layout({0, 180, 360, 540}, {0, 1, 0, 1}, {0.30, 0.74, 0.32, 0.77}); s.blown = Blown::Turbo; s.boostBar = 0.95; s.spool = 0.8; s.bov = Valve::Flutter; s.drive = Drive::All; s.crackle = 0.65; s.burnVar = 0.055; s.limiterHz = 18; s.limitStyle = Limit::Fuel; pipes(s, 1.08, 1.02, 1.18);
+        trans(s, {3.636, 2.375, 1.761, 1.346, 0.971, 0.756}, 3.900, 2.04, Gearbox::Manual, 0.25, "TY856 6MT");
+    });
+    native(44, "Audi APB Biturbo", "2.671 L 90-degree V6, twin K03, 250 hp / 350 Nm", [&](EngineSpec& s) {
+        dimensions(s, 2.671, 81, 86.4, 9.3, 750, 6800, 250, 5800, 350, 1850); s.engineCode = "APB"; s.firingOrder = "1-4-3-6-2-5"; s.induction = "parallel K03 turbos, intercoolers"; s.exhaustCharacter = "raspy compact V6, twin turbo whistle";
+        s.cyl = layout({0, 120, 240, 360, 480, 600}, {0, 1, 0, 1, 0, 1}, {0.36, 0.52, 0.40, 0.56, 0.39, 0.54}); s.blown = Blown::Turbo; s.boostBar = 0.75; s.spool = 0.62; s.bov = Valve::Recirc; s.drive = Drive::All; s.crackle = 0.45; s.limitStyle = Limit::Fuel; pipes(s, 1.12, 1.03, 1.13);
+        trans(s, {3.500, 1.889, 1.231, 0.967, 0.806, 0.684}, 4.111, 2.02, Gearbox::Manual, 0.24, "01E 6MT");
+    });
+    native(44, "Nissan VG30DETT", "2.960 L V6, parallel twins, 300 hp / 384 Nm", [&](EngineSpec& s) {
+        dimensions(s, 2.960, 87, 83, 8.5, 750, 7000, 300, 6400, 384, 3600); s.engineCode = "VG30DETT"; s.firingOrder = "1-2-3-4-5-6"; s.induction = "parallel twins, twin intercoolers"; s.exhaustCharacter = "smooth V6, twin spool and a metallic rasp";
+        s.cyl = layout(even(6), {0, 1, 0, 1, 0, 1}, {0.42, 0.55, 0.44, 0.57, 0.43, 0.56}); s.blown = Blown::Turbo; s.boostBar = 0.8; s.spool = 0.9; s.bov = Valve::Recirc; s.limitStyle = Limit::Fuel; pipes(s, 1.06, 1.08, 1.08);
+        trans(s, {3.214, 1.925, 1.302, 1.0, 0.752}, 3.692, 2.00, Gearbox::Manual, 0.26, "RS5R30A 5MT");
+    });
+    native(44, "Toyota 2GR-FE", "3.456 L 60-degree V6, 268 hp / 336 Nm", [&](EngineSpec& s) {
+        dimensions(s, 3.456, 94, 83, 10.8, 700, 6500, 268, 6200, 336, 4700); s.engineCode = "2GR-FE"; s.firingOrder = "1-2-3-4-5-6"; s.induction = "naturally aspirated, port injection; turbo build optional"; s.exhaustCharacter = "smooth low V6, restrained exhaust, front-drive drone";
+        s.cyl = layout(even(6), {0, 1, 0, 1, 0, 1}, {0.48, 0.50, 0.47, 0.52, 0.49, 0.51}); s.blown = Blown::None; s.vvt = 35; s.drive = Drive::Front; s.crackle = 0.15; s.limitStyle = Limit::Soft; s.limiterHz = 11; pipes(s, 1.14, 0.95, 0.92);
+        trans(s, {3.300, 1.900, 1.420, 1.000, 0.713, 0.609}, 3.685, 2.04, Gearbox::Auto, 0.30, "U660E 6AT"); s.converterStall = 2250;
+    });
+    native(41, "Duramax LBZ", "6.599 L V8 diesel, VGT, 360 hp / 881 Nm", [&](EngineSpec& s) {
+        dimensions(s, 6.599, 103, 99, 16.8, 700, 3250, 360, 3200, 881, 1600); s.engineCode = "LBZ"; s.firingOrder = "1-2-7-8-4-5-6-3"; s.induction = "Garrett VGT, common rail"; s.exhaustCharacter = "deep diesel clatter, VGT whistle, truck resonance";
+        s.cyl = layout({0, 90, 180, 270, 360, 450, 540, 630}, {0, 1, 0, 1, 0, 1, 0, 1}, {0.45, 0.56, 0.46, 0.58, 0.47, 0.55, 0.48, 0.57}); s.blown = Blown::Turbo; s.boostBar = 1.3; s.spool = 1.25; s.whistle = 1.8; s.limitStyle = Limit::Fuel; s.limiterHz = 8; s.rattle = 0.8; pipes(s, 1.25, 1.12, 0.85);
+        trans(s, {3.094, 1.809, 1.406, 1.000, 0.711, 0.614}, 3.73, 2.40, Gearbox::Auto, 0.32, "Allison 1000 6AT"); s.converterStall = 1700;
+    });
+    native(84, "Honda J32A2 TL", "3.210 L SOHC VTEC, 260 hp / 315 Nm", [&](EngineSpec& s) {
+        dimensions(s, 3.210, 89, 86, 10.5, 750, 7000, 260, 6200, 315, 4500); s.engineCode = "J32A2"; s.firingOrder = "1-4-2-5-3-6"; s.induction = "naturally aspirated, SOHC VTEC"; s.exhaustCharacter = "single-cam V6, hard VTEC transition";
+        s.cyl = layout(even(6), {0, 1, 0, 1, 0, 1}, {0.42, 0.48, 0.44, 0.50, 0.43, 0.49}); s.vtecAt = 4800; s.limitStyle = Limit::Fuel; s.drive = Drive::Front; pipes(s, 0.95, 1.04, 1.14);
+        trans(s, {3.933, 2.478, 1.700, 1.250, 0.975, 0.770}, 3.285, 2.00, Gearbox::Manual, 0.24, "6MT Type-S");
+    });
+    native(84, "Honda J35Z2 Accord", "3.471 L SOHC i-VTEC, 271 hp / 344 Nm", [&](EngineSpec& s) {
+        dimensions(s, 3.471, 89, 93, 10.5, 750, 6900, 271, 6200, 344, 5000); s.engineCode = "J35Z2"; s.firingOrder = "1-4-2-5-3-6"; s.induction = "naturally aspirated, SOHC i-VTEC"; s.exhaustCharacter = "deeper J-series V6, low cabin drone";
+        s.cyl = layout(even(6), {0, 1, 0, 1, 0, 1}, {0.50, 0.55, 0.51, 0.57, 0.52, 0.56}); s.vtecAt = 4900; s.drive = Drive::Front; s.limitStyle = Limit::Fuel; s.rattle = 0.65; pipes(s, 1.12, 1.06, 1.18);
+        trans(s, {3.933, 2.478, 1.700, 1.250, 0.976, 0.771}, 3.550, 2.04, Gearbox::Manual, 0.25, "Accord V6 6MT");
+    });
+    native(74, "Honda K20A2", "1.998 L i-VTEC, 200 hp / 193 Nm", [&](EngineSpec& s) {
+        dimensions(s, 1.998, 86, 86, 11.0, 750, 8200, 200, 7400, 193, 6000); s.engineCode = "K20A2"; s.firingOrder = "1-3-4-2"; s.induction = "naturally aspirated, i-VTEC"; s.exhaustCharacter = "crisp K-series intake, high-cam scream";
+        s.cyl = layout(even(4), {0}, {0.32, 0.39, 0.34, 0.42}); s.blown = Blown::None; s.vtecAt = 5800; s.limitStyle = Limit::Fuel; s.drive = Drive::Front; s.crackle = 0.30; pipes(s, 0.92, 1.02, 0.88);
+        trans(s, {3.266, 2.130, 1.517, 1.147, 0.921, 0.738}, 4.389, 1.94, Gearbox::Manual, 0.20, "X2M5 6MT");
+    });
+    native(83, "Honda K24A2", "2.354 L i-VTEC, 200 hp / 225 Nm", [&](EngineSpec& s) {
+        dimensions(s, 2.354, 87, 99, 10.5, 750, 7600, 200, 6800, 225, 4500); s.engineCode = "K24A2"; s.firingOrder = "1-3-4-2"; s.induction = "naturally aspirated, i-VTEC"; s.exhaustCharacter = "torquey K-series, intake honk, midrange drone";
+        s.cyl = layout(even(4), {0}, {0.40, 0.46, 0.43, 0.49}); s.blown = Blown::None; s.vtecAt = 6000; s.limitStyle = Limit::Fuel; s.drive = Drive::Front; s.rattle = 0.55; pipes(s, 1.06, 1.04, 0.96);
+        trans(s, {3.266, 1.880, 1.354, 1.027, 0.825, 0.659}, 4.764, 1.94, Gearbox::Manual, 0.22, "ASU5 6MT");
+    });
+    native(74, "Honda K20A Type R", "1.998 L JDM i-VTEC, 220 PS / 206 Nm", [&](EngineSpec& s) {
+        dimensions(s, 1.998, 86, 86, 11.5, 750, 8600, 220, 8000, 206, 7000); s.engineCode = "K20A (DC5)"; s.firingOrder = "1-3-4-2"; s.induction = "naturally aspirated, i-VTEC"; s.exhaustCharacter = "sharp JDM high-cam wail, close-ratio gearbox";
+        s.cyl = layout(even(4), {0}, {0.31, 0.38, 0.33, 0.41}); s.blown = Blown::None; s.vtecAt = 6200; s.limitStyle = Limit::Fuel; s.drive = Drive::Front; s.crackle = 0.28; pipes(s, 0.88, 1.02, 0.94);
+        trans(s, {3.266, 2.130, 1.517, 1.212, 0.972, 0.780}, 4.764, 1.95, Gearbox::Manual, 0.18, "Y2M3 6MT");
+    });
+    native(89, "Chevrolet LSX 454", "7.4 L LSX crate V8, turbo street build", [&](EngineSpec& s) {
+        dimensions(s, 7.441, 104.8, 108, 9.0, 700, 6900, 700, 6300, 850, 4500); s.engineCode = "LSX 454"; s.firingOrder = "1-8-7-2-6-5-4-3"; s.induction = "single turbo; build-dependent boost"; s.exhaustCharacter = "deep large-displacement LS, open headers";
+        s.cyl = layout(even(8), {0, 1, 0, 1, 0, 1, 0, 1}, {0.70, 0.86, 0.75, 0.93, 0.73, 0.88, 0.77, 0.95}); s.inertia = 0.40; s.boostBar = 1.6; s.crackle = 0.75; pipes(s, 1.14, 1.12, 1.42);
+        trans(s, {2.660, 1.780, 1.300, 1.000, 0.740, 0.500}, 3.73, 2.08, Gearbox::Manual, 0.22, "T56 6MT");
+    });
+    native(3, "Lamborghini 5.2 V10", "5.204 L odd-fire V10, 610 PS / 560 Nm", [&](EngineSpec& s) {
+        dimensions(s, 5.204, 84.5, 92.8, 12.7, 900, 8700, 610, 8250, 560, 6500); s.engineCode = "5.2 FSI / LP610"; s.firingOrder = "1-6-5-10-2-7-3-8-4-9"; s.induction = "naturally aspirated; UGR twin turbo variant"; s.exhaustCharacter = "odd-fire 54/90, metallic scream, valved exhaust";
+        s.cyl = layout({0, 54, 144, 198, 288, 342, 432, 486, 576, 630}, {0, 1, 0, 1, 0, 1, 0, 1, 0, 1}, {0.51, 0.58, 0.53, 0.61, 0.52, 0.59, 0.54, 0.62, 0.53, 0.60}); s.drive = Drive::All; s.limitStyle = Limit::Fuel; s.limiterHz = 23; s.crackle = 0.70; pipes(s, 0.98, 1.02, 1.65);
+        trans(s, {3.13, 2.59, 1.96, 1.24, 0.98, 0.98, 0.84}, 4.89, 2.17, Gearbox::DCT, 0.08, "LDF 7DCT"); s.finalRatios = {4.89, 3.94, 3.94, 4.89, 4.89, 3.94, 3.94}; s.transfer = 1.06; s.transferIncluded = true; s.launchCtl = true; s.launchTarget = 4500;
+    });
+    native(3, "Audi R8 5.2 V10", "5.204 L FSI V10, 525 PS / 530 Nm", [&](EngineSpec& s) {
+        dimensions(s, 5.204, 84.5, 92.8, 12.5, 850, 8700, 525, 8000, 530, 6500); s.engineCode = "BUJ / CTYA"; s.firingOrder = "1-6-5-10-2-7-3-8-4-9"; s.induction = "naturally aspirated; UGR twin turbo variant"; s.exhaustCharacter = "odd-fire V10, smoother R8 exhaust and flaps";
+        s.cyl = layout({0, 54, 144, 198, 288, 342, 432, 486, 576, 630}, {0, 1, 0, 1, 0, 1, 0, 1, 0, 1}, {0.57, 0.61, 0.58, 0.64, 0.59, 0.62, 0.60, 0.65, 0.59, 0.63}); s.drive = Drive::All; s.limitStyle = Limit::Fuel; s.limiterHz = 21; s.crackle = 0.55; pipes(s, 1.08, 0.98, 1.35);
+        trans(s, {3.133, 2.588, 1.880, 1.140, 0.898, 0.884, 0.653}, 4.458, 2.10, Gearbox::DCT, 0.09, "DL800 7DCT"); s.finalRatios = {4.458, 3.588, 3.588, 4.458, 4.458, 3.588, 3.588}; s.launchCtl = true; s.launchTarget = 4500;
+    });
+    native(73, "Mitsubishi 4G63 DSM", "1.997 L cast-iron turbo four, Eclipse GSX", [&](EngineSpec& s) {
+        dimensions(s, 1.997, 85, 88, 8.5, 750, 7200, 210, 6000, 290, 3000); s.engineCode = "4G63T DSM"; s.firingOrder = "1-3-4-2"; s.induction = "single turbo, intercooler"; s.exhaustCharacter = "cast-iron four, turbo chatter, raw exhaust";
+        s.cyl = layout(even(4), {0}, {0.35, 0.48, 0.39, 0.53}); s.drive = Drive::All; s.boostBar = 0.8; s.bov = Valve::Recirc; s.limitStyle = Limit::Fuel; pipes(s, 1.08, 1.02, 1.05);
+        trans(s, {3.083, 1.684, 1.115, 0.833, 0.666}, 4.929, 1.99, Gearbox::Manual, 0.25, "W5M33 AWD 5MT"); s.transfer = 1.090; s.transferIncluded = true;
+    });
+    native(73, "4G63 MIVEC Evo IX", "1.997 L Evo IX, 286 hp / 392 Nm", [&](EngineSpec& s) {
+        dimensions(s, 1.997, 85, 88, 8.8, 750, 7500, 286, 6500, 392, 3500); s.engineCode = "4G63 MIVEC"; s.firingOrder = "1-3-4-2"; s.induction = "single turbo, MIVEC"; s.exhaustCharacter = "aggressive four, turbo flutter, Evo exhaust";
+        s.vvt = 25; s.drive = Drive::All; s.limitStyle = Limit::Fuel; s.limiterHz = 20; pipes(s, 0.97, 1.06, 1.16);
+        trans(s, {2.785, 1.950, 1.444, 1.096, 0.761}, 4.529, 2.02, Gearbox::Manual, 0.24, "W5M51 5MT");
+    });
+    native(72, "SR20DET Redtop", "1.998 L S13/180SX, 205 PS / 275 Nm", [&](EngineSpec& s) {
+        dimensions(s, 1.998, 86, 86, 8.5, 750, 7200, 205, 6000, 275, 4000); s.engineCode = "SR20DET Redtop"; s.firingOrder = "1-3-4-2"; s.induction = "single turbo, T25"; s.exhaustCharacter = "raw SR chatter and blow-off flutter";
+        s.cyl = layout(even(4), {0}, {0.40, 0.49, 0.43, 0.52}); s.bov = Valve::Flutter; s.boostBar = 0.75; s.limitStyle = Limit::Fuel; pipes(s, 1.08, 1.02, 1.02);
+        trans(s, {3.321, 1.902, 1.308, 1.000, 0.759}, 4.083, 1.96, Gearbox::Manual, 0.25, "FS5W71C 5MT");
+    });
+    native(89, "Chevrolet LS1 5.7", "5.665 L Gen III V8, 350 hp / 365 lb-ft", [&](EngineSpec& s) {
+        dimensions(s, 5.665, 99, 92, 10.1, 700, 6500, 350, 5600, 495, 4400); s.engineCode = "LS1"; s.firingOrder = "1-8-7-2-6-5-4-3"; s.induction = "naturally aspirated; street turbo optional"; s.exhaustCharacter = "deep Aussie LS burble, open exhaust";
+        s.cyl = layout(even(8), {0, 1, 0, 1, 0, 1, 0, 1}, {0.64, 0.78, 0.68, 0.83, 0.66, 0.81, 0.70, 0.85}); s.blown = Blown::None; s.crackle = 0.55; pipes(s, 1.06, 1.04, 1.18);
+        trans(s, {2.66, 1.78, 1.30, 1.00, 0.74, 0.50}, 3.46, 2.05, Gearbox::Manual, 0.25, "T56 6MT");
+    });
+    native(44, "Nissan VQ35DE", "3.498 L 350Z V6, 287 hp / 371 Nm", [&](EngineSpec& s) {
+        dimensions(s, 3.498, 95.5, 81.4, 10.3, 750, 7000, 287, 6200, 371, 4800); s.engineCode = "VQ35DE"; s.firingOrder = "1-2-3-4-5-6"; s.induction = "naturally aspirated, variable intake"; s.exhaustCharacter = "smooth VQ six, metallic high-RPM rasp";
+        s.cyl = layout(even(6), {0, 1, 0, 1, 0, 1}, {0.43, 0.48, 0.45, 0.51, 0.44, 0.50}); s.limitStyle = Limit::Soft; s.limiterHz = 13; pipes(s, 0.98, 1.03, 1.05);
+        trans(s, {3.794, 2.324, 1.624, 1.271, 1.000, 0.794}, 3.538, 2.02, Gearbox::Manual, 0.23, "CD009 6MT");
+    });
+    native(40, "Cummins 6BT 12V", "5.883 L mechanical inline-six, 160 hp / 400 lb-ft", [&](EngineSpec& s) {
+        dimensions(s, 5.883, 102, 120, 17.5, 700, 3200, 160, 2500, 542, 1700); s.engineCode = "6BT / 12V"; s.firingOrder = "1-5-3-6-2-4"; s.induction = "mechanical P7100, single turbo"; s.exhaustCharacter = "12-valve clack, turbo whistle, diesel bark";
+        s.cyl = layout(even(6), {0}, {0.42, 0.51, 0.44, 0.54, 0.45, 0.53}); s.boostBar = 1.2; s.spool = 1.8; s.whistle = 1.75; s.limiterHz = 7; s.rattle = 0.9; pipes(s, 1.30, 1.13, 0.76);
+        trans(s, {5.61, 3.04, 1.67, 1.00, 0.73}, 3.54, 2.38, Gearbox::Manual, 0.35, "NV4500 5MT");
+    });
+    native(41, "Ford 6.7 Scorpion", "6.7 L Power Stroke V8 diesel, VGT", [&](EngineSpec& s) {
+        dimensions(s, 6.7, 99, 108, 16.2, 650, 4000, 400, 2800, 1085, 1600); s.engineCode = "6.7 Scorpion"; s.firingOrder = "1-3-7-2-6-5-4-8"; s.induction = "single VGT, common rail"; s.exhaustCharacter = "deep V8 diesel, turbo whistle, tow-rig drone";
+        s.cyl = layout(even(8), {0, 1, 0, 1, 0, 1, 0, 1}, {0.42, 0.51, 0.44, 0.53, 0.43, 0.52, 0.45, 0.54}); s.limiterHz = 9; s.rattle = 0.8; pipes(s, 1.20, 1.08, 0.78);
+        trans(s, {3.97, 2.32, 1.52, 1.15, 0.86, 0.67}, 3.55, 2.42, Gearbox::Auto, 0.32, "6R140 6AT"); s.converterStall = 1800;
+    });
+    native(89, "GM LM7 5.3 LS", "5.327 L iron-block LS, 295 hp / 335 lb-ft", [&](EngineSpec& s) {
+        dimensions(s, 5.327, 96, 92, 9.5, 700, 6200, 295, 5200, 454, 4000); s.engineCode = "LM7"; s.firingOrder = "1-8-7-2-6-5-4-3"; s.induction = "naturally aspirated; single turbo swap"; s.exhaustCharacter = "iron-block LS rumble, turbo spool";
+        s.cyl = layout(even(8), {0, 1, 0, 1, 0, 1, 0, 1}, {0.66, 0.82, 0.70, 0.88, 0.73, 0.84, 0.72, 0.90}); s.blown = Blown::None; s.crackle = 0.60; pipes(s, 1.04, 1.06, 1.22);
+        trans(s, {2.66, 1.78, 1.30, 1.00, 0.74, 0.50}, 3.73, 2.04, Gearbox::Manual, 0.25, "T56 6MT");
+    });
+    native(21, "Toyota 2JZ-GE", "2.997 L naturally aspirated inline-six, 225 hp", [&](EngineSpec& s) {
+        dimensions(s, 2.997, 86, 86, 10.0, 700, 7000, 225, 6000, 285, 4800); s.engineCode = "2JZ-GE"; s.firingOrder = "1-5-3-6-2-4"; s.induction = "naturally aspirated, VVT-i on later cars"; s.exhaustCharacter = "smooth inline-six, restrained NA exhaust";
+        s.blown = Blown::None; s.bov = Valve::None; s.vvt = 20; s.crackle = 0.25; s.limitStyle = Limit::Fuel; pipes(s, 1.02, 0.97, 0.92);
+        trans(s, {3.285, 1.894, 1.275, 1.000, 0.783}, 3.769, 2.02, Gearbox::Manual, 0.25, "W58 5MT");
+    });
+
+    for (const auto& c : stockCars) { EngineSpec s = list[stockTemplate(c)]; applyStock(s, c); list.push_back(s); }
     return list;
+}
+[[maybe_unused]] static std::vector<EngineSpec> makeTunedEngines(const std::vector<EngineSpec>& stock) {
+    std::vector<EngineSpec> out;
+    for (const auto& t : tunedCars) out.push_back(tunedSpec(stock[t.base < 0 ? -t.base - 1 : carEngineOffset + t.base], t));
+    return out;
 }
 
 // =============================================================================
@@ -2516,8 +3199,7 @@ static std::vector<EngineSpec> makeEngines() {
 enum class Mic { Outside = 0, EngineBay = 1, Cabin = 2 };
 [[maybe_unused]] static const char* micName(int m) { return m == 0 ? "Outside" : (m == 1 ? "Engine bay" : "Cabin"); }
 
-// On wasm (wasi-sdk, no threads) std::atomic<double> has no lock-free form and
-// the browser host is single-threaded, so plain values behind the same API.
+// The WASI reactor is single-threaded; use plain values where std::atomic<double> is not lock-free.
 #if defined(__wasm__)
 struct AtomicInt { int v = 0; AtomicInt(int x = 0) : v(x) {} int load() const { return v; } void store(int x) { v = x; } operator int() const { return v; } AtomicInt& operator=(int x) { v = x; return *this; } };
 struct AtomicDouble { double v = 0; AtomicDouble(double x = 0) : v(x) {} double load() const { return v; } void store(double x) { v = x; } operator double() const { return v; } AtomicDouble& operator=(double x) { v = x; return *this; } };
@@ -2530,6 +3212,7 @@ class Studio {
 public:
     AtomicInt mic{0};
     AtomicDouble volume{0.8};
+    bool separateLayers = false;  // web only; native and the legacy C ABI keep the original mix
 
     Studio() {
         const double len[4] = {0.0297, 0.0371, 0.0411, 0.0437};
@@ -2551,9 +3234,23 @@ public:
         for (double& h : fir) h /= sum;
     }
 
-    void render(Engine& e, float* out, int frames, double fade0 = 1, double fade1 = 1) {
+    void resetWeb() {
+        auto clearDelay = [](Delay& d) { std::fill(d.buf.begin(), d.buf.end(), 0.0f); d.w = 0; };
+        auto clearBiquad = [](Biquad& b) { b.z1 = b.z2 = 0; };
+        for (auto& d : fdn) clearDelay(d);
+        for (auto& d : ground) clearDelay(d);
+        clearDelay(centreDelay);
+        for (auto& f : fdLp) f.z = 0;
+        for (auto& f : dcOut) f.z = 0;
+        for (int c = 0; c < 2; ++c) { clearBiquad(boom[c]); clearBiquad(wall[c]); clearBiquad(exLp[c]); clearBiquad(exLpO[c]); clearBiquad(shelf[c]); clearBiquad(pres[c]); }
+        clearBiquad(inLp); clearBiquad(meLp); clearBiquad(inLpO); clearBiquad(meLpO);
+        std::memset(hist, 0, sizeof hist); pos = 0; env = 0; gain = 0.3; presDb = 0; limGain = 1; limPos = 0; std::memset(limHist, 0, sizeof limHist);
+    }
+
+    void render(Engine& e, float* out, int frames, double fade0 = 1, double fade1 = 1, float* layers = nullptr) {
         const int m = mic.load();
         const double vol = volume.load();
+        const bool withLayers = separateLayers || layers;
         {   // Tone follows load, not just pitch: presence under throttle, hollow on lift-off.
             const Telemetry tm = e.telemetry();
             const double rpmFrac = clampd(tm.rpm / e.spec.redline, 0, 1);
@@ -2564,18 +3261,27 @@ public:
             for (int k = 0; k < 2; ++k) {
                 double a, b, c, d; e.step(a, b, c, d);
                 hist[0][pos] = a; hist[1][pos] = b; hist[2][pos] = c; hist[3][pos] = d; hist[4][pos] = e.road;
+                if (withLayers) hist[5][pos] = e.layerBlower;
                 pos = (pos + 1) % TAPS;
             }
-            double s[5] = {0, 0, 0, 0, 0};
+            double s[6] = {0, 0, 0, 0, 0, 0};
             for (int i = 0; i < TAPS; ++i) {
                 int j = pos + i; if (j >= TAPS) j -= TAPS;
-                for (int q = 0; q < 5; ++q) s[q] += fir[i] * hist[q][j];
+                for (int q = 0; q < (withLayers ? 6 : 5); ++q) s[q] += fir[i] * hist[q][j];
             }
-            double L, R, wet, centre;
-            if (m == 0)      { centre = 0.55 * inLpO.run(s[2]) + 0.8 * meLpO.run(s[3]) + 0.6 * s[4]; L = 0.72 * exLpO[0].run(s[0]) + 0.30 * s[0] + centre; R = s[1] + centre; wet = 0.07; }
-            else if (m == 1) { centre = 1.5 * s[2] + 2.6 * s[3] + 0.3 * s[4]; L = 0.45 * exLp[0].run(s[0]) + centre; R = centre; wet = 0.10; }
-            else {
-                centre = 1.2 * inLp.run(s[2]) + 1.2 * meLp.run(s[3]) + 0.10 * s[2] + 0.8 * s[4];
+            const double intake = withLayers ? s[2] - s[5] : s[2];
+            double L, R, wet, centre, layerCentre;
+            if (m == 0) {
+                layerCentre = 0.55 * inLpO.run(s[2]) + 0.8 * meLpO.run(s[3]);
+                centre = separateLayers ? 0.6 * s[4] : layerCentre + 0.6 * s[4];
+                L = 0.72 * exLpO[0].run(s[0]) + 0.30 * s[0] + centre; R = s[1] + centre; wet = 0.07;
+            } else if (m == 1) {
+                layerCentre = 1.5 * s[2] + 2.6 * s[3];
+                centre = separateLayers ? 0.3 * s[4] : layerCentre + 0.3 * s[4];
+                L = 0.45 * exLp[0].run(s[0]) + centre; R = centre; wet = 0.10;
+            } else {
+                layerCentre = 1.2 * inLp.run(s[2]) + 1.2 * meLp.run(s[3]) + 0.10 * s[2];
+                centre = separateLayers ? 0.8 * s[4] : layerCentre + 0.8 * s[4];
                 L = wall[0].run(s[0]) * 0.85 + 0.05 * s[0] + centre; R = wall[1].run(s[1]) * 0.85 + 0.05 * s[1] + centre;
                 L += 0.9 * boom[0].run(L); R += 0.9 * boom[1].run(R); wet = 0.05;
             }
@@ -2605,6 +3311,12 @@ public:
             gain += (gTo < gain ? 0.004 : 0.0007) * (gTo - gain);
             const double fade = fade0 + (fade1 - fade0) * n / frames;
             L *= gain * vol * fade * 1.15; R *= gain * vol * fade * 1.15;
+            if (layers) {
+                const double scale = gain * vol * fade * 1.15;
+                layers[3 * n] = static_cast<float>(intake * scale);
+                layers[3 * n + 1] = static_cast<float>(s[3] * scale);
+                layers[3 * n + 2] = static_cast<float>(s[5] * scale);
+            }
             // Look-ahead limiter: samples wait 2 ms in a ring, so the gain can be pulled down
             // before a peak arrives instead of flattening it after the fact.
             limHist[0][limPos] = L; limHist[1][limPos] = R;
@@ -2625,7 +3337,7 @@ public:
 
 private:
     static constexpr int TAPS = 95;
-    double fir[TAPS]{}, hist[5][TAPS]{};
+    double fir[TAPS]{}, hist[6][TAPS]{};
     int pos = 0;
     Delay fdn[4], ground[2];
     double fl[4]{};

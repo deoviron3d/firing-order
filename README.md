@@ -1,8 +1,8 @@
 # Firing Order
 
-Eighty-two engines you can drive from your terminal. Every sound is simulated live in C++, with no audio samples and no third-party libraries.
+245 engines you can drive from your terminal. Every sound is simulated live in C++, with no recorded audio samples and no third-party libraries.
 
-![The dashboard with the Exotic V10 at 8,400 rpm](media/screenshot.png)
+![The terminal dashboard while driving the Grand Prix V10](media/screenshot.png)
 
 **Demo** (78 seconds, starts muted, so turn the sound on):
 
@@ -33,15 +33,16 @@ So the V8 burble comes from its firing order, and the boxer rumble from headers 
 
 | Type | Engines |
 |---|---|
-| **V engines** | Muscle V8, Supercharged V8, Flat-plane V8, Exotic V10, Grand Tourer V12, Grand Prix V10, Ferrari 360 V8, LS7 Corvette V8, Coyote 5.0 V8, Hellcat HEMI SC, AMG 6.2 V8, BMW S65 V8, Chevy 350 V8, Lexus 1UZ V8, Nissan VQ35 V6, Honda NSX V6, Alfa Busso V6, GT500 Predator SC, GT500 Trinity SC, Terminator Cobra SC, Corvette Z06 LT4, Corvette C8 Z06, GT-R VR38, BMW M5 S85, SLS AMG M159, 426 Hemi V8, McLaren F1 V12 |
-| **Sixes and fours** | Air-cooled Flat-six, Turbo Straight-six, Rally Five-cylinder, Hot Hatch Four, Boxer Four Turbo, 1.9 TDI, Honda F20C, 2JZ-GTE Turbo, RB26DETT, BMW S54 Six, BMW N54 Turbo, VW VR6, VW 2.0 TSI, Ford Barra Turbo, Porsche GT3 Flat-6, Porsche 911 Turbo, Jaguar XK Six, BMW B58 Turbo, AMG 2.0 Turbo Four, GR Yaris Turbo, BMW M4 S58 |
+| **V engines** | Muscle V8, Supercharged V8, Flat-plane V8, Exotic V10, Grand Tourer V12, Grand Prix V10, Ferrari 360 V8, LS7 Corvette V8, Coyote 5.0 V8, Hellcat HEMI SC, AMG 6.2 V8, BMW S65 V8, Chevy 350 V8, Lexus 1UZ V8, Nissan VQ35 V6, Honda NSX V6, Alfa Busso V6, GT500 Predator SC, GT500 Trinity SC, Terminator Cobra SC, Corvette Z06 LT4, Corvette C8 Z06, GT-R VR38, BMW M5 S85, SLS AMG M159, 426 Hemi V8, McLaren F1 V12, Honda J35 V6, Cammed Big-Block V8, Procharged Coyote, Turbo LS 5.3 Street, Hellcat Redeye Tuned, Supercharged 440 |
+| **Sixes and fours** | Air-cooled Flat-six, Turbo Straight-six, Rally Five-cylinder, Hot Hatch Four, Boxer Four Turbo, 1.9 TDI, Honda F20C, Honda B16B Type R, Honda H22A Prelude, Honda K24 Tuned, Honda F22C Turbo, 2JZ-GTE Turbo, RB26DETT, BMW S54 Six, BMW N54 Turbo, VW VR6, VW 2.0 TSI, Ford Barra Turbo, Porsche GT3 Flat-6, Porsche 911 Turbo, Jaguar XK Six, BMW B58 Turbo, AMG 2.0 Turbo Four, GR Yaris Turbo, BMW M4 S58 |
 | **Rotaries and oddballs** | Twin-rotor Rotary, 13B-REW Turbo, 20B Three-rotor, Bugatti W16, Fart Engine, Rotax Kart 125 |
 | **Bikes** | Cruiser V-twin, Superbike Four, Two-stroke Dirt Bike, Yamaha R1 CP4, Triumph 765 Triple, Aprilia RSV4, Kawasaki H2 SC, Mach IV Triple, GP250 Two-stroke, BMW Boxer Twin, Honda CB750 Four, Panigale V4 |
 | **Diesels and airborne** | Semi-truck Diesel, Cummins 5.9 Diesel, Power Stroke Diesel, Radial Aircraft, Fighter-plane V12, Lycoming Flat-4 |
+| **New native cars** | Silvia S13/S14/S15, 180SX, Skyline R32/R33/R34, 300ZX, 350Z/370Z, AE86, MR2, Celica GT-Four, Chaser/Aristo, NSX, S2000, Integra/Civic/Prelude, DSM/3000GT, GC8/GDB/EJ257, RX-7/8, Miata NA/NB/NC/ND, Cosmo 20B; Foxbody/SN95/Terminator, GT500, Camaro, Corvette, Hellcat/Redeye/Demon 170, Viper, TRX/Raptor, GNX/WS6, CTS-V/ATS-V; BMW M3/M2/M4/M5/1M, Audi RS2/RS4/RS6/TT RS/R8, Golf R32/R/GTI, Mercedes C63/E55/SLR, Porsche Turbo/GT3/RS/GT4, Ferrari F355/F430/458/488/F8, Lamborghini V10/V12, McLaren 720S/765LT/P1, Aston V12, Jaguar SVR, Volvo 850R, Saab Viggen, Genesis/Stinger/G70, Holden/Falcon, Patrol/Land Cruiser, Cummins/Duramax/Power Stroke, four-rotor custom. |
 
 ## Build
 
-You can also build it yourself from the one source file. With CMake, on any system:
+You can also build it yourself from source. With CMake, on any system:
 
 ```sh
 cmake -S . -B build
@@ -61,7 +62,7 @@ cl /O2 /std:c++17 /EHsc /utf-8 firing-order.cpp
 
 CMake puts the program in `build/`, or in `build\Release\` with Visual Studio. The direct commands put it in the current folder.
 
-The direct commands need `engine-core.hpp` in the same folder as `firing-order.cpp`: the header holds the simulation (sections 1–7), the `.cpp` is the terminal and audio front-end.
+The direct commands need `engine-core.hpp` in the same folder as `firing-order.cpp`: the header holds the simulation (sections 1–8), the `.cpp` is the terminal and audio front-end.
 
 Keep optimisation on. An unoptimised build may be too slow for live sound.
 
@@ -78,11 +79,14 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 | `Space` | Blip the throttle | `A` | Let it drive itself |
 | `0`-`9` | Hold a throttle position | `R` | Record to a WAV file |
 | `E` | Ignition | `+` `-` / `Q` | Volume / quit |
-| `F` | Race a rival car | `M` | Race mode |
-| `Y` | Traffic: the cars around you | `Q` | Quit |
+| `K` | Cold start | `J` | Exhaust crackle on/off |
+| `B` | Exhaust valve: open, shut, automatic | `F` / `M` | Race / race mode |
+| `Y` | Traffic: the cars around you |  |  |
 | `Esc` | Abandon the race |  |  |
 
 **Launch control:** in first gear, hold the brake and the gas together, then let go of the brake. Most of the cars and bikes have it.
+
+**Cold start:** press `K` to stop the engine and restart it cold. Changing engines starts the new one warm.
 
 **Racing:** press `M` to choose the race — quarter-mile, half-mile, or standing kilometre, against a normal rival, a razor-sharp PRO, or a ROOKIE — then `F` to stage. A rival car, roughly matched to your car's power, rolls up beside you. Three beeps, then green: a transbrake holds you while you build the revs, and GO launches you. The gap readout shows metres and elapsed time; listen, too — the rival is placed by distance **and Doppler**, so its pitch bends as the gap opens and closes: you can hear it pulling away or coming back. `Esc` abandons the race, `F` runs it again.
 
@@ -100,7 +104,7 @@ Press `Y` to swap the dashboard for a road seen from above. You drive in the mid
 - **Police:** stay over 100 km/h for a few seconds and a police car may come up behind you with its lights and siren. Stop for three seconds within 25 seconds and it gives you a warning; keep going and you get a fine.
 - **Sound:** each car's engine note comes from its own cylinders and rev range and bends as it passes (the Doppler shift). You hear tyre hiss, the police siren, and the thud of a crash.
 
-The traffic runs on the same simulation core as the engines (`engine-core.hpp`, section 8), so the web version does the same. The cars' engines are tone models, not the full simulation: sixteen full engines would take more processing than the one you drive. The engine you drive is still the full simulation.
+The traffic runs on the same simulation core as the engines (`engine-core.hpp`, section 8), and the web core exports it too, but the web page does not show it. The cars' engines are tone models, not the full simulation: sixteen full engines would take more processing than the one you drive. The engine you drive is still the full simulation.
 
 ## Write sound files
 
@@ -115,9 +119,9 @@ The traffic runs on the same simulation core as the engines (`engine-core.hpp`, 
 ./firing-order --test                       # check every engine on this computer
 ```
 
-## In a browser (experimental)
+## WebAssembly
 
-The simulation core also compiles to WebAssembly. The `web/` folder has a page with big touch pedals for phones: build the `.wasm` with `./web/build-wasm.sh` (needs wasi-sdk), serve the `web/` folder, and open it in your phone's browser. See [web/README.md](web/README.md).
+The same simulation is available as a WebAssembly module with a C ABI and a button-only browser host (AudioWorklet, microphones, reverb, HRTF rival and synthesized engine/component layers). The web-only street expansion adds 231 searchable builds (70 legacy, 131 stock and 30 tuned/custom builds), rival callouts, two-step, burnout, dig/roll races, 0–60/60–130/100–200 timers, ALS, nitrous and offline caching; the terminal’s original controls and 114 engine IDs are unchanged and existing ABI calls remain compatible. See [web/README.md](web/README.md) for build, preview and tests.
 
 ## Add your own engine
 
