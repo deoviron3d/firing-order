@@ -7,7 +7,7 @@
 //  terminal program can render samples for any host. The caller owns the
 //  audio device and calls fo_render() for each block.
 //
-//    int         fo_count()                  number of engines (114)
+//    int         fo_count()                  number of engines (245)
 //    const char* fo_name(int i)              engine i's name (0-based)
 //    float       fo_redline()                selected engine's redline
 //    int         fo_gearbox()                0 manual, 1 auto, 2 DCT, 3 sequential (-1 propeller)
@@ -222,7 +222,7 @@ void physicalBuild(EngineSpec& s, int i) {
         {6.700, 99, 108, 16.2, 400, 2800, 1085, 1600},
         {3.984, 92.26, 99.31, 8.8, 362, 5250, 533, 2000}, ls1
     };
-    static_assert(sizeof(rows) / sizeof(rows[0]) == streetBuildCount, "physical data must cover each street build");
+    static_assert(sizeof(rows) / sizeof(rows[0]) == legacyStreetBuildCount, "physical data must cover each legacy street build");
     const auto& p = rows[i];
     s.litres = p.litres; s.bore = p.bore; s.stroke = p.stroke; s.compression = p.compression;
     s.powerHp = p.power; s.powerRpm = p.powerRpm; s.torqueNm = p.torque; s.torqueRpm = p.torqueRpm; s.torqueScale = 1;
@@ -249,7 +249,10 @@ void physicalBuild(EngineSpec& s, int i) {
 
 EngineSpec buildSpec(int i) {
     const StreetBuild& b = streetBuilds[i];
-    EngineSpec s = specs()[b.base]; s.name = b.name; s.mass = b.mass; s.grip = b.grip; s.drive = static_cast<Drive>(b.drive); s.physical = true;
+    EngineSpec s = specs()[b.base];
+    if (b.stock >= 0) return s;
+    s.name = b.name; s.mass = b.mass; s.grip = b.grip; s.drive = static_cast<Drive>(b.drive); s.physical = true;
+    if (b.tuned) return tunedSpec(s, *b.tuned);
     physicalBuild(s, i);
     if (s.engineCode.empty()) {
         static const char* codes[] = {"2JZ-GTE", "RB26DETT", "RB26DETT", "VR38DETT", "VR38DETT", "K20A2", "13B-REW", "20B", "4G63", "4G63 MIVEC", "EJ257", "LM7", "HEMI 6.2", "HEMI Demon", "HEMI 6.2", "LS7", "LT4", "LT4", "S55", "S58", "DAZA", "APB", "K20A2", "K20A", "F22C", "RB25DET", "2JZ-GTE", "VG30DETT", "4G63T DSM", "5.2 FSI", "BUJ / CTYA", "6BT", "LBZ", "J32A2", "J35Z2", "SR20DET", "SR20DET", "RB25DET", "RB26DETT", "2JZ-GE", "VQ35DE", "C30A", "H22A", "B16B", "K24A2", "G16E-GTS", "Predator", "Trinity", "Terminator", "Coyote", "LSX 454", "LT2", "LT6", "440 Magnum", "S54", "S65", "S85", "997 Turbo", "GT3 RS", "EA888", "VR6", "M178", "DAZA", "LS1", "Coyote", "2GR-FE", "6BT 12V", "6.7 Scorpion", "Barra", "LS1"};
@@ -418,7 +421,7 @@ float fo_spec_info(int k) {
         case 13: return s.launchTarget; case 14: return s.converterStall; case 15: return s.shiftUp; case 16: return s.shiftDown;
         case 17: return s.shiftCooldown; case 18: return s.rattle; case 19: return s.drone; case 20: return s.gears; case 21: return static_cast<int>(s.gearbox);
         case 22: return s.modern; case 23: return s.litres; case 24: return s.compression; case 25: return s.idle; case 26: return s.redline;
-        case 27: return s.torqueScale; case 28: return s.powerHp * s.torqueScale; case 29: return s.torqueNm * s.torqueScale; case 30: return s.transferIncluded;
+        case 27: return s.torqueScale; case 28: return s.powerHp * s.torqueScale; case 29: return s.torqueNm * s.torqueScale; case 30: return s.transferIncluded; case 31: return s.mass; case 32: return s.grip; case 33: return s.cdA;
         default: return 0;
     }
 }
@@ -447,6 +450,17 @@ void fo_select(int i) {
 void fo_build_select(int i) {
     if (i < 0 || i >= streetBuildCount) return;
     selectedBuild = i; selected = streetBuilds[i].base; selectSpec(buildSpec(i));
+}
+void fo_tune_set(int k, float v) { if (eng) eng->tuneSet(k, v); }
+void fo_ai_tune_set(int k, float v) { if (aiEng) aiEng->tuneSet(k, v); }
+float fo_tune_get(int k) { return eng ? static_cast<float>(eng->tuneGet(k)) : 0; }
+int fo_build_stock(int i) { return i >= 0 && i < streetBuildCount ? streetBuilds[i].stock : -1; }
+int fo_build_tuned(int i) { return i >= 0 && i < streetBuildCount && streetBuilds[i].tuned ? 1 : 0; }
+const char* fo_build_text(int i, int k) {
+    if (i < 0 || i >= streetBuildCount) return ""; const auto& b = streetBuilds[i];
+    if (b.stock >= 0) { const auto& c = stockCars[b.stock]; return k == 0 ? c.note : k == 1 ? c.source : k == 2 ? c.gearbox : ""; }
+    if (b.tuned) { const auto& t = *b.tuned; return k == 0 ? t.fuelName : k == 1 ? t.tireName : k == 2 ? t.exhaust : k == 3 ? t.limiter : k == 4 ? t.note : k == 5 ? t.gearbox : ""; }
+    return "";
 }
 void fo_street_set(int k, float v) {
     if (k < 0 || k >= static_cast<int>(streetControls.size())) return;

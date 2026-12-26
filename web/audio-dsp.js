@@ -241,74 +241,9 @@ export class FoMaster {
   }
 }
 
-export function sampleWeights(rpm, throttle, idle = 800, redline = 6500, lift = 0) {
-  const f = clamp((rpm - idle) / Math.max(1, redline - idle)), t = clamp(throttle);
-  const tri = (p, x) => Math.max(0, 1 - Math.abs(p - x) / 0.24);
-  const weights = { idle: tri(0, f), low: tri(0.22, f), mid: tri(0.46, f), high: tri(0.70, f), full: 0, lift: 0 };
-  if (f < 0.04) { weights.idle = 1; weights.low = 0; }
-  weights.full = smooth((t - 0.40) / 0.50) * smooth((f - 0.18) / 0.36) * (0.35 + 0.65 * f);
-  weights.lift = smooth(lift) * (1 - t) * smooth((f - 0.10) / 0.28);
-  const sum = Object.values(weights).reduce((a, b) => a + b, 0) || 1;
-  for (const k of Object.keys(weights)) weights[k] /= sum;
-  return weights;
-}
-
-export function recordedWeights(nodes, t, lift = 0, min = 0.45, max = 2.4) {
-  const rpm = Math.max(0, t.rpm || 0), idle = t.idle || 800, throttle = clamp(t.throttle || 0);
-  const cylinders = t.cylinders || 0, target = t.kind === 2 ? cylinders / 3 : t.kind === 1 ? cylinders : cylinders / 2;
-  const ref = (n) => n.firing && target ? n.ref * n.firing / target : n.ref;
-  const ratio = (n) => rpm / ref(n), rates = {}, weights = {};
-  for (const [k, n] of Object.entries(nodes)) { const r = ratio(n); rates[k] = clamp(r, min, max); weights[k] = 0; }
-  const base = Object.entries(nodes).filter(([k]) => k !== 'lift').sort((a, b) => ref(a[1]) - ref(b[1]));
-  if (base.length) {
-    const biased = rpm * (1 + 0.08 * throttle * smooth((rpm / idle - 1) / 0.6));
-    const at = base.map(([, n]) => ref(n)); let lo = 0, hi = base.length - 1;
-    for (let i = 0; i < at.length - 1; i++) if (biased >= at[i]) lo = i;
-    hi = Math.min(lo + 1, at.length - 1);
-    if (biased <= at[0]) { lo = hi = 0; } else if (biased >= at[at.length - 1]) { lo = hi = at.length - 1; }
-    const span = Math.log(Math.max(1, at[hi])) - Math.log(Math.max(1, at[lo]));
-    const blend = hi === lo || span === 0 ? 0 : clamp((Math.log(Math.max(1, biased)) - Math.log(Math.max(1, at[lo]))) / span);
-    weights[base[lo][0]] = 1 - blend; weights[base[hi][0]] += blend;
-  }
-  if (nodes.lift) {
-    const coast = Math.max(smooth(lift), 0.18) * (1 - throttle) * smooth((rpm / idle - 1.1) / 0.8);
-    for (const k of Object.keys(weights)) if (k !== 'lift') weights[k] *= 1 - coast;
-    weights.lift = coast;
-  }
-  for (const [k, n] of Object.entries(nodes)) {
-    const r = ratio(n), cover = smooth((r - min + 0.1) / 0.15) * smooth((max + 0.2 - r) / 0.2);
-    weights[k] *= cover;
-  }
-  Object.defineProperty(weights, 'rates', { value: rates }); return weights;
-}
-
 export function rivalDoppler(t = {}) {
   const gap = Number.isFinite(t.gap) ? t.gap : 0, dist = Math.hypot(gap, 4), relative = ((t.aiKmh || 0) - (t.kmh || 0)) / 3.6 * gap / dist;
   return clamp(1 - relative / 343, 0.8, 1.3);
-}
-
-export function familyFor(name = '', t = {}) {
-  if (t.flap || t.propeller) return null;
-  if (t.diesel) return 'diesel';
-  if (t.blown === 1) return 'turbo';
-  if (t.blown === 2 || t.blown === 3) return 'supercharged';
-  if (t.kind === 2) return 'rotary';
-  if (t.cylinders === 8) return 'v8';
-  if (/Honda/i.test(name) && t.cylinders === 4) return 'honda4';
-  if (t.cylinders <= 4 && t.kind !== 1) return 'four';
-  return t.cylinders > 4 ? 'multi' : null;
-}
-
-export function loopBuffer(ctx, decoded) {
-  const src = decoded.getChannelData(0), length = src.length, overlap = Math.min(Math.round(ctx.sampleRate * 0.08), Math.floor(length / 8));
-  if (overlap < 4) return decoded;
-  const out = ctx.createBuffer(1, length - overlap, ctx.sampleRate), dst = out.getChannelData(0);
-  dst.set(src.subarray(0, length - overlap));
-  for (let i = 0; i < overlap; i++) {
-    const a = i / (overlap - 1), fade = a * a * (3 - 2 * a);
-    dst[i] = src[i] * fade + src[length - overlap + i] * (1 - fade);
-  }
-  return out;
 }
 
 export function makeImpulse(ctx, space) {

@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import { WASI } from 'node:wasi';
-import { FoEngineRenderer, FoMixer, FoMaster, LiftTracker, familyFor, sampleWeights, recordedWeights, rivalDoppler, makeImpulse, loopBuffer, wavBlob } from './audio-dsp.js';
-import { SamplePlayer, FoGraph, resolveSample, synthBed, RIVAL_DEFAULT, RIVAL_LEVELS, RIVAL_BASE_GAIN, rivalGain, mixRivalStereo } from './audio-graph.js';
+import { FoEngineRenderer, FoMixer, FoMaster, LiftTracker, rivalDoppler, makeImpulse, wavBlob } from './audio-dsp.js';
+import { FoGraph, RIVAL_DEFAULT, RIVAL_LEVELS, RIVAL_BASE_GAIN, rivalGain, mixRivalStereo } from './audio-graph.js';
 
 const root = new URL('./', import.meta.url);
 const wasi = new WASI({ version: 'preview1', args: [], env: {} });
 const bytes = await readFile(new URL('firing-order-core.wasm', root));
 const { instance } = await WebAssembly.instantiate(bytes, { wasi_snapshot_preview1: wasi.wasiImport }); instance.exports._initialize();
-const x = instance.exports, count = x.fo_count(); assert.equal(count, 114);
+const x = instance.exports, count = x.fo_count(); assert.equal(count, 245);
 const name = (i) => { const m = new Uint8Array(x.memory.buffer); let p = x.fo_name(i), e = p; while (m[e]) e++; return new TextDecoder().decode(m.subarray(p, e)); };
 for (let i = 0; i < count; i++) { assert.ok(name(i).length); x.fo_select(i); assert.ok(x.fo_redline() > 0); }
 
@@ -33,15 +32,9 @@ const tone = (throttle) => { const m = new FoMixer(); m.config('exhaust', { inta
 assert.ok(tone(1) > tone(0) * 1.15, 'same RPM: full throttle must brighten the exhaust');
 const lift = new LiftTracker(); lift.update({ rpm: 4000, redline: 6500, idle: 800, throttle: 1, boost: 0.8, blown: 1, bov: 1 }, 0.03); const l2 = lift.update({ rpm: 4000, redline: 6500, idle: 800, throttle: 0, boost: 0.8, blown: 1, bov: 1 }, 0.03); assert.ok(l2.lift > 0.5); assert.ok(l2.bov > 0.5);
 const bovRms = (type) => { const m = new FoMixer(), out = [new Float32Array(1), new Float32Array(1)]; m.config('exhaust', { intake: 0, tick: 0, turbo: 1, supercharger: 0 }, false); m.telemetry({ rpm: 4000, redline: 6500, idle: 800, throttle: 0, running: 1, blown: 1, bov: type, boost: 0 }); m.bovValue = 1; let e = 0; for (let i = 0; i < 4800; i++) { m.process(0, 0, 0, 0, 0, out, 0); e += out[0][0] ** 2; } return Math.sqrt(e / 4800); }; assert.ok(Math.abs(bovRms(3) / bovRms(1) - 0.18) < 0.001); assert.ok(bovRms(2) > bovRms(3));
-assert.ok(sampleWeights(800, 0, 800, 6500).idle > 0.8); assert.ok(sampleWeights(5200, 1, 800, 6500).full > 0.3); assert.ok(sampleWeights(4000, 0, 800, 6500, 1).lift > 0.3);
-for (const w of [sampleWeights(800, 0), sampleWeights(4000, 0.4), sampleWeights(6000, 1, 800, 6500, 0.5)]) assert.ok(Math.abs(Object.values(w).reduce((a, b) => a + b, 0) - 1) < 1e-8);
-assert.equal(familyFor('Hellcat HEMI SC', { blown: 2, cylinders: 8 }), 'supercharged'); assert.equal(familyFor('Honda F20C', { blown: 0, cylinders: 4, kind: 0 }), 'honda4'); assert.equal(familyFor('Fart Engine', { flap: 1 }), null);
-const bands = { idle: { ref: 1290, firing: 3 }, mid: { ref: 3530, firing: 3 } };
-const realIdle = recordedWeights(bands, { rpm: 1290, idle: 800, cylinders: 6, kind: 0, throttle: 0 }); assert.ok(realIdle.idle > 0.99); assert.ok(realIdle.rates.idle > 0.99);
-const realRev = recordedWeights(bands, { rpm: 7000, idle: 800, cylinders: 6, kind: 0, throttle: 1 }); assert.ok(realRev.mid > 0.99); assert.ok(realRev.rates.mid > 1.9 && realRev.rates.mid < 2.1);
-const corrected = recordedWeights({ high: { ref: 2529, firing: 2 } }, { rpm: 6500, idle: 850, cylinders: 3, kind: 0, throttle: 1 }); assert.ok(corrected.rates.high > 1.9 && corrected.rates.high < 2.0);
 assert.equal(rivalDoppler({ gap: 0, aiKmh: 200, kmh: 100 }), 1); assert.ok(rivalDoppler({ gap: 20, aiKmh: 200, kmh: 100 }) < 1); assert.ok(rivalDoppler({ gap: -20, aiKmh: 200, kmh: 100 }) > 1);
-assert.equal(synthBed(0.4, { running: 1, rpm: 3000, idle: 800 }, 0, 3, 1), 0.4); assert.equal(synthBed(0.4, { running: 1, rpm: 3000, idle: 800 }, 0, 0, 1), 1); assert.equal(synthBed(0.4, { running: 1, rpm: 3000, idle: 800 }, 0, 3, 0), 1); assert.equal(synthBed(0.4, { running: 1, rpm: 3000, idle: 800, shifting: 1 }, 0, 3, 1), 0.9); assert.equal(synthBed(0.4, { running: 0 }, 0, 3, 1), 1);
+const component = (key, blown, intake, mech, blower) => { const m = new FoMixer(), out = [new Float32Array(1), new Float32Array(1)]; m.config('exhaust', { intake: 0, tick: 0, turbo: 0, supercharger: 0, [key]: 1 }, false); m.telemetry({ rpm: 3000, redline: 6500, idle: 800, throttle: 0, running: 1, blown, boost: 0 }); let e = 0; for (let i = 0; i < 4800; i++) { m.process(0, 0, intake, mech, blower, out, 0); e += out[0][0] ** 2; } return e; };
+assert.ok(component('intake', 0, 0.2, 0, 0) > 0); assert.ok(component('tick', 0, 0, 0.2, 0) > 0); assert.ok(component('turbo', 1, 0, 0, 0.2) > 0); assert.ok(component('supercharger', 2, 0, 0, 0.2) > 0); assert.equal(component('intake', 0, 0, 0.2, 0.2), 0);
 
 const master = new FoMaster(), a = new Float32Array(48000), b = new Float32Array(48000), ol = new Float32Array(48000), or = new Float32Array(48000);
 for (let i = 0; i < a.length; i++) { a[i] = 0.1 * Math.sin(i * 2 * Math.PI * 100 / 48000); b[i] = -a[i]; }
@@ -54,35 +47,28 @@ master.process(a, b, ol, or); let max = 0; for (let i = 0; i < ol.length; i++) m
 
 const fake = { sampleRate: 48000, createBuffer: (channels, frames, rate) => { const data = Array.from({ length: channels }, () => new Float32Array(frames)); return { length: frames, sampleRate: rate, getChannelData: (c) => data[c] }; } };
 const impulse = makeImpulse(fake, 'garage'); assert.equal(impulse.length, 55200); assert.ok(impulse.getChannelData(0).some((v) => v !== 0)); assert.notDeepEqual(impulse.getChannelData(0), impulse.getChannelData(1));
-const decoded = fake.createBuffer(1, 48000, 48000), src = decoded.getChannelData(0); for (let i = 0; i < src.length; i++) src[i] = Math.sin(i * 2 * Math.PI * 100 / 48000); const loop = loopBuffer(fake, decoded), ld = loop.getChannelData(0); assert.ok(Math.abs(ld[0] - ld[ld.length - 1]) < 0.1);
 const blob = wavBlob([[new Float32Array([0.1, -0.1]), new Float32Array([0.2, -0.2])]], 48000), wav = new Uint8Array(await blob.arrayBuffer()); assert.equal(wav.length, 52); assert.equal(new TextDecoder().decode(wav.subarray(0, 4)), 'RIFF'); assert.equal(new DataView(wav.buffer).getUint32(40, true), 8);
 
 const param = () => ({ value: 0, setTargetAtTime(v) { this.value = v; } });
 assert.equal(RIVAL_DEFAULT, 1.5); assert.deepEqual(RIVAL_LEVELS, [1.5, 2, 1, 0.5, 0]); assert.ok(rivalGain() > RIVAL_BASE_GAIN); assert.equal(rivalGain(0), 0); assert.equal(rivalGain(4), RIVAL_BASE_GAIN * 2);
 const rivalGraph = { ctx: { currentTime: 0 }, rivalGain: { gain: param() } }; FoGraph.prototype.setRivalLevel.call(rivalGraph, 2); assert.equal(rivalGraph.rivalGain.gain.value, RIVAL_BASE_GAIN * 2); FoGraph.prototype.setRivalLevel.call(rivalGraph, 0); assert.equal(rivalGraph.rivalGain.gain.value, 0);
 const stereo = (level, gap = 0) => { const l = new Float32Array([0.2]), r = new Float32Array([0.1]); mixRivalStereo(l, r, new Float32Array([0.5]), level, gap); return [l[0], r[0]]; }; const oldRival = stereo(1), loudRival = stereo(RIVAL_DEFAULT); assert.ok(loudRival[1] - 0.1 > (oldRival[1] - 0.1) * 1.49); assert.ok(loudRival[1] - 0.1 > loudRival[0] - 0.2); assert.ok(Math.abs(stereo(0)[0] - 0.2) < 1e-6 && Math.abs(stereo(0)[1] - 0.1) < 1e-6); assert.ok(stereo(RIVAL_DEFAULT, 100)[1] < loudRival[1]);
-const ctx = { currentTime: 0, createGain: () => ({ gain: param(), connect() {}, disconnect() {} }), createBufferSource: () => ({ playbackRate: param(), connect() {}, disconnect() {}, start() {}, stop() {} }) };
-const player = new SamplePlayer(ctx, { numberOfInputs: 2 }); const loaded = [];
-player.loadManifest = async () => ({ gain: 0.14, families: { turbo: { id: 'turbo', states: { idle: 'family' } }, v8: { id: 'v8', states: { idle: 'v8' } } }, engines: { 21: 'turbo' }, builds: { 0: { family: 'turbo', gain: 0.1, states: { idle: 'build0' } }, 1: { family: 'turbo', gain: 0.2, states: { idle: 'build1' } } } });
-player.loadPack = async (cfg, gain) => { loaded.push(cfg.states.idle); return { states: { idle: { buffer: {}, ref: 800, level: 1 } }, gain: Number.isFinite(cfg.gain) ? cfg.gain : gain }; };
-await player.select(21, 'Supra', { blown: 1 }, 0); assert.equal(player.current.packKey, 'build:0'); assert.equal(player.current.gain, 0.1); assert.equal(loaded.at(-1), 'build0');
-await player.select(21, 'Supra', { blown: 1 }, 1); assert.equal(player.current.packKey, 'build:1'); assert.equal(player.current.gain, 0.2); assert.equal(loaded.at(-1), 'build1');
-await player.select(21, 'Supra', { blown: 1 }); assert.equal(player.current.packKey, 'turbo'); assert.equal(loaded.at(-1), 'family');
-await player.select(0, 'Muscle V8', { cylinders: 8 }); assert.equal(player.current.packKey, 'v8'); assert.equal(loaded.at(-1), 'v8');
-player.tick({ rpm: 800, throttle: 0, running: false }); assert.equal(player.current.nodes.idle.gain.gain.value, 0); player.tick({ rpm: 800, throttle: 0, running: 0, starter: 1 }); assert.ok(player.current.nodes.idle.gain.gain.value > 0); player.tick({ rpm: 800, throttle: 0, running: 1 }); assert.ok(player.current.nodes.idle.gain.gain.value > 0); player.stop();
+const node = () => ({ links: [], connect(target, output = 0, input = 0) { this.links.push([target, output, input]); }, disconnect() {}, gain: param(), frequency: param(), Q: param(), positionX: param(), positionY: param(), positionZ: param() });
+const ctx = { ...fake, currentTime: 0, destination: node(), createGain: node, createChannelSplitter: node, createChannelMerger: node, createBiquadFilter: node, createConvolver: node, createPanner: node, createBufferSource: () => { throw new Error('synth graph must not create buffer sources'); } };
+const source = node(), graphMaster = node(), graph = new FoGraph(ctx, source, graphMaster);
+assert.ok(source.links.some(([target]) => target === graph.split)); assert.ok(graph.split.links.some(([target, output, input]) => target === graph.player && output === 0 && input === 0)); assert.ok(graph.split.links.some(([target, output, input]) => target === graph.player && output === 1 && input === 1)); assert.ok(graph.split.links.some(([target, output, input]) => target === graph.rivalSynth && output === 2 && input === 0));
+assert.ok(graph.player.links.some(([target]) => target === graph.playerSynth)); assert.ok(graph.playerSynth.links.some(([target]) => target === graph.eqLow)); assert.ok(graph.rivalSynth.links.some(([target]) => target === graph.rivalGain)); assert.ok(graph.rivalGain.links.some(([target]) => target === graph.panner)); assert.equal(graph.playerSynth.gain.value, 1); assert.equal(graph.rivalSynth.gain.value, 1); assert.equal(graph.sample, undefined); assert.equal(graph.rivalSample, undefined);
+for (const gap of [0, 50, -50, 500]) { graph.setRival(gap); assert.equal(graph.panner.positionZ.value, -gap); assert.equal(graph.playerSynth.gain.value, 1); assert.equal(graph.rivalSynth.gain.value, 1); }
 
+const legacyBases = [21,22,22,66,66,99,28,29,73,106,92,112,32,80,32,30,63,79,77,65,76,93,99,101,86,75,21,94,105,103,104,40,96,97,98,72,107,75,22,113,109,45,85,82,100,59,60,61,62,88,102,81,64,91,35,34,67,48,47,38,37,78,76,108,31,95,110,111,39,108];
+assert.equal(x.fo_build_count(), 231); for (const [i, base] of legacyBases.entries()) assert.equal(x.fo_build_base(i), base, `legacy build ${i}`); for (let i = 70; i < 201; i++) assert.equal(x.fo_build_base(i), 114 + i - 70, `stock build ${i}`);
+const files = await readdir(new URL('samples/', root)); for (const file of ['recorded', 'recordings.json', 'recordings-report.json', 'prepare-recordings.py', 'CREDITS.md']) assert.ok(!files.includes(file), `${file} must not ship`);
 const manifest = JSON.parse(await readFile(new URL('samples/manifest.json', root), 'utf8'));
-assert.equal(Object.keys(manifest.engines).length, 114); assert.equal(Object.keys(manifest.builds).length, 70); assert.equal(Object.values(manifest.engines).filter((e) => e.pack).length, 105); assert.equal(Object.values(manifest.engines).filter((e) => e.fit === 'exact').length, 2);
-assert.equal(resolveSample(manifest, 21, 'Supra', {}, 0).key, 'supra'); assert.equal(resolveSample(manifest, 22, 'RB26', {}).fit, 'stand-in'); assert.equal(resolveSample(manifest, 58, 'W16', {}).fit, 'synth'); assert.equal(resolveSample(manifest, 76, 'RS3', {}).fit, 'related'); assert.equal(resolveSample(manifest, 104, 'R8', {}, 30).fit, 'related');
-for (let i = 0; i < 70; i++) { const base = x.fo_build_base(i), build = manifest.builds[String(i)]; assert.equal(build.engine, base); assert.ok(manifest.engines[String(base)].pack, `build ${i} inherits a real base pack`); assert.notEqual(build.fit, 'exact'); assert.match(build.note, /not separately recorded/); }
-const report = JSON.parse(await readFile(new URL('samples/recordings-report.json', root), 'utf8')); assert.equal(report.count, 76); assert.equal(Object.keys(report.clips).length, 76); assert.ok(report.bytes < 2000000); assert.deepEqual(report.coverage.engines, { total:114, recorded:105, exact:2, related:22, 'stand-in':81, synth:9 }); assert.deepEqual(report.coverage.builds, { total:70, recorded:70, exact:0, related:17, 'stand-in':53, synth:0 });
-for (const [id, cfg] of Object.entries(manifest.packs)) {
-  assert.equal(cfg.type, 'recorded'); assert.equal(cfg.seamless, true); assert.ok(cfg.gain >= 0.9 && cfg.gain <= 1.3); assert.equal(cfg.synthGain, 0.4); assert.ok(Object.keys(cfg.states).length >= 1);
-  for (const state of Object.values(cfg.states)) { const path = new URL(`samples/${state.file}`, root), data = await readFile(path), rec = report.clips[state.clip]; assert.ok(data.length > 12000 && data.length < 45000); const head = data.indexOf('OpusHead'); assert.ok(head >= 0); assert.equal(data[head + 9], 1, 'mono Opus'); assert.ok(rec.duration >= 2 && rec.duration <= 4); assert.ok(rec.seamJumpDb < -35); assert.ok(manifest.credits[state.credit].url); assert.ok(manifest.credits[state.credit].license); assert.equal(rec.ref, state.ref); assert.ok(['declared','map','inferred'].includes(state.rpmMethod)); assert.equal(rec.rpmMethod, state.rpmMethod); assert.equal(createHash('sha256').update(data).digest('hex'), rec.sha256); }
-}
+assert.equal(manifest.type, 'procedural'); assert.equal(Object.keys(manifest.families).length, 8); for (const field of ['packs', 'engines', 'builds', 'credits', 'recordedGain']) assert.equal(manifest[field], undefined);
+assert.deepEqual((await readdir(new URL('samples/packs/', root))).sort(), Object.keys(manifest.families).sort());
 for (const [family, cfg] of Object.entries(manifest.families)) {
-  let total = 0; assert.equal(Object.keys(cfg.states).length, 6);
-  for (const state of Object.values(cfg.states)) { const path = new URL(`samples/${state.file}`, root), data = await readFile(path); total += (await stat(path)).size; assert.ok(data.length > 15000 && data.length < 35000); const head = data.indexOf('OpusHead'); assert.ok(head >= 0); assert.equal(data[head + 9], 1, 'mono Opus'); }
+  let total = 0; assert.equal(Object.keys(cfg.states).length, 6); assert.deepEqual((await readdir(new URL(`samples/packs/${family}/`, root))).sort(), Object.keys(cfg.states).map((k) => `${k}.ogg`).sort());
+  for (const state of Object.values(cfg.states)) { assert.match(state.file, new RegExp(`^packs/${family}/`)); const path = new URL(`samples/${state.file}`, root), data = await readFile(path); total += (await stat(path)).size; assert.ok(data.length > 15000 && data.length < 35000); const head = data.indexOf('OpusHead'); assert.ok(head >= 0); assert.equal(data[head + 9], 1, 'mono Opus'); }
   assert.ok(total < 200000, `${family} exceeds 200 KB`); console.log(`${family}: ${total} bytes (legacy procedural)`);
 }
-console.log('AUDIO TEST OK: 114 engines, 70 builds, 76 real loops, split/rival, load tone, lift/BOV, master and seams');
+console.log('AUDIO TEST OK: 245 engines, 231 builds, synth-only playback, split/rival, component layers, load tone, lift/BOV, master and procedural archive integrity');

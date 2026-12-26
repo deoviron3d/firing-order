@@ -9,10 +9,10 @@ const root = new URL('./', import.meta.url), wasi = new WASI({ version: 'preview
 const bytes = await readFile(new URL('firing-order-core.wasm', root));
 const { instance } = await WebAssembly.instantiate(bytes, { wasi_snapshot_preview1: wasi.wasiImport }); instance.exports._initialize(); const x = instance.exports;
 const str = (p) => { const m = new Uint8Array(x.memory.buffer); let e = p; while (m[e]) e++; return new TextDecoder().decode(m.subarray(p, e)); };
-assert.equal(x.fo_count(), 114); assert.equal(x.fo_build_count(), 70);
+assert.equal(x.fo_count(), 245); assert.equal(x.fo_build_count(), 231);
 const buildNames = new Set(), categories = new Set();
-for (let i = 0; i < x.fo_build_count(); i++) { const name = str(x.fo_build_name(i)); assert.ok(name.length); assert.ok(!buildNames.has(name), name); buildNames.add(name); assert.ok(x.fo_build_base(i) >= 0 && x.fo_build_base(i) < 114); assert.ok(x.fo_build_category(i) >= 0 && x.fo_build_category(i) <= 5); categories.add(x.fo_build_category(i)); assert.ok(x.fo_build_tier(i) >= 1 && x.fo_build_tier(i) <= 4); assert.ok(x.fo_build_drive(i) >= 0 && x.fo_build_drive(i) <= 2); assert.ok(x.fo_build_mass(i) > 800); assert.equal(x.fo_raceable(-i - 1), 1, name); }
-assert.equal(categories.size, 6); assert.equal(x.fo_build_category(70), -1); assert.equal(x.fo_build_tier(-1), 0); assert.equal(x.fo_build_drive(70), -1); assert.equal(x.fo_build_mass(70), 0);
+for (let i = 0; i < x.fo_build_count(); i++) { const name = str(x.fo_build_name(i)); assert.ok(name.length); assert.ok(!buildNames.has(name), name); buildNames.add(name); assert.ok(x.fo_build_base(i) >= 0 && x.fo_build_base(i) < 245); assert.ok(x.fo_build_category(i) >= 0 && x.fo_build_category(i) <= 5); categories.add(x.fo_build_category(i)); assert.ok(x.fo_build_tier(i) >= 1 && x.fo_build_tier(i) <= 4); assert.ok(x.fo_build_drive(i) >= 0 && x.fo_build_drive(i) <= 2); assert.ok(x.fo_build_mass(i) > 800); assert.equal(x.fo_raceable(-i - 1), 1, name); }
+assert.equal(categories.size, 6); assert.equal(x.fo_build_category(231), -1); assert.equal(x.fo_build_tier(-1), 0); assert.equal(x.fo_build_drive(231), -1); assert.equal(x.fo_build_mass(231), 0);
 assert.match(str(x.fo_build_name(0)), /Supra/); assert.match(str(x.fo_build_name(33)), /Ace/); assert.match(str(x.fo_build_name(34)), /Accord/); assert.match(str(x.fo_build_name(35)), /Silvia/); assert.match(str(x.fo_build_name(68)), /Falcon/); assert.match(str(x.fo_build_name(69)), /Holden/);
 const ptr = x.malloc(128 * 8), ai = x.malloc(128 * 4), layers = x.malloc(128 * 12), wave = x.malloc(2048 * 4);
 const render = (n = 1) => { for (let i = 0; i < n; i++) x.fo_render_split(ptr, ai, layers, 128); };
@@ -68,4 +68,4 @@ const budget = new VoiceBudget(); for (let i = 0; i < 40; i++) budget.sample(10,
 const threadBytes = await readFile(new URL('street-dsp.wasm', root)), module = await WebAssembly.compile(threadBytes), memory = new WebAssembly.Memory({ initial: 16, maximum: 16, shared: true });
 const a = (await WebAssembly.instantiate(module, { env: { memory } })).exports, b = (await WebAssembly.instantiate(module, { env: { memory } })).exports;
 assert.equal(a.fo_thread_ready(), 0); assert.equal(b.fo_thread_ready(), 1); a.fo_layer(DATA, 128, 0, 25, 0.8, 1, 1); b.fo_layer(DATA + RING * 4, 128, 1, 25, 1, 0, 2); assert.ok(new Float32Array(memory.buffer, DATA, 128).some((v) => v !== 0)); assert.ok(new Float32Array(memory.buffer, DATA + RING * 4, 128).some((v) => v !== 0));
-console.log('STREET TEST OK: 70 builds, metadata, SIMD waves, two-step, burnout, brake/rolling ALS, nitrous, staging/foul, splits, roll honks, independent speed timers, ladder and threaded layers');
+console.log('STREET TEST OK: 231 builds, metadata, SIMD waves, two-step, burnout, brake/rolling ALS, nitrous, staging/foul, splits, roll honks, independent speed timers, ladder and threaded layers');

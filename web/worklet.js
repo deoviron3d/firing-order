@@ -27,10 +27,10 @@ class FoProcessor extends AudioWorkletProcessor {
     const x = this.ex;
     switch (m.t) {
       case 'select':
-        this.selected = m.i; if (m.i < 0 && x.fo_build_select) x.fo_build_select(-m.i - 1); else x.fo_select(m.i); this.renderer.reset(); x.fo_set_auto(this.controls.auto); x.fo_set_traction(this.controls.trac);
+        const same = this.selected === m.i; this.selected = m.i; if (!same) this.tune = {}; if (m.i < 0 && x.fo_build_select) x.fo_build_select(-m.i - 1); else x.fo_select(m.i); this.renderer.reset(); x.fo_set_auto(this.controls.auto); x.fo_set_traction(this.controls.trac);
         x.fo_set_crackle(this.controls.crackle); x.fo_set_valve(this.controls.valve); x.fo_set_volume(this.controls.volume);
         if (x.fo_set_mic) x.fo_set_mic(this.controls.mic === 'intake' ? 1 : this.controls.mic === 'cabin' ? 2 : 0);
-        x.fo_pedals(this.pedals.g, this.pedals.b, this.pedals.c); break;
+        x.fo_pedals(this.pedals.g, this.pedals.b, this.pedals.c); if (m.i === this.selected && this.tune) for (const [k, v] of Object.entries(this.tune)) if (x.fo_tune_set) x.fo_tune_set(Number(k), v); break;
       case 'pedals': this.pedals = { g: m.g, b: m.b, c: m.c }; x.fo_pedals(m.g, m.b, m.c); break;
       case 'shift': x.fo_shift(m.d); break;
       case 'ignite': x.fo_ignite(); break;
@@ -42,7 +42,8 @@ class FoProcessor extends AudioWorkletProcessor {
       case 'mic': this.controls.mic = m.v; if (x.fo_set_mic) x.fo_set_mic(m.v === 'intake' ? 1 : m.v === 'cabin' ? 2 : 0); this.renderer.config(m.v); break;
       case 'layers': this.controls.gains = m.v; this.renderer.config(null, m.v); break;
       case 'street': this.street[m.k] = m.v; if (x.fo_street_set) x.fo_street_set(m.k, m.v); break;
-      case 'raceStart': x.fo_race_start(m.i); break;
+      case 'tune': if (!this.tune) this.tune = {}; if (m.reset) this.tune = {}; if (m.k !== undefined) { this.tune[m.k] = m.v; if (x.fo_tune_set) x.fo_tune_set(m.k, m.v); } break;
+      case 'raceStart': x.fo_race_start(m.i); if (m.tune && x.fo_ai_tune_set) for (const [k, v] of Object.entries(m.tune)) x.fo_ai_tune_set(Number(k), v); break;
       case 'raceStop': x.fo_race_stop(); break;
       case 'aiPedals': x.fo_ai_pedals(m.g, m.b, m.c); break;
       case 'aiShift': x.fo_ai_shift(m.d); break;
