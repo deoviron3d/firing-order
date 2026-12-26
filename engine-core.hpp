@@ -1260,7 +1260,7 @@ private:
         pPlenum = clampd(pPlenum, 0.12 * PATM, 6 * PATM);
         throttleFlow += 0.02 * (-md - throttleFlow);
 
-        const double hiss = inNoise.lp(rng.bi()) * std::fabs(Ud) * duct.Z * 0.012;   // intake rush, kept under the engine note
+        const double hiss = inNoise.lp(rng.bi()) * std::fabs(Ud) * duct.Z * 0.004;   // intake rush, kept under the engine note
         const double back = -ductTip.lp(duct.outF) * 0.96;
         in = duct.outF + back + hiss;
         duct.send(duct.outB + duct.Z * Ud, back);
@@ -1316,7 +1316,7 @@ private:
                     double nzL = b.nL1.lp(rng.bi()); nzL -= b.nL2.lp(nzL);
                     double nzR = b.nR1.lp(rng.bi()); nzR -= b.nR2.lp(nzR);
                     b.jet += (flow * flow - b.jet) * DT * 40;
-                    const double hs = flow * std::min(2.5, flow / (std::sqrt(b.jet) + 1)) * 0.024 * spec.exNoise * detail;   // a jet roars with the square of its flow: the hiss rides each pulse, never a layer over it
+                    const double hs = flow * std::min(2.5, flow / (std::sqrt(b.jet) + 1)) * (0.004 + 0.004 * thr) * spec.exNoise * detail;   // a jet roars with the square of its flow: the hiss rides each pulse, never a layer over it
                     exL += (rad + b.aL.lp(nzL * hs)) * b.panL;
                     exR += (rad + b.aR.lp(nzR * hs)) * b.panR;
                 }
@@ -1599,7 +1599,7 @@ private:
     double roadSound() {
         if (muteExtras || spec.propeller) return 0;
         const double n = rng.bi(), sp = vel / 40;
-        double y = roadLp.lp(n) * 1.5 * std::min(1.3, sp) + windHp.hp(windLp.lp(n)) * 0.18 * std::min(sp * sp, 1.8);   // a whisper of tyres and air under the engine, never over it: uncapped speed-squared wind buried the engine under static
+        double y = roadLp.lp(n) * 0.75 * std::min(1.3, sp) + windHp.hp(windLp.lp(n)) * 0.08 * std::min(sp * sp, 1.8);   // a whisper of tyres and air under the engine, never over it: uncapped speed-squared wind buried the engine under static
         // Tyres past their grip: scrub plus a wavering squeal.
         const double over = clampd((std::fabs(slip) - 0.16) * 4, 0, 1) * clampd(std::fabs(wheel - vel) / 2.0, 0, 1);
         sqEnv += (over - sqEnv) * DT * (over > sqEnv ? 25 : 12);
@@ -1623,7 +1623,7 @@ private:
             phTurbo += rps * (1 + 0.05 * wob) * DT; phTurbo -= std::floor(phTurbo);
             const double lvl = std::pow(turbo, 1.6) * (0.35 + 0.65 * thr);
             y += (std::sin(2 * PI * phTurbo) * 0.55 + 0.30 * std::sin(4 * PI * phTurbo)) * lvl * 0.075 * spec.whistle;
-            y += whLp.lp(rng.bi()) * lvl * turbo * 0.02 * spec.whistle * turboAir;  // compressor rush: a big wheel moves more air
+            y += whLp.lp(rng.bi()) * lvl * turbo * 0.008 * spec.whistle * turboAir;  // compressor rush: a big wheel moves more air
             if (bovT > 0) {
                 bovT -= DT;
                 double nz = bovLp.lp(rng.bi()); nz = bovHp.hp(nz);
@@ -1649,7 +1649,7 @@ private:
             const double p = 2 * PI * phBlower;
             const double lvl = clampd(boost / std::max(spec.boostBar * 1e5, 1.0), 0, 1) * (0.3 + 0.7 * thr);
             y += (std::sin(p) + 0.45 * std::sin(2 * p + 0.6) + 0.2 * std::sin(3 * p + 1.7)) * lvl * 0.09 * spec.whistle;
-            y += whLp.lp(rng.bi()) * lvl * 0.025 * spec.whistle;
+            y += whLp.lp(rng.bi()) * lvl * 0.01 * spec.whistle;
         } else {
             // Meshing rotors: pitch locked to the crank, loudness follows boost.
             phBlower += omega / (2 * PI) * 2.15 * 6 * (1 + 0.004 * wob) * DT; phBlower -= std::floor(phBlower);

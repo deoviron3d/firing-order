@@ -66,7 +66,7 @@ export class FoMixer {
       const noise = this.noise();
       if (this.budget >= 1 && this.gains.intake > 0) {
         const whoosh = this.airHigh.high(this.airLow.low(noise, 1600, this.rate), 170, this.rate);
-        air = this.inFilter.low(intake, 2400, this.rate) * mic.intake + whoosh * 0.024 * throttle * throttle * (0.3 + 0.7 * n);
+        air = this.inFilter.low(intake, 2400, this.rate) * mic.intake + whoosh * 0.008 * throttle * throttle * (0.3 + 0.7 * n);
       }
       const idleWeight = clamp((idle * 2.2 - rpm) / (idle * 1.2));
       const tickRate = Math.max(8, rpm / 60 * Math.max(2, (t.cylinders || 4) / 2));
@@ -74,7 +74,7 @@ export class FoMixer {
       if (this.tickPhase >= 1) { this.tickPhase -= 1; this.tick = 1; }
       this.tick *= this.tickFall;
       const tickNoise = this.mechFilter.high(noise, 650, this.rate);
-      tick = mech * mic.tick + (this.budget >= 2 ? tickNoise * this.tick * idleWeight * (1 - throttle * 0.75) * 0.026 : 0);
+      tick = mech * mic.tick + (this.budget >= 2 ? tickNoise * this.tick * idleWeight * (1 - throttle * 0.75) * 0.006 : 0);
       const rawBlower = this.blowerFilter.low(blower, 6500, this.rate) * mic.blower;
       if (t.blown === 1) {
         const freq = (320 + 1900 * Math.sqrt(boost)) * (t.turboPitch || 1);

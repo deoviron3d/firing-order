@@ -110,7 +110,7 @@ export class StreetAudio {
           const v = this.cylinders[c], d = Math.abs(((this.wavePhase - v.angle - v.header * 0.35 / (2 * Math.PI) + 0.5) % 1 + 1) % 1 - 0.5);
           if (d > 0.07) continue;
           const gate = Math.pow(Math.max(0, 1 - d / 0.07), 3), texture = this.cylinder(c, n * (0.6 + 0.2 * (c % 3)));
-          pulse += texture * gate * 0.014 * (0.25 + 0.75 * pedal) * this.gains.cylinder * (0.8 + 0.2 * Math.min(1, v.header));
+          pulse += texture * gate * 0.004 * (0.25 + 0.75 * pedal) * this.gains.cylinder * (0.8 + 0.2 * Math.min(1, v.header));
         }
       }
     }
@@ -123,7 +123,7 @@ export class StreetAudio {
     if (crackle && this.pop > 0.0001) pop = this.crackle.process(this.pop * n * 0.10 * (mic === 'cabin' ? 0.45 : 1));
     const purge = t.purge ? n * 0.055 : 0;
     const buffet = t.window && mic === 'cabin' ? ((this.buffetZ - this.buffetY) * 0.8 + Math.sin(this.phase * 2 * Math.PI) * 0.12) * sp * sp * 0.18 : 0;
-    const mono = road * this.gains.road + (wind + buffet) * this.gains.wind * (mic === 'cabin' ? 1.2 : 0.55) + (mic === 'cabin' ? rattle * this.gains.rattle : 0) + gearSound + lash + pulse + pop + purge;
+    const mono = road * 0.45 * this.gains.road + (wind * 0.45 + buffet) * this.gains.wind * (mic === 'cabin' ? 1.2 : 0.55) + (mic === 'cabin' ? rattle * this.gains.rattle : 0) + gearSound + lash + pulse + pop + purge;
     out[0][i] += mono; out[1][i] += mono * (mic === 'cabin' ? 0.85 : 0.92);
   }
 }
