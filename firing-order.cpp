@@ -1259,10 +1259,16 @@ static bool trafficSelfTest() {
 }
 
 // Runs every engine through a start, an idle and full throttle, and checks the results.
+// Engines are independent, so each core takes the next one; lines print in list order.
 static int selfTest(const std::vector<EngineSpec>& specs, int only = -1) {
-    int failed = 0;
-    for (size_t ei = 0; ei < specs.size(); ++ei) {
-        if (only >= 0 && static_cast<int>(ei) != only) continue;
+    const size_t first = only >= 0 ? static_cast<size_t>(only) : 0, last = only >= 0 ? first + 1 : specs.size();
+    std::atomic<size_t> nextEngine{first};
+    std::atomic<int> failed{0};
+    std::mutex printMx;
+    std::vector<std::string> lines(last);
+    size_t printed = first;                              // under printMx
+    auto work = [&] {
+      for (size_t ei; (ei = nextEngine++) < last;) {
         const EngineSpec& s = specs[ei];
         Engine e(s); Studio st; e.start();
         std::vector<float> buf(512 * 2);
@@ -1286,9 +1292,20 @@ static int selfTest(const std::vector<EngineSpec>& specs, int only = -1) {
         const bool ok = finite && fireOk && std::fabs(idle - s.idle) < 0.12 * s.idle && rms > 0.03
                         && top > s.redline * (s.propeller ? 0.80 : 0.95) && top < s.redline * 1.05;
         if (!ok) ++failed;
-        std::printf("%-4s %-22s idle %5.0f (target %5.0f)   top %6.0f (redline %6.0f)   loudness %.2f   fire %3.0f Hz\n",
-                    ok ? "ok" : "FAIL", s.name.c_str(), idle, s.idle, top, s.redline, rms, fireHz);
-    }
+        char line[256];
+        std::snprintf(line, sizeof line, "%-4s %-22s idle %5.0f (target %5.0f)   top %6.0f (redline %6.0f)   loudness %.2f   fire %3.0f Hz\n",
+                      ok ? "ok" : "FAIL", s.name.c_str(), idle, s.idle, top, s.redline, rms, fireHz);
+        std::lock_guard<std::mutex> l(printMx);
+        lines[ei] = line;
+        while (printed < last && !lines[printed].empty()) std::fputs(lines[printed++].c_str(), stdout);
+        std::fflush(stdout);
+      }
+    };
+    std::vector<std::thread> pool;
+    const size_t threads = std::min<size_t>(last - first, std::max(1u, std::thread::hardware_concurrency()));
+    for (size_t i = 1; i < threads; ++i) pool.emplace_back(work);
+    work();
+    for (std::thread& th : pool) th.join();
     std::printf("%s\n", failed ? "Some engines failed." : "All engines passed.");
     return failed ? 1 : 0;
 }
