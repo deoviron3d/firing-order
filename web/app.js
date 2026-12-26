@@ -11,7 +11,6 @@
 import { WASI, File, OpenFile, ConsoleStdout } from './vendor/wasi-shim/index.js';
 import { FoGraph, createFallbackMaster, RIVAL_LEVELS, RIVAL_DEFAULT, mixRivalStereo } from './audio-graph.js';
 import { FoEngineRenderer, LiftTracker, LAYER_DEFAULTS, telemetry, wavBlob } from './audio-dsp.js';
-import { renderDriveby } from './driveby.js';
 import { cachedFetch, offlineReady } from './cache.js';
 import { StreetThreads, simdSupported } from './street-threads.js';
 import { StreetRace, KEYS, MODES, TIRES, SURFACES, LADDER, ladderRival, raceName, formatSplits, raceRule, raceTarget, isStanding, isTimed } from './street.js';
@@ -173,8 +172,10 @@ function stepEngine(d) {
 }
 
 const hudCache = new Map(); let hudTick = 0;
-function setText(el, text) { if (hudCache.get(el) !== text) { hudCache.set(el, text); el.innerHTML = `<b>${text}</b>`; } }
+function setText(el, text) { if (hudCache.get(el) !== text) { hudCache.set(el, text); const n = el.firstChild && el.firstChild.firstChild; if (n) n.data = text; else el.innerHTML = `<b>${text}</b>`; } }
 function setData(el, key, value) { const v = String(value), k = el.id + ':' + key; if (hudCache.get(k) !== v) { hudCache.set(k, v); el.dataset[key] = v; } }
+function putText(el, text) { if (el.textContent !== text) el.textContent = text; }   // for text other code also writes
+function putAttr(el, name, v) { if (el.getAttribute(name) !== v) el.setAttribute(name, v); }
 
 function updateHud() {
   const rpm = workletOk ? telem.rpm : ex.fo_rpm();
@@ -185,18 +186,18 @@ function updateHud() {
   setText(els.gear, g === 0 ? 'N' : g); shifterSync(g, rpm);
   const t = workletOk ? telem : (fallbackRenderer ? fallbackRenderer.telemetry() : telemetry(ex, race ? race.gap || 0 : 0));
   const shift = g > 0 && g < (ex.fo_gears ? ex.fo_gears() : 0) && rpm >= redline * (ex.fo_spec_info && ex.fo_spec_info(0) ? ex.fo_spec_info(15) - 0.04 : 0.93);
-  els.shiftLamp.classList.toggle('on', shift); els.shiftLamp.setAttribute('aria-hidden', String(!shift)); setData($('dash'), 'shift', shift);
+  els.shiftLamp.classList.toggle('on', shift); putAttr(els.shiftLamp, 'aria-hidden', String(!shift)); setData($('dash'), 'shift', shift);
   if (++hudTick % 4) { if (threads) threads.setTelemetry(t); return; }  // datasets/readouts ~8 Hz, meters every tick
   setData($('dash'), 'limiterTarget', String(Math.round(t.limiterTarget || 0))); setData($('dash'), 'cutCount', String(t.cutCount || 0)); setData($('dash'), 'cutRate', String(t.cutRate || 0)); setData($('dash'), 'converterSlip', (t.converterSlip || 0).toFixed(3)); setData($('dash'), 'shiftProgress', (t.shiftProgress || 0).toFixed(3)); setData($('dash'), 'rattle', (t.rattle || 0).toFixed(3)); setData($('dash'), 'drone', (t.drone || 0).toFixed(3));
   setData($('dash'), 'throttle', (t.throttle || 0).toFixed(3)); setData($('dash'), 'boost', (t.boost || 0).toFixed(3));
   setData(els.racePanel, 'aiRpm', String(Math.round(t.aiRpm || 0))); setData(els.racePanel, 'gap', String(t.gap || 0)); raceHud();
   setData($('dash'), 'heat', (t.heat || 0).toFixed(3)); setData($('dash'), 'grip', (t.grip || 0).toFixed(3)); setData($('dash'), 'smoke', (t.smoke || 0).toFixed(3)); setData($('dash'), 'slip', (t.slip || 0).toFixed(3));
   setData($('dash'), 'launch', String(!!t.launch)); setData($('dash'), 'limiter', String(!!t.limiter)); setData($('dash'), 'flame', (t.flame || 0).toFixed(3)); setData($('dash'), 'rolling', String(!!t.rolling)); setData($('dash'), 'pressure', (t.pressure || 0).toFixed(3)); setData($('dash'), 'wheelie', (t.wheelie || 0).toFixed(3)); setData($('dash'), 'weight', (t.weight || 0).toFixed(3)); setData($('dash'), 'als', String(!!t.als)); setData($('dash'), 'spray', String(!!t.spray)); setData($('dash'), 'purge', String(!!t.purge)); setData($('dash'), 'deact', String(!!t.deact)); setData($('dash'), 'starter', String(!!t.starter));
-  els.flame.classList.toggle('on', (t.flame || 0) > 0.08 && crackleOn); els.streetReadout.textContent = `HEAT ${Math.round((t.heat || 0) * 100)}% · GRIP ${(t.grip || 0).toFixed(2)} · SMOKE ${Math.round((t.smoke || 0) * 100)}% · N₂O ${Math.round((t.pressure || 0) * 100)}%${t.sideways > 0.2 ? ' · SIDEWAYS' : ''}${t.wheelie > 0.15 ? ' · WHEELIE' : ''}`;
+  els.flame.classList.toggle('on', (t.flame || 0) > 0.08 && crackleOn); putText(els.streetReadout, `HEAT ${Math.round((t.heat || 0) * 100)}% · GRIP ${(t.grip || 0).toFixed(2)} · SMOKE ${Math.round((t.smoke || 0) * 100)}% · N₂O ${Math.round((t.pressure || 0) * 100)}%${t.sideways > 0.2 ? ' · SIDEWAYS' : ''}${t.wheelie > 0.15 ? ' · WHEELIE' : ''}`);
   setData(els.audioStatus, 'cpu', (t.cpu || 0).toFixed(3)); setData(els.audioStatus, 'budget', String(t.budget ?? 0)); setData(els.audioStatus, 'simd', String(t.simd || 0)); setData(els.audioStatus, 'block', String(t.block || 0)); setData(els.audioStatus, 'threadHits', String(t.threadHits || 0)); setData(els.audioStatus, 'cylinderHits', String(t.cylinderHits || 0)); setData(els.audioStatus, 'firing', String(t.firing || 0)); setData(els.audioStatus, 'haptics', String(!!haptics.vibrate)); if (workletOk) setData(els.audioStatus, 'processed', String(t.processed || 0));
-  els.perfStatus.textContent = `${t.simd ? 'SIMD' : 'SCALAR'} · ${els.audioStatus.dataset.threads || 'THREADS OFF'} · ${t.block || 64}f · CPU ${(t.cpu || 0).toFixed(2)} ms · BUDGET ${t.budget ?? 3}/3 · ${els.audioStatus.dataset.offline === 'true' ? 'OFFLINE READY' : 'ONLINE'}`;
-  els.feelReadout.textContent = `THROTTLE ${(t.curve || 0) > 0.03 ? 'PROGRESSIVE' : (t.curve || 0) < -0.03 ? 'DIRECT' : 'LINEAR'} · HANG ${Math.round((t.revHang || 0) * 100)}% · FLY ${Number(t.inertia || 0).toFixed(2)}`;
-  const ignition = !!(t.running || t.starter); els.ignBtn.classList.toggle('on', ignition); els.ignBtn.setAttribute('aria-pressed', String(ignition));
+  putText(els.perfStatus, `${t.simd ? 'SIMD' : 'SCALAR'} · ${els.audioStatus.dataset.threads || 'THREADS OFF'} · ${t.block || 64}f · CPU ${(t.cpu || 0).toFixed(2)} ms · BUDGET ${t.budget ?? 3}/3 · ${els.audioStatus.dataset.offline === 'true' ? 'OFFLINE READY' : 'ONLINE'}`);
+  putText(els.feelReadout, `THROTTLE ${(t.curve || 0) > 0.03 ? 'PROGRESSIVE' : (t.curve || 0) < -0.03 ? 'DIRECT' : 'LINEAR'} · HANG ${Math.round((t.revHang || 0) * 100)}% · FLY ${Number(t.inertia || 0).toFixed(2)}`);
+  const ignition = !!(t.running || t.starter); els.ignBtn.classList.toggle('on', ignition); putAttr(els.ignBtn, 'aria-pressed', String(ignition));
   if (threads) threads.setTelemetry(t);
   if (tunePage && !els.tunePanel.hidden) tunePage.tick(t);
   valveLabel();
@@ -430,8 +431,8 @@ els.tracBtn.addEventListener('click', () => setTrac(!tracOn));
 els.crackleBtn.addEventListener('click', () => { crackleOn = !crackleOn; els.crackleBtn.classList.toggle('on', crackleOn); els.crackleBtn.setAttribute('aria-pressed', String(crackleOn)); ctlSet('crackle', crackleOn ? 1 : 0); });
 function valveLabel() {
   const openNow = workletOk ? telem.valve : (ex && ex.fo_valve ? ex.fo_valve() : 1);
-  els.valveBtn.textContent = valveMode === 2 ? `VALVE AUTO${openNow ? ' · OPEN' : ' · SHUT'}` : valveMode === 1 ? 'VALVE OPEN' : 'VALVE SHUT';
-  els.valveBtn.classList.toggle('on', valveMode !== 0); els.valveBtn.setAttribute('aria-label', `Exhaust valve: ${valveMode === 2 ? `automatic, ${openNow ? 'open' : 'shut'}` : valveMode === 1 ? 'open' : 'shut'}`);
+  putText(els.valveBtn, valveMode === 2 ? `VALVE AUTO${openNow ? ' · OPEN' : ' · SHUT'}` : valveMode === 1 ? 'VALVE OPEN' : 'VALVE SHUT');
+  els.valveBtn.classList.toggle('on', valveMode !== 0); putAttr(els.valveBtn, 'aria-label', `Exhaust valve: ${valveMode === 2 ? `automatic, ${openNow ? 'open' : 'shut'}` : valveMode === 1 ? 'open' : 'shut'}`);
 }
 els.valveBtn.addEventListener('click', () => { valveMode = valveMode === 1 ? 0 : valveMode === 0 ? 2 : 1; ctlSet('valve', valveMode); valveLabel(); });
 els.ignBtn.addEventListener('click', () => ctlIgnite());
@@ -592,7 +593,7 @@ function raceFinish() {
 function raceProgress() {
   if (!race) return;
   const p = race.progress();
-  for (const [bar, label, value] of [[els.racePlayerBar, els.racePlayerProgress, p.player], [els.raceAiBar, els.raceAiProgress, p.rival]]) { const percent = Math.round(value * 100); bar.style.width = `${percent}%`; bar.parentElement.setAttribute('aria-valuenow', String(percent)); label.textContent = `${percent}%`; }
+  for (const [bar, label, value] of [[els.racePlayerBar, els.racePlayerProgress, p.player], [els.raceAiBar, els.raceAiProgress, p.rival]]) { const percent = Math.round(value * 100), text = `${percent}%`; if (label.textContent === text && bar.style.transform) continue; bar.style.transform = `scaleX(${percent / 100})`; bar.parentElement.setAttribute('aria-valuenow', String(percent)); label.textContent = text; }
 }
 function raceEvents() {
   for (const e of race.events.splice(0)) {
@@ -624,13 +625,13 @@ function raceTick() {
     const pDraft = gap > 1.5 && gap < 20 && (t.kmh || 0) > 70, aDraft = gap < -1.5 && gap > -20 && (rival.kmh || 0) > 70;
     if (workletOk) { ctl({ t: 'drag', v: pDraft ? 0.8 : 1 }); ctl({ t: 'aiDrag', v: aDraft ? 0.8 : 1 }); } else { ex.fo_set_drag(pDraft ? 0.8 : 1); ex.fo_ai_set_drag(aDraft ? 0.8 : 1); }
     if (race.pDraft && !pDraft && (t.kmh || 0) > 70 && gap < 2) ctlWhoosh(); if (race.aDraft && !aDraft && (rival.kmh || 0) > 70 && gap > -2) ctlWhoosh(); race.pDraft = pDraft; race.aDraft = aDraft;
-    if (!race.rivalTextUntil || now > race.rivalTextUntil) els.raceInfo.textContent = `${gap > 0 ? '▼ rival ahead' : '▲ you ahead'} ${Math.abs(gap).toFixed(0)} m · ${(now - race.greenAt).toFixed(2)} s${pDraft ? ' · SLIPSTREAM' : ''}`;
+    if (!isTimed(race.mode) && (!race.rivalTextUntil || now > race.rivalTextUntil)) els.raceInfo.textContent = `${gap > 0 ? '▼ rival ahead' : '▲ you ahead'} ${Math.abs(gap).toFixed(0)} m · ${(now - race.greenAt).toFixed(2)} s${pDraft ? ' · SLIPSTREAM' : ''}`;
     if (isTimed(race.mode)) {
       const unit = race.mode === 'sprint200' ? 'km/h' : 'mph', speed = race.mode === 'sprint200' ? t.kmh || 0 : (t.kmh || 0) / 1.609344;
       const player = race.timerStart !== null ? raceTime(race.timer, race.timedOutP) : 'WAIT', ai = race.timerStartA !== null ? raceTime(race.timerA, race.timedOutA) : 'WAIT';
       els.raceInfo.textContent = `${MODES[race.mode]} · you ${player} · rival ${ai} · ${Math.round(speed)} ${unit}`;
     }
-    els.raceSplits.textContent = formatSplits(race.splits);
+    putText(els.raceSplits, formatSplits(race.splits));
   } else if (race.phase === 'run' && race.mode === 'burnout') { els.raceInfo.textContent = `BURNOUT · ${Math.round((t.heat || 0) * 100)}% heat · ${Math.round((t.smoke || 0) * 100)}% smoke · ${Math.round((t.slip || 0) * 100)}% slip`; }
 }
 els.raceBtn.addEventListener('click', () => { if (!ex) return; if (race) raceExit(); else raceSetup(); });
@@ -656,9 +657,9 @@ function audioStatus(s) {
 function audioTick() {
   if (!actx) return;
   const t = workletOk ? telem : telemetry(ex, race ? race.gap || 0 : 0), lift = liftTracker.update(t, 0.033).lift;
-  els.audioStatus.dataset.lift = lift.toFixed(3);
+  setData(els.audioStatus, 'lift', lift.toFixed(3));
   const rt = { rpm: t.aiRpm || 0, throttle: t.aiThrottle || 0, idle: t.aiIdle || 800, redline: t.aiRedline || 6500, running: !!t.raceActive && !!(t.aiRunning || t.aiRpm > 0) };
-  els.audioStatus.dataset.rivalLift = rivalLiftTracker.update(rt, 0.033).lift.toFixed(3);
+  setData(els.audioStatus, 'rivalLift', rivalLiftTracker.update(rt, 0.033).lift.toFixed(3));
 }
 function setMic(v) {
   mic = v; if (graph) graph.setMic(v); ctlSet('mic', v);
@@ -714,7 +715,7 @@ els.recordBtn.addEventListener('click', () => toggleRecord().catch(() => { recor
 els.drivebyBtn.addEventListener('click', async () => {
   if (!ex || els.drivebyBtn.disabled) return; const index = currentIdx, name = raceName(index, names, builds); els.drivebyBtn.disabled = true; els.drivebyBtn.textContent = 'RENDERING…'; recordStatus('Drive-by 0%');
   try {
-    const blob = await renderDriveby(index, wasmBytes, (p) => { recordStatus(`Drive-by ${Math.round(p * 100)}%`); });
+    const { renderDriveby } = await import('./driveby.js'), blob = await renderDriveby(index, wasmBytes, (p) => { recordStatus(`Drive-by ${Math.round(p * 100)}%`); });
     download(blob, `firing-order-driveby-${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.wav`); recordStatus('Saved 10 s drive-by WAV');
   } catch (_) { recordStatus('Drive-by unavailable'); }
   finally { els.drivebyBtn.disabled = false; els.drivebyBtn.textContent = 'DRIVE-BY WAV'; }

@@ -27,7 +27,7 @@ echo "Building web/firing-order-core.wasm with $CXX ..."
 "$CXX" --target=wasm32-wasip1 -mexec-model=reactor -O2 -std=c++17 -fno-exceptions -Wall -Wextra \
   $EXP -Wl,--export-memory -Wl,--strip-all \
   web/main.cpp -o web/firing-order-core.wasm
-"$CXX" --target=wasm32-wasip1 -mexec-model=reactor -O2 -std=c++17 -fno-exceptions -Wall -Wextra -msimd128 \
+"$CXX" --target=wasm32-wasip1 -mexec-model=reactor -O2 -std=c++17 -fno-exceptions -Wall -Wextra -msimd128 -mnontrapping-fptoint -mbulk-memory -fno-math-errno \
   $EXP -Wl,--export-memory -Wl,--strip-all \
   web/main.cpp -o web/firing-order-core-simd.wasm
 if [ "${FO_NO_THREADS:-0}" != 1 ]; then
