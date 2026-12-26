@@ -87,8 +87,10 @@ steps above. Speed rules:
   Never merge `main` into arena (PR #16 traffic/cockpit line stays out).
 - Do all of what the owner asked in one pass, every numbered section, not a
   sample. If part is impossible, say exactly what and why, finish the rest.
-- Work silently. Report once at the end: diff stat, tests run, what is
-  untested. No re-explaining the repo, no asking what is already in this file.
+- Silent work, forced: no explanations, progress essays, or code
+  walkthroughs while working. Work, test, report once at the end in
+  max 10 lines: diff stat, tests run, what is untested. No
+  re-explaining the repo, no asking what is already in this file.
 - Keep the old classic terminal style and same web layout. Red only for
   shift/limiter/alerts. No cockpit, navy, drift, or pseudo-3D.
 - Terminal-fit only: sound, numbers, text. iPhone web must stay smooth:
