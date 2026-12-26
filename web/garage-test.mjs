@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { carKey, carIndex, cleanSettings, bestKey, noteBest, load, save, REV_SHOW } from './garage.js';
+const names = ['Muscle V8', 'A & B 100%'], builds = ['Muscle V8', 'GT-R'], allow = { mics: ['exhaust', 'cabin'], spaces: ['open'], layers: ['tick'], rivals: [0, 1.5] };
+for (const i of [0, 1, -1, -2]) assert.equal(carIndex('#' + carKey(i, names, builds), names, builds), i);
+for (const bad of ['', null, '#car=Nope', '#car=%E0%A4%A', '#x=1']) assert.equal(carIndex(bad, names, builds), null);
+assert.equal(carKey(9, names, builds), '');
+assert.deepEqual(cleanSettings({ volume: 0, traction: false, valve: 2, mic: 'cabin', space: 'moon', wet: 7, rival: 0, layers: { tick: 0.5, evil: 1 } }, allow), { volume: 0, traction: false, valve: 2, mic: 'cabin', rival: 0, layers: { tick: 0.5 } });
+assert.deepEqual(cleanSettings({ volume: 'x', wet: null, layers: null }, allow), { layers: {} });
+const b = {}, k = bestKey('car=A', 'dig', 402.336); assert.notEqual(k, bestKey('car=A', 'dig', 201.168)); assert.equal(bestKey('a', 'sprint', 1), bestKey('a', 'sprint', 2));
+assert.deepEqual(noteBest(b, k, 12.5), { best: 12.5, isNew: true }); assert.deepEqual(noteBest(b, k, 12.9), { best: 12.5, isNew: false }); assert.deepEqual(noteBest(b, k, 11), { best: 11, isNew: true }); assert.equal(noteBest(b, k, NaN).isNew, false); assert.equal(noteBest(b, k, 0).best, 11);
+delete globalThis.localStorage; assert.deepEqual(load('x', { a: 1 }), { a: 1 }); assert.equal(save('x', {}), false);
+assert.ok(REV_SHOW.every((s, i) => !i || s[0] > REV_SHOW[i - 1][0])); assert.equal(REV_SHOW.at(-1)[1], null);
+console.log('GARAGE TEST OK: car links, settings, race bests, storage fallback');

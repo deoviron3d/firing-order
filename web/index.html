@@ -154,7 +154,7 @@
   #pickerTools { display: flex; gap: 6px; }
   #pickerSearch { flex: 1; min-width: 0; min-height: 44px; border: 1px solid #3c4252; border-radius: 8px; padding: 7px 10px; background: #1c1e24; color: #fff; font: inherit; font-size: 13px; }
   #pickerSearch::placeholder { color: #8b93a5; }
-  #pickerRandom { flex: 0 0 auto; min-height: 44px; }
+  #pickerRandom, #pickerFaves { flex: 0 0 auto; min-width: 44px; min-height: 44px; }
   #pickerFilters { display: flex; flex-wrap: wrap; gap: 4px; }
   #pickerFilters .tog { flex: 1 1 auto; min-width: 52px; min-height: 44px; padding: 4px 6px; font-size: 10px; }
   #pickerGrid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
@@ -368,7 +368,7 @@
       <button id="buildToggle" class="tog" aria-pressed="false">STREET BUILDS</button>
       <button id="pickerClose" class="navbtn" aria-label="Close">&#10005;</button>
     </div>
-    <div id="pickerTools"><input id="pickerSearch" type="search" placeholder="Search cars or engines" aria-label="Search cars or engines" autocomplete="off"><button id="pickerRandom" class="tog" hidden>RANDOM RIVAL</button></div>
+    <div id="pickerTools"><input id="pickerSearch" type="search" placeholder="Search cars or engines" aria-label="Search cars or engines" autocomplete="off"><button id="pickerFaves" class="tog" aria-pressed="false" aria-label="Favourites only">★</button><button id="pickerRandom" class="tog">RANDOM CAR</button></div>
     <div id="pickerFilters" aria-label="Build categories" hidden><button class="tog on" data-category="-1" aria-pressed="true">ALL</button><button class="tog" data-category="0" aria-pressed="false">JDM</button><button class="tog" data-category="1" aria-pressed="false">US</button><button class="tog" data-category="2" aria-pressed="false">EURO</button><button class="tog" data-category="3" aria-pressed="false">SLEEPER</button><button class="tog" data-category="4" aria-pressed="false">DIESEL</button><button class="tog" data-category="5" aria-pressed="false">AUS</button></div>
     <div id="pickerGrid"></div>
     <div id="pickerFoot">
@@ -397,6 +397,9 @@
     <button id="ignBtn" class="tog" aria-pressed="false">IGNITION</button>
     <button id="muteBtn" class="tog" aria-pressed="false">MUTE</button>
     <button id="audioBtn" class="tog" aria-expanded="false" aria-controls="audioPanel">AUDIO</button>
+    <button id="faveBtn" class="tog" aria-pressed="false" aria-label="Favourite this car">☆ FAVE</button>
+    <button id="revShowBtn" class="tog" aria-pressed="false">REV SHOW</button>
+    <button id="shareBtn" class="tog">SHARE CAR</button>
     <button id="recordBtn" class="tog" aria-pressed="false">RECORD WAV</button>
     <button id="drivebyBtn" class="tog">DRIVE-BY WAV</button>
     <label id="volwrap">VOL <input id="vol" type="range" min="0" max="100" value="60" aria-label="Volume"></label>
