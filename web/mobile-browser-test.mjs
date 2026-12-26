@@ -22,7 +22,7 @@ async function layout(page, width, height) {
   assert.deepEqual(data.body, [width, height], `body overflow at ${width}×${height}`);
   assert.ok(!intersects(data.workspace, data.drive), 'workspace and driving controls overlap');
   assert.ok(visible(data.drive, width, height), 'driving controls outside viewport');
-  for (const t of data.targets) { assert.ok(t.width >= 44 && t.height >= 44, `${t.id}: ${t.width}×${t.height} target`); assert.ok(visible(t, width, height) || t.id in { autoBtn: 1, tracBtn: 1, crackleBtn: 1, valveBtn: 1, raceBtn: 1, twoStepBtn: 1, streetBtn: 1, tuneBtn: 1, ignBtn: 1, muteBtn: 1, audioBtn: 1, recordBtn: 1, drivebyBtn: 1, faveBtn: 1, revShowBtn: 1, shareBtn: 1 }, `${t.id} outside viewport`); }
+  for (const t of data.targets) { assert.ok(t.width >= 44 && t.height >= 44, `${t.id}: ${t.width}×${t.height} target`); assert.ok(visible(t, width, height) || t.id in { autoBtn: 1, tracBtn: 1, crackleBtn: 1, valveBtn: 1, raceBtn: 1, twoStepBtn: 1, alsBtn: 1, streetBtn: 1, tuneBtn: 1, ignBtn: 1, muteBtn: 1, audioBtn: 1, recordBtn: 1, drivebyBtn: 1, faveBtn: 1, revShowBtn: 1, shareBtn: 1 }, `${t.id} outside viewport`); }
 }
 async function load(page) { await page.goto(url, { waitUntil: 'networkidle2' }); await page.waitForFunction(() => !document.querySelector('#startBtn').disabled); }
 async function start(page) { await page.click('#startBtn'); await page.waitForFunction(() => document.querySelector('#startBtn').hidden); }

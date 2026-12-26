@@ -48,6 +48,9 @@ assert.ok(x.fo_rpm() > 2300 && x.fo_rpm() < 3400, `two-step RPM ${x.fo_rpm()}`);
 reset(32); x.fo_street_set(KEYS.two, 0); x.fo_street_set(KEYS.burnout, 1); x.fo_street_set(KEYS.surface, 1); x.fo_street_set(KEYS.tire, 2); x.fo_shift(1); x.fo_pedals(1, 1, 0); render(1300);
 assert.equal(x.fo_street_get(1), 0); assert.ok(x.fo_street_get(3) > 0.005, `heat ${x.fo_street_get(3)}`); assert.ok(Math.abs(x.fo_street_get(21)) > 0.08, `slip ${x.fo_street_get(21)}`); assert.ok(x.fo_kmh() < 15); x.fo_pedals(0, 1, 0); render(300); assert.ok(x.fo_street_get(5) < 0.8);
 
+const lift = (als) => { reset(3, true); render(1100); x.fo_street_set(KEYS.launch, 3500); x.fo_street_set(KEYS.als, als); x.fo_pedals(1, 0, 0); render(560); x.fo_pedals(0, 0, 0); render(560); return { on: x.fo_street_get(20), boost: x.fo_boost(), rpm: x.fo_rpm() }; };
+const plain = lift(0), lag = lift(1); assert.equal(plain.on, 0); assert.equal(lag.on, 1); assert.ok(lag.boost > plain.boost * 3, `anti-lag boost ${lag.boost} vs ${plain.boost}`); assert.ok(lag.rpm < 5000, `anti-lag must not hang at redline: ${lag.rpm}`); render(1500); assert.equal(x.fo_street_get(20), 0); assert.ok(x.fo_rpm() < 1500, `anti-lag must settle: ${x.fo_rpm()}`);
+
 reset(0, true); x.fo_street_set(KEYS.brakeBoost, 1); x.fo_shift(1); x.fo_pedals(1, 0, 0); render(850); x.fo_pedals(1, 1, 0); render(350); assert.equal(x.fo_street_get(20), 1); assert.ok(x.fo_boost() > 0.1);
 reset(0, true); x.fo_street_set(KEYS.rollAls, 1); x.fo_street_set(KEYS.rollRpm, 3500); x.fo_shift(1); x.fo_pedals(1, 0, 0); render(850); const speed = x.fo_kmh(); x.fo_pedals(1, 1, 0); render(400); assert.equal(x.fo_street_get(13), 1); assert.ok(Math.abs(x.fo_kmh() - speed) < 25);
 

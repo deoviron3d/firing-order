@@ -306,6 +306,7 @@ public:
         int mode = 0, two = 0, als = 0, rollAls = 0, brakeBoost = 0, transbrake = 0, gearBoost = 0;
         int nosArm = 0, nosSpray = 0, nosPurge = 0, surface = 0, tire = 0, chute = 0, window = 0, burnout = 0, corner = 0, misfire = 0, budget = 3;
         int missed = 0, lash = 0;
+        double bangLeft = 0; bool bang = false;               // ANTI-LAG button: seconds of banging left after a lift
     } web;
 
     explicit Engine(const EngineSpec& s, bool calibrate = true) : spec(s) {
@@ -504,6 +505,7 @@ public:
             web.lift = std::max(web.lift * (1 - DT * 1.8), drop > 0.00005 ? std::min(1.0, drop * 5000) * web.load : 0);
             web.lastPedal = pedal;
             web.flame = std::max(0.0, web.flame - DT * 4.0);
+            if (web.bang && rng.uni() < DT * 14) web.flame = 0.6 + 0.4 * rng.uni();
             if (launchHold && limiting && crackleOn && !spec.diesel && rng.uni() < DT * 18) web.flame = 0.6 + 0.4 * rng.uni();
             web.spray = web.nosArm && web.nosSpray && ignition && pedal > 0.3 && rpm() > spec.idle * 1.3 && web.pressure > 0.02 ? 1 : 0;
             web.purge = web.nosArm && web.nosPurge && web.pressure > 0.02 ? 1 : 0;
@@ -874,8 +876,12 @@ private:
         // Anti-lag: hold the throttle cracked open off-throttle so air keeps reaching the exhaust.
         lagOn = spec.antilag > 0 && spec.blown == Blown::Turbo && ignition && !spec.diesel
              && want < 0.05 && thrLP < 0.10 && r > spec.idle * 2.0 && coldNow < 0.6;
+        // ANTI-LAG button: a lift bangs down to the launch revs and holds them for a moment, then lets go.
+        if (want > 0.2) web.bangLeft = 2.5; else web.bangLeft = std::max(0.0, web.bangLeft - DT);
+        web.bang = web.mode && web.als && spec.blown == Blown::Turbo && ignition && !spec.diesel && want < 0.08 && r > spec.idle * 1.6 && web.bangLeft > 0;
+        if (web.mode && web.als) lagOn = web.bang;
         if (web.mode && (web.als || web.rolling || web.brakeBoost) && spec.blown == Blown::Turbo && ignition && !spec.diesel && r > spec.idle * 1.6) {
-            if (web.rolling || (web.brakeBoost && brake > 0.15 && pedal > 0.15) || (web.als && want < 0.08)) lagOn = true;
+            if (web.rolling || (web.brakeBoost && brake > 0.15 && pedal > 0.15) || web.bang) lagOn = true;
         }
         if (lagOn) thr = std::max(thr, 0.14 + 0.10 * (web.mode && (web.als || web.rolling || web.brakeBoost) ? 0.9 : spec.antilag));
 
@@ -1000,9 +1006,11 @@ private:
         if (softCut > 0) eff *= 1 - 0.92 * softCut;           // soft limiter: weaker and later, never a bang
         bool fire = spark && !fuelLimiting && !(rng.uni() < (dil - 0.62) * 0.9) && !(rng.uni() < tcCut * 0.5);
         if (web.mode && web.misfire && fire && !spec.flap && rng.uni() < 0.09 * (1 - 0.6 * pedal)) { fire = false; ++web.missed; }
+        if (web.bang && fire && rng.uni() < (rpm() > web.launchRpm ? 0.80 : 0.30)) fire = false;   // most sparks dropped: the fuel bangs in the pipe
         if (lagOn && fire) { late = 38 + 20 * spec.antilag * rng.uni(); eff *= 0.55; }   // burn in the exhaust, spool the turbo
 
         double crack = crackleOn ? spec.crackle : 0.0;   // the driver's crackle switch
+        if (web.bang) crack = std::max(crack, 0.8);
         if (web.mode && crack > 0 && fuelCut > 0) crack = std::min(1.0, crack * (0.55 + 0.9 * web.load));
         if (fire && fuelCut > 0) {
             // On the overrun a crackle tune fires a few cylinders very late, straight into the exhaust.

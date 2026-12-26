@@ -59,8 +59,9 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
 ## Street controls
 
 - **TWO-STEP** is a mobile toggle: arm it, hold BRAKE + GAS in first gear,
-  then release BRAKE. **STREET** exposes launch RPM, transbrake (autos), gear
-  boost, off-throttle/rolling ALS, brake boost, tires, surface and nitrous.
+  then release BRAKE. **ANTI-LAG** beside it bangs down to the launch RPM and
+  holds boost for 2.5 s after you lift (petrol turbo cars). **STREET** exposes launch RPM, transbrake (autos), gear
+  boost, rolling ALS, brake boost, tires, surface and nitrous.
 - The dashboard shift light flashes red near the shift point; reduced-motion
   preferences keep it steadily lit instead.
 - **RACE** adds pre-stage/stage beams, a red-light foul, 1/8, 1/4 and 1/2 mile
