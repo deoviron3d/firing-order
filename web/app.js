@@ -167,24 +167,28 @@ function stepEngine(d) {
   else { const n = names.length; selectEngine((currentIdx + d + n) % n); }
 }
 
+const hudCache = new Map(); let hudTick = 0;
+function setText(el, text) { if (hudCache.get(el) !== text) { hudCache.set(el, text); el.innerHTML = `<b>${text}</b>`; } }
+function setData(el, key, value) { const v = String(value), k = el.id + ':' + key; if (hudCache.get(k) !== v) { hudCache.set(k, v); el.dataset[key] = v; } }
+
 function updateHud() {
   const rpm = workletOk ? telem.rpm : ex.fo_rpm();
-  els.rpmbar.style.width = Math.min(100, (100 * rpm) / (redline * 1.08)) + '%';
-  els.rpm.innerHTML = `<b>${Math.round(rpm)}</b>`;
-  els.speed.innerHTML = `<b>${Math.round(workletOk ? telem.kmh : ex.fo_kmh())}</b>`;
+  els.rpmbar.style.transform = `scaleX(${Math.min(1, rpm / (redline * 1.08))})`;
+  setText(els.rpm, Math.round(rpm));
+  setText(els.speed, Math.round(workletOk ? telem.kmh : ex.fo_kmh()));
   const g = workletOk ? telem.gear : ex.fo_gear();
-  els.gear.innerHTML = `<b>${g === 0 ? 'N' : g}</b>`;
+  setText(els.gear, g === 0 ? 'N' : g);
   const t = workletOk ? telem : (fallbackRenderer ? fallbackRenderer.telemetry() : telemetry(ex, race ? race.gap || 0 : 0));
   const shift = g > 0 && g < (ex.fo_gears ? ex.fo_gears() : 0) && rpm >= redline * (ex.fo_spec_info && ex.fo_spec_info(0) ? ex.fo_spec_info(15) - 0.04 : 0.93);
-  els.shiftLamp.classList.toggle('on', shift); els.shiftLamp.setAttribute('aria-hidden', String(!shift)); $('dash').dataset.shift = String(shift);
-  $('dash').dataset.limiterTarget = String(Math.round(t.limiterTarget || 0)); $('dash').dataset.cutCount = String(t.cutCount || 0); $('dash').dataset.cutRate = String(t.cutRate || 0); $('dash').dataset.converterSlip = (t.converterSlip || 0).toFixed(3); $('dash').dataset.shiftProgress = (t.shiftProgress || 0).toFixed(3); $('dash').dataset.rattle = (t.rattle || 0).toFixed(3); $('dash').dataset.drone = (t.drone || 0).toFixed(3);
-  $('dash').dataset.throttle = (t.throttle || 0).toFixed(3); $('dash').dataset.boost = (t.boost || 0).toFixed(3);
-  els.racePanel.dataset.aiRpm = String(Math.round(t.aiRpm || 0)); els.racePanel.dataset.gap = String(t.gap || 0); els.racePanel.dataset.phase = race ? race.phase : '';
-  els.racePanel.dataset.honks = String(race ? race.honks : 0); els.racePanel.dataset.timer = String(race ? race.timer || 0 : 0); els.racePanel.dataset.timerA = String(race ? race.timerA || 0 : 0); els.racePanel.dataset.winner = race?.winner || '';
-  $('dash').dataset.heat = (t.heat || 0).toFixed(3); $('dash').dataset.grip = (t.grip || 0).toFixed(3); $('dash').dataset.smoke = (t.smoke || 0).toFixed(3); $('dash').dataset.slip = (t.slip || 0).toFixed(3);
-  $('dash').dataset.launch = String(!!t.launch); $('dash').dataset.limiter = String(!!t.limiter); $('dash').dataset.flame = (t.flame || 0).toFixed(3); $('dash').dataset.rolling = String(!!t.rolling); $('dash').dataset.pressure = (t.pressure || 0).toFixed(3); $('dash').dataset.wheelie = (t.wheelie || 0).toFixed(3); $('dash').dataset.weight = (t.weight || 0).toFixed(3); $('dash').dataset.als = String(!!t.als); $('dash').dataset.spray = String(!!t.spray); $('dash').dataset.purge = String(!!t.purge); $('dash').dataset.deact = String(!!t.deact); $('dash').dataset.starter = String(!!t.starter);
+  els.shiftLamp.classList.toggle('on', shift); els.shiftLamp.setAttribute('aria-hidden', String(!shift)); setData($('dash'), 'shift', shift);
+  if (++hudTick % 4) { if (samples) samples.budget(t.budget ?? 3); if (rivalSamples) rivalSamples.budget(t.budget ?? 3); if (threads) threads.setTelemetry(t); return; }  // datasets/readouts ~8 Hz, meters every tick
+  setData($('dash'), 'limiterTarget', String(Math.round(t.limiterTarget || 0))); setData($('dash'), 'cutCount', String(t.cutCount || 0)); setData($('dash'), 'cutRate', String(t.cutRate || 0)); setData($('dash'), 'converterSlip', (t.converterSlip || 0).toFixed(3)); setData($('dash'), 'shiftProgress', (t.shiftProgress || 0).toFixed(3)); setData($('dash'), 'rattle', (t.rattle || 0).toFixed(3)); setData($('dash'), 'drone', (t.drone || 0).toFixed(3));
+  setData($('dash'), 'throttle', (t.throttle || 0).toFixed(3)); setData($('dash'), 'boost', (t.boost || 0).toFixed(3));
+  setData(els.racePanel, 'aiRpm', String(Math.round(t.aiRpm || 0))); setData(els.racePanel, 'gap', String(t.gap || 0)); raceHud();
+  setData($('dash'), 'heat', (t.heat || 0).toFixed(3)); setData($('dash'), 'grip', (t.grip || 0).toFixed(3)); setData($('dash'), 'smoke', (t.smoke || 0).toFixed(3)); setData($('dash'), 'slip', (t.slip || 0).toFixed(3));
+  setData($('dash'), 'launch', String(!!t.launch)); setData($('dash'), 'limiter', String(!!t.limiter)); setData($('dash'), 'flame', (t.flame || 0).toFixed(3)); setData($('dash'), 'rolling', String(!!t.rolling)); setData($('dash'), 'pressure', (t.pressure || 0).toFixed(3)); setData($('dash'), 'wheelie', (t.wheelie || 0).toFixed(3)); setData($('dash'), 'weight', (t.weight || 0).toFixed(3)); setData($('dash'), 'als', String(!!t.als)); setData($('dash'), 'spray', String(!!t.spray)); setData($('dash'), 'purge', String(!!t.purge)); setData($('dash'), 'deact', String(!!t.deact)); setData($('dash'), 'starter', String(!!t.starter));
   els.flame.classList.toggle('on', (t.flame || 0) > 0.08 && crackleOn); els.streetReadout.textContent = `HEAT ${Math.round((t.heat || 0) * 100)}% · GRIP ${(t.grip || 0).toFixed(2)} · SMOKE ${Math.round((t.smoke || 0) * 100)}% · N₂O ${Math.round((t.pressure || 0) * 100)}%${t.sideways > 0.2 ? ' · SIDEWAYS' : ''}${t.wheelie > 0.15 ? ' · WHEELIE' : ''}`;
-  els.audioStatus.dataset.cpu = (t.cpu || 0).toFixed(3); els.audioStatus.dataset.budget = String(t.budget ?? 0); els.audioStatus.dataset.simd = String(t.simd || 0); els.audioStatus.dataset.block = String(t.block || 0); els.audioStatus.dataset.threadHits = String(t.threadHits || 0); els.audioStatus.dataset.cylinderHits = String(t.cylinderHits || 0); els.audioStatus.dataset.firing = String(t.firing || 0); els.audioStatus.dataset.haptics = String(!!haptics.vibrate); if (workletOk) els.audioStatus.dataset.processed = String(t.processed || 0);
+  setData(els.audioStatus, 'cpu', (t.cpu || 0).toFixed(3)); setData(els.audioStatus, 'budget', String(t.budget ?? 0)); setData(els.audioStatus, 'simd', String(t.simd || 0)); setData(els.audioStatus, 'block', String(t.block || 0)); setData(els.audioStatus, 'threadHits', String(t.threadHits || 0)); setData(els.audioStatus, 'cylinderHits', String(t.cylinderHits || 0)); setData(els.audioStatus, 'firing', String(t.firing || 0)); setData(els.audioStatus, 'haptics', String(!!haptics.vibrate)); if (workletOk) setData(els.audioStatus, 'processed', String(t.processed || 0));
   els.perfStatus.textContent = `${t.simd ? 'SIMD' : 'SCALAR'} · ${els.audioStatus.dataset.threads || 'THREADS OFF'} · ${t.block || 64}f · CPU ${(t.cpu || 0).toFixed(2)} ms · BUDGET ${t.budget ?? 3}/3 · ${els.audioStatus.dataset.offline === 'true' ? 'OFFLINE READY' : 'ONLINE'}`;
   els.feelReadout.textContent = `THROTTLE ${(t.curve || 0) > 0.03 ? 'PROGRESSIVE' : (t.curve || 0) < -0.03 ? 'DIRECT' : 'LINEAR'} · HANG ${Math.round((t.revHang || 0) * 100)}% · FLY ${Number(t.inertia || 0).toFixed(2)}`;
   const ignition = !!(t.running || t.starter); els.ignBtn.classList.toggle('on', ignition); els.ignBtn.setAttribute('aria-pressed', String(ignition));
@@ -454,15 +458,19 @@ function raceShowBtns(go, again, nw, dists) {
   document.querySelectorAll('.rdist').forEach(b => b.hidden = !dists || raceRule(raceMode).type !== 'distance');
   document.querySelectorAll('.rmode').forEach(b => b.hidden = !dists); panelHints();
 }
+function raceHud() {
+  setData(els.racePanel, 'phase', race ? race.phase : ''); setData(els.racePanel, 'honks', race ? race.honks : 0);
+  setData(els.racePanel, 'timer', race ? race.timer || 0 : 0); setData(els.racePanel, 'timerA', race ? race.timerA || 0 : 0); setData(els.racePanel, 'winner', race?.winner || '');
+}
 function raceSetup() {
   race = new StreetRace({ mode: raceMode, dist: raceDistance, now: performance.now() / 1000, level: ladder }); race.aiIdx = pickRival();
-  setPanel(els.raceBtn, els.racePanel, true); els.racePanel.dataset.mode = raceMode; els.racePanel.dataset.phase = 'setup'; setLamps(-1); els.preBeam.classList.remove('on'); els.stageBeam.classList.remove('on'); els.raceSplits.textContent = ''; raceLive('');
+  setPanel(els.raceBtn, els.racePanel, true); els.racePanel.dataset.mode = raceMode; raceHud(); setLamps(-1); els.preBeam.classList.remove('on'); els.stageBeam.classList.remove('on'); els.raceSplits.textContent = ''; raceLive('');
   raceShowBtns(true, false, false, true); raceMatchup();
 }
 function raceExit() {
   if (workletOk) { ctl({ t: 'raceStop' }); ctl({ t: 'drag', v: 1 }); } else if (ex) { ex.fo_race_stop(); ex.fo_set_drag(1); }
   forceBrake = false; race = null; if (graph) graph.setRival(0); if (rivalSamples) { rivalSamples.clear(); els.audioStatus.dataset.rivalState = 'OFF'; els.audioStatus.dataset.rivalPack = ''; els.audioStatus.dataset.rivalFit = ''; els.audioStatus.dataset.rivalNote = ''; } street.burnout = 0; street.chute = 0; ctlStreet(KEYS.burnout, 0); ctlStreet(KEYS.chute, 0); els.chuteBtn.classList.remove('on'); els.chuteBtn.setAttribute('aria-pressed', 'false'); els.raceChute.classList.remove('on'); els.raceChute.setAttribute('aria-pressed', 'false'); sendPedals();
-  setPanel(els.raceBtn, els.racePanel, false); els.racePanel.dataset.phase = ''; raceLive('');
+  setPanel(els.raceBtn, els.racePanel, false); raceHud(); raceLive('');
 }
 function raceBegin() {
   if (!ex) return; if (!actx) { els.raceInfo.textContent = 'Tap ▶ Start sound first, then START RACE'; raceLive(els.raceInfo.textContent); return; }
@@ -470,7 +478,7 @@ function raceBegin() {
   selectEngine(currentIdx); street.burnout = mode === 'burnout' ? 1 : 0; ctlStreet(KEYS.burnout, street.burnout); street.chute = 0; ctlStreet(KEYS.chute, 0); els.chuteBtn.classList.remove('on'); els.chuteBtn.setAttribute('aria-pressed', 'false'); els.raceChute.classList.remove('on'); els.raceChute.setAttribute('aria-pressed', 'false');
   if (mode !== 'burnout') { if (workletOk) { ctl({ t: 'raceStart', i: race.aiIdx }); ctlShift(1); } else { ex.fo_race_start(race.aiIdx); if (ex.fo_gear() === 0) ex.fo_shift(1); if (ex.fo_rpm() < 60) ex.fo_ignite(); } selectRivalSamples(ai); }
   else { if (workletOk) ctl({ t: 'raceStop' }); else ex.fo_race_stop(); if (rivalSamples) rivalSamples.clear(); ctlShift(1); }
-  race.start(performance.now() / 1000); els.racePanel.dataset.phase = race.phase; forceBrake = isStanding(mode); sendPedals(); setLamps(-1); els.preBeam.classList.remove('on'); els.stageBeam.classList.remove('on'); els.raceSplits.textContent = ''; raceProgress();
+  race.start(performance.now() / 1000); raceHud(); forceBrake = isStanding(mode); sendPedals(); setLamps(-1); els.preBeam.classList.remove('on'); els.stageBeam.classList.remove('on'); els.raceSplits.textContent = ''; raceProgress();
   raceShowBtns(false, false, false, false);
   els.raceInfo.textContent = isStanding(mode) ? 'Hold BRAKE + floor the GAS… release BRAKE at green!' : mode === 'burnout' ? 'Hold BRAKE + GAS — heat builds, tires spin; lift to save.' : 'Auto-roll to speed; three honks, then GO!'; raceLive(els.raceInfo.textContent);
 }
@@ -498,6 +506,7 @@ function raceEvents() {
     if (e.type === 'honk') { ctlBeep(180 + e.value * 20, 0.22); ctlThump(0.12); els.raceInfo.textContent = `HONK ${e.value}/3`; raceLive(els.raceInfo.textContent); }
     if (e.type === 'timer' && e.value === 'end') { raceLive(`You ${race.timer.toFixed(2)} seconds; rival still running`); }
     if (e.type === 'rival') { els.raceInfo.textContent = `RIVAL ${e.value}`; raceLive(els.raceInfo.textContent); race.rivalTextUntil = performance.now() / 1000 + 1.4; }
+    raceHud();
   }
 }
 function raceTick() {

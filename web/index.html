@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#101114">
+<meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
@@ -43,7 +43,7 @@
   #nowasm code { background: #00000055; padding: 1px 5px; border-radius: 4px; }
   #dash { background: #1c1e24; border: 1px solid #343845; border-radius: 12px; padding: 8px 12px; }
   #rpmwrap { position: relative; height: 14px; background: #0b0c0e; border-radius: 6px; overflow: hidden; }
-  #rpmbar { height: 100%; width: 0%; background: linear-gradient(90deg, #2fae5f, #ffb000 75%, #e5322d); transition: width 60ms linear; }
+  #rpmbar { height: 100%; width: 100%; transform: scaleX(0); transform-origin: left; will-change: transform; background: linear-gradient(90deg, #2fae5f, #ffb000 75%, #e5322d); }
   #redline { position: absolute; top: 0; bottom: 0; width: 3px; background: #fff; opacity: .85; }
   #readouts { display: flex; justify-content: space-between; margin-top: 8px; font-variant-numeric: tabular-nums; }
   #readouts b { font-size: 17px; }
@@ -271,6 +271,29 @@
     #pickerFilters { display: flex; flex-wrap: nowrap; overflow-x: auto; }
     #pickerFilters .tog { flex: 0 0 62px; }
   }
+  /* Old terminal style: same layout, classic terminal skin. */
+  body, button, input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  body { background: #000; color: #d6d6d6; }
+  h1 span, #gear, #gbLabel, .panel-head, .beam.on, #twoStepFlame { color: #d6d6d6; }
+  #engineBtn, #dash, #streetPanel, #audioPanel, .carbtn { background: #050505; border: 1px solid #555; border-radius: 0; color: #d6d6d6; }
+  .tog, .navbtn, #gearbtns button, .pedal, .pedal.gas, .pedal.brake { background: #111; border: 1px solid #555; border-radius: 0; color: #d6d6d6; box-shadow: none; }
+  .tog.on, .carbtn.sel { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+  .tog:active, .navbtn:active, #gearbtns button:active, #gearbtns button.down, .carbtn:active, .panel-close:active { background: #333; }
+  #rpmwrap { background: #111; border: 1px solid #555; border-radius: 0; }
+  #rpmbar { background: repeating-linear-gradient(90deg, #d6d6d6 0 8px, transparent 8px 10px); transition: none; }
+  #redline { background: #e5322d; opacity: 1; }
+  #readouts .lab, .street-row .label, .audio-row .label, #volwrap, .hint, #raceSplits, .beam, .feel-readout, #audioStatus, #perfStatus, #recordStatus, #pageInfo { color: #8a8a8a; }
+  #streetReadout, #mobileStatus { color: #d6d6d6; }
+  #startBtn { background: #d6d6d6; color: #000; border: 1px solid #d6d6d6; border-radius: 0; }
+  #picker { background: #000; }
+  .panel-head { background: #050505; }
+  .lamp { border-radius: 0; background: #111; border-color: #555; }
+  .lamp.on { background: #d6d6d6; border-color: #d6d6d6; box-shadow: none; }
+  .lamp.green.on { background: #37e08b; border-color: #37e08b; box-shadow: none; }
+  .lamp.red.on { background: #e5322d; border-color: #e5322d; box-shadow: none; }
+  .pedal.down { background: #1d4ed8; color: #fff; filter: none; }
+  button:focus-visible, input:focus-visible { outline-color: #d6d6d6; }
+  #vol { accent-color: #d6d6d6; }
 </style>
 </head>
 <body>
