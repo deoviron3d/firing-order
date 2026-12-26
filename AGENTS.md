@@ -12,8 +12,8 @@ Read [README.md](README.md) for what it does and how to build it, and
 - The simulation is `engine-core.hpp`; `firing-order.cpp` is the terminal
   front end, and `web/main.cpp` exposes the same core as a headless
   WebAssembly module. New code goes in the section it belongs to.
-- No third-party libraries, and no audio samples ship in the repo — that is
-  the point of the project.
+- No third-party libraries, and no recorded audio samples ship in the repo —
+  that is the point of the project.
 - It has to build and run on Windows, Linux and macOS.
 - The dashboard fits in 80 x 24 and the engine list pages.
   Engine names fit up to 20 characters.
@@ -94,8 +94,8 @@ steps above. Speed rules:
 - Terminal-fit only: sound, numbers, text. iPhone web must stay smooth:
   no per-tick DOM churn, meters cheap, audio lazy-loaded and cached.
 - Native engine per build with researched specs; real gearbox ratios;
-  rev limiter that sounds like a limiter; real audio layers as short
-  RPM-band loops crossfaded under the synth, ~200 KB per engine, lazy-load.
+  rev limiter that sounds like a limiter; engine, intake, tick, turbo and rival
+  layers are synthesized live. No recorded audio is shipped or loaded.
 - Test before pushing: `-Wall -Wextra` clean, `./firing-order --test`,
   web smoke/street tests. Unchanged engines byte-identical WAV.
 - Push, then stop. Owner merges/imports; do not merge without his word.

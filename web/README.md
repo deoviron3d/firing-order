@@ -1,9 +1,9 @@
 # Firing Order web audio
 
-The button-only browser host uses the same 114-engine simulation as the terminal
+The button-only browser host uses the same 245-engine simulation as the terminal
 (`../engine-core.hpp`). The main thread loads the WASM once for names/specs and
 transfers a copy to the AudioWorklet; the worklet owns its own reactor instance.
-The legacy C ABI remains available to headless hosts. The original terminal controls and 92 engine IDs are unchanged.
+The legacy C ABI remains available to headless hosts. The original terminal controls and 114 engine IDs are unchanged.
 
 ## Build and run
 
@@ -28,32 +28,26 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
   mechanical and blower layers. Open **AUDIO → LAYERS** for intake whoosh, idle
   ticks, turbo spool/BOV, supercharger whine and rival volume. The rival starts
   at 150% and can be cycled up to 200% or muted.
-- The player and optional real recording share microphone EQ and one `ConvolverNode`.
-  Garage, tunnel, underpass and open road are generated impulses; wet/dry is
-  adjustable. Cabin is muffled/bass-heavy and gets less reverb; roadside gets
-  more. The rival uses Web Audio `PannerNode` HRTF with distance/pass-by; the
-  core retains Doppler and does not hard-pan it. The rival also gets its own
-  lazy recording, throttle, limiter/shift and Doppler; player and rival decode
-  shared clips only once.
-- A second worklet masters the combined player, rival, recordings, reverb and race
-  effects: gentle RMS compression, a 2 ms look-ahead limiter and slight
-  saturation. It does not normalize engines to one loudness.
-- Licensed recordings are lazy/cached, with explicit exact/related/stand-in and
-  synth-only mappings; see [samples/README.md](samples/README.md) and
-  [samples/CREDITS.md](samples/CREDITS.md). Real steady-state audio is primary;
-  physical synth remains at 40% under it and returns to full for events or
-  unavailable states/files. The 48 original procedural files remain as optional
-  legacy assets, not as real recordings or automatic fallback. Cache Storage also stores
-  generated stereo impulses and the selected core;
-  a service worker caches the shell for offline reload after the first visit.
+- The player uses microphone EQ and one `ConvolverNode`. Garage, tunnel,
+  underpass and open road are generated impulses; wet/dry is adjustable.
+  Cabin is muffled/bass-heavy and gets less reverb; roadside gets more. The
+  rival uses Web Audio `PannerNode` HRTF with distance/pass-by; the core retains
+  Doppler and does not hard-pan it.
+- A second worklet masters the combined player, rival, reverb and race effects:
+  gentle RMS compression, a 2 ms look-ahead limiter and slight saturation. It
+  does not normalize engines to one loudness.
+- The player and rival are synth-only at full strength. No recorded audio is
+  shipped or loaded; the app also does not fetch the manifest or archived
+  procedural textures documented in [samples/README.md](samples/README.md).
+  Cache Storage holds generated stereo impulses and the selected core; a service
+  worker caches the shell for offline reload after the first visit.
 - The live worklet uses 128-frame output and 64-frame core blocks by default;
   it switches to 128-frame core blocks if CPU pressure persists. Per-engine
   exhaust pulse tables and cylinder firing phases are precomputed at selection;
   SIMD sums cylinder lanes. Dedicated workers use shared memory and atomics for
   road, wind, cabin rattles and independent per-cylinder textures when isolated.
-  Tick, intake, cylinder texture and optional samples fade down under CPU
-  pressure; the engine and limiter stay live. The fallback uses 256-frame
-  ScriptProcessor blocks.
+  Tick, intake and cylinder texture fade down under CPU pressure; the engine
+  and limiter stay live. The fallback uses 256-frame ScriptProcessor blocks.
 - Only nonlinear crackle and master saturation use 2× processing with a
   decimation filter. Clean layers stay at 48 kHz; the physical engine retains
   its existing 2× simulation rate.
@@ -76,13 +70,13 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
   opens the picker to call out a specific car; **RANDOM RIVAL** returns to the
   pool. Rematch keeps the rival; **NEW RIVAL** advances a 12-car callout ladder.
   Finish controls deploy the chute and apply shutdown braking.
-- The picker has a **STREET BUILDS** tab: 70 variants, including Supra 2JZ,
+- The picker has a **STREET BUILDS** tab: 231 variants (70 legacy, 131 stock and 30 tuned/custom), including Supra 2JZ,
   R32/R33/R34/R35/Alpha GT-R, K Civic, FD 13B/20B, Evo/STI, Foxbody LS,
   Hellcat/Demon/Trackhawk, Corvette/Camaro, BMW/Audi, K swaps, turbo S2000,
   240SX/Silvia/180SX, 300ZX/350Z, DSM, UGR V10s, Porsche, GT500/Cobra,
   C8, GR Yaris, diesel, Aussie Barra/Commodore and Ace’s sleeper J-series
   TL/Accord. Search and JDM/US/Euro/Sleeper/Diesel/Aus filters work in the
-  picker; build cards show class and driven wheels. The 92 original engines
+  picker; build cards show class and driven wheels. The 114 original engines
   and their numbers are unchanged. The dashboard shows engine/firing order,
   gearbox and gear/final ratios plus stock power/torque and the modeled boost
   multiplier when applicable. The optional `fo_curve(i, field)` ABI returns
@@ -100,6 +94,10 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
   recent load history. Builds have individual pipe geometry, throttle curves
   and rev hang; flywheel inertia is reported in **STREET**.
 
+## Tune page
+
+**TUNE** exposes live engine geometry/compression/cams, idle/lope, flywheel, throttle and rev hang; boost/turbo size/pulley/intercooler, ALS, two-step, launch boost and nitrous; AFR/timing/fuel/limiter/crackle/exhaust/intake; ratios/final, shift/clutch/stall/launch/auto points; chassis tires/grip/mass/distribution/drag/suspension/squat/wheelspin; and microphone/reverb/rival. Presets are Stock, Street, Track, Drag, Drift, Sleeper and Max Effort. Reset restores the selected car’s baseline; Save/Load uses local storage per car/build, and Share/Import transfers a portable `FO1-` code. The ASCII dyno displays torque, horsepower, peaks, current output and estimated 0–60/quarter; it is an estimate, not a measured race result. The native ABI also exposes `fo_tune_set(k,v)`, `fo_tune_get(k)` and `fo_ai_tune_set(k,v)`.
+
 ## Tests
 
 ```sh
@@ -114,11 +112,11 @@ PUPPETEER_MODULE=/path/to/puppeteer-core CHROME_PATH=/path/to/chromium node web/
 PUPPETEER_MODULE=/path/to/puppeteer-core CHROME_PATH=/path/to/chromium node web/mobile-browser-test.mjs
 ```
 
-The Node audio test checks all 114 engine selections, 70 builds, split/rival
-rendering, recorded state RPMs and loop seams, load timbre, lift-off/BOV,
-mastering, WAV headers and all pack sizes. The browser test checks real AudioWorklet/HRTF, one convolver, lazy
-loading/cache, mid-load switching, a full race, real multitouch, WAV exports and
-synth fallback. The street tests cover build metadata and exhausts, two-step, burnout, staging
+The Node audio test checks all 245 engine selections, the 70 legacy build base
+mappings, split/rival rendering, engine components, load timbre, lift-off/BOV,
+mastering, WAV headers, and the generated archive. The browser test checks real
+AudioWorklet/HRTF, one convolver, synth-only engine switching, a full race,
+real multitouch, WAV exports and absence of sample requests. The street tests cover build metadata and exhausts, two-step, burnout, staging
 and fouls, launch, roll honks, independent speed timers, brake/rolling ALS,
 nitrous, splits, rematch and threaded layers; the street browser test also
 checks search/categories, rival selection, live progress, offline reload,
@@ -132,10 +130,11 @@ iOS in Chromium; physical Safari and haptic hardware are not tested. The native
 
 ## Size report
 
-`node web/size-report.mjs` reports raw and gzip sizes for runtime files, the
-manifest and each pack. To compare against the branch-base WASM, build that
-revision separately and set `BASELINE_WASM=/path/to/old.wasm`. The report
-excludes C++/build/test/docs; it counts browser runtime, WASM and optional media.
+`node web/size-report.mjs` reports raw and gzip sizes for runtime files and
+archived procedural textures separately. To compare against the branch-base
+WASM, build that revision separately and set `BASELINE_WASM=/path/to/old.wasm`.
+The report excludes C++/build/test/docs; it counts browser runtime, WASM and the
+unused procedural archive, not recorded audio.
 
 Measured against `e5a78e5e02cb5eab2cd8398ec211489462a842a9` (same compiler):
 
@@ -149,19 +148,15 @@ Measured against `e5a78e5e02cb5eab2cd8398ec211489462a842a9` (same compiler):
 | Gzip, complete site | 1,037,619 B | 2,213,696 B | 1,176,077 B |
 
 That historical first-visit measurement selected one procedural family; the
-old table is retained for comparison. Current recordings are separate:
+old table is retained for comparison only. The current app fetches no media.
+The remaining archive is listed separately:
 
-| Current media | Raw | Gzip |
+| Archived media | Raw | Gzip |
 |---|---:|---:|
-| Manifest (all mappings/credits) | 54,865 B | 7,184 B |
-| 76 unique recorded loops | 1,804,010 B | 1,765,209 B |
-| 48 legacy procedural fallback loops | 1,178,592 B | 1,154,594 B |
-| Hellcat selected pack (3 clips) | 91,917 B | 91,954 B |
-| Supra selected pack (2 clips) | 40,486 B | 40,490 B |
-| R8 selected pack (5 clips) | 114,261 B | 114,114 B |
+| Manifest (procedural families only) | 3,063 B | 526 B |
+| 48 legacy procedural loops | 1,178,592 B | 1,154,594 B |
 
-Only selected player/rival packs are fetched; shared clip paths are decoded
-once. The 48 procedural assets remain available but are not labeled as real.
+Neither player nor rival fetches these files. No real recordings are shipped.
 
 Expansion measured against `80de3ae` (same compiler, `FO_BASE=80de3ae` and
 `BASELINE_WASM` set to that revision’s generated core):
