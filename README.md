@@ -81,13 +81,21 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 | `E` | Ignition | `+` `-` / `Q` | Volume / quit |
 | `K` | Cold start | `J` | Exhaust crackle on/off |
 | `B` | Exhaust valve: open, shut, automatic | `F` / `M` | Race / race mode |
-| `Esc` | Abandon the race |  |  |
+| `U` | Surroundings: open road, street, tunnel | `Space` / `Y` | In a race: launch / rematch |
+| `Esc` | Leave the race |  |  |
 
 **Launch control:** in first gear, hold the brake and the gas together, then let go of the brake. Most of the cars and bikes have it.
 
 **Cold start:** press `K` to stop the engine and restart it cold. Changing engines starts the new one warm.
 
-**Racing:** press `M` to choose the race — quarter-mile, half-mile, or standing kilometre, against a normal rival, a razor-sharp PRO, or a ROOKIE — then `F` to stage. A rival car, roughly matched to your car's power, rolls up beside you. Three beeps, then green: a transbrake holds you while you build the revs, and GO launches you. The gap readout shows metres and elapsed time; listen, too — the rival is placed by distance **and Doppler**, so its pitch bends as the gap opens and closes: you can hear it pulling away or coming back. `Esc` abandons the race, `F` runs it again.
+**Racing:** press `M` to choose the race and `F` to stage against a car about as quick as yours.
+
+- Hold the gas (`W` or `1`-`9`) to build revs. The transbrake keeps you on the line. Three ambers, then green: hit `Space` to launch. Too soon is a red light. Cars without launch control go off the line at the revs you choose, and flat out is not always best.
+- Shift with `X` just before the limiter. The dashboard rates every shift, or let `G` do it for you.
+- Tuck in behind the rival for a slipstream. Listen, too: he is placed by distance **and Doppler**.
+- Rivals react, bog, spin, miss gears and jump the lights, rookies more than pros.
+- The first car to the line wins, so a better reaction can beat a quicker time. The slip shows reaction, 60 ft, eighth-mile, time and speed for both cars.
+- **Ladder** brings a quicker rival after every win. `F` finds a new rival, `Y` runs the same one again.
 
 **The g-meter** fills to the right (cyan) when the car speeds up and to the left (amber) when it brakes, and keeps the peak reading for the engine.
 
@@ -103,6 +111,7 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 ./firing-order --spec hellcat               # one engine's specification
 ./firing-order --engine f20c                # drive, starting at that engine
 ./firing-order --render 6 v10.wav 30        # 30 seconds of engine 6 (a name works too)
+./firing-order --race hellcat race.wav        # a quarter-mile race with both cars (add a rival if you like)
 ./firing-order --driveby 61 pass.wav 20       # roadside recording: drive past a fixed microphone
 ./firing-order --render-all sounds 30       # every engine
 ./firing-order --test                       # check every engine on this computer
@@ -110,7 +119,7 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 
 ## WebAssembly
 
-The same simulation is available as a WebAssembly module with a C ABI and a button-only browser host (AudioWorklet, microphones, reverb, HRTF rival and synthesized engine/component layers). The web-only street expansion adds 231 searchable builds (70 legacy, 131 stock and 30 tuned/custom builds), rival callouts, two-step, burnout, dig/roll races, 0–60/60–130/100–200 timers, ALS, nitrous and offline caching; the terminal’s original controls and 114 engine IDs are unchanged and existing ABI calls remain compatible. See [web/README.md](web/README.md) for build, preview and tests.
+The same simulation is available as a WebAssembly module with a C ABI and a button-only browser host (AudioWorklet, microphones, reverb, HRTF rival and synthesized engine/component layers). The web-only street expansion adds 231 searchable builds (70 legacy, 131 stock and 30 tuned/custom builds), rival callouts, two-step, burnout, dig/roll races, shift ratings, 0–60/60–130/100–200 timers, ALS, nitrous and offline caching; the terminal’s original controls and 114 engine IDs are unchanged and existing ABI calls remain compatible. See [web/README.md](web/README.md) for build, preview and tests.
 
 ## Add your own engine
 

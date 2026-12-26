@@ -22,6 +22,7 @@ export class StreetRace {
     this.mode = mode; this.dist = dist; this.random = random; this.level = level;
     this.style = ['clean', 'jump', 'spin', 'bog', 'miss', 'early'][Math.min(5, Math.floor(random() * 6))];
     this.react = Math.max(0.08, 0.24 + random() * 0.22 - Math.min(level, 11) * 0.025); if (this.style === 'jump') this.react = -0.10;
+    this.hold = random() * 0.9;   // the starter never waits the same time twice
     this.reset(now); this.phase = 'setup';
   }
   reset(now) {
@@ -30,6 +31,7 @@ export class StreetRace {
     this.wasBrake = false; this.released = false; this.movedP = false; this.movedA = false; this.aiLaunched = false; this.rollReady = false; this.nextHonk = 0;
     this.rivalEvent = ''; this.rivalFault = ''; this.timer = 0; this.timerA = 0; this.timerStart = null; this.timerEnd = null; this.timerStartA = null; this.timerEndA = null;
     this.trapSum = 0; this.trapN = 0; this.speedP = 0; this.speedA = 0; this.timedOutP = false; this.timedOutA = false; this.winner = null; this.shutdown = false;
+    this.shifts = 0; this.perfect = 0; this.wasShifting = false; this.shiftAt = 0; this.shiftLate = false;
   }
   event(type, value) { this.events.push({ type, value }); }
   start(now) {
@@ -54,10 +56,10 @@ export class StreetRace {
       const te = now - this.t0;
       if (isStanding(this.mode)) {
         if (te >= 0.15 && !this.pre) this.stage(); if (te >= 0.35 && !this.staged) this.stage();
-        const want = te >= 3 ? 4 : te >= 2.2 ? 3 : te >= 1.4 ? 2 : te >= 0.6 ? 1 : 0;
+        const tl = te - this.hold, want = tl >= 3 ? 4 : tl >= 2.2 ? 3 : tl >= 1.4 ? 2 : tl >= 0.6 ? 1 : 0;
         if (want > this.lights) { this.lights = want; this.event(want === 4 ? 'green' : 'amber', want); }
         if (want === 4) this.go(now);
-        if (this.style === 'jump' && te > 2.75 && !this.aiLaunched) { this.aiLaunched = true; this.rivalFault = 'JUMP'; this.event('rival', 'JUMP'); }
+        if (this.style === 'jump' && tl > 2.75 && !this.aiLaunched) { this.aiLaunched = true; this.rivalFault = 'JUMP'; this.event('rival', 'JUMP'); }
         if (this.phase === 'staging' && te > 0.4 && pedals.gas > 0.4 && !pedals.brake && (this.wasBrake || te > 0.9)) this.foul(now);
         return;
       }
@@ -68,6 +70,7 @@ export class StreetRace {
       return;
     }
     const elapsed = now - this.greenAt, rule = raceRule(this.mode);
+    this.rateShift(player, pedals);
     if (!this.aiLaunched && elapsed >= this.react) { this.aiLaunched = true; if (this.style === 'jump') { this.rivalFault = 'JUMP'; this.event('rival', 'JUMP'); } }
     if (this.style === 'spin' && this.aiLaunched && elapsed < 1.3 && !this.rivalFault) { this.rivalFault = 'SPIN'; this.event('rival', 'SPIN'); }
     if (this.style === 'bog' && this.aiLaunched && elapsed < 0.8 && !this.rivalFault) { this.rivalFault = 'BOG'; this.event('rival', 'BOG'); }
@@ -102,6 +105,15 @@ export class StreetRace {
       this.phase = 'done'; this.winner = this.timedOutP || this.timedOutA ? (this.timedOutP && this.timedOutA ? 'draw' : this.timedOutP ? 'rival' : 'player') : Math.abs(this.etP - this.etA) < 0.005 ? 'draw' : this.etP < this.etA ? 'player' : 'rival';
       this.event('finish', { player: this.etP, rival: this.etA, win: this.winner === 'player', winner: this.winner, timedOutP: this.timedOutP, timedOutA: this.timedOutA });
     }
+  }
+  rateShift(player, pedals) {                       // your own upshifts only, not the automatic's
+    const on = !!player.shifting;
+    if (!on) { this.shiftAt = (player.rpm || 0) / (player.redline || 6500); this.shiftLate = !!player.limiter && !player.launch; }
+    else if (!this.wasShifting && pedals.up && !this.etP) {
+      const rate = this.shiftLate ? 'LATE SHIFT' : this.shiftAt >= 0.92 ? 'PERFECT SHIFT' : 'SHORT SHIFT';
+      this.shifts++; if (rate === 'PERFECT SHIFT') this.perfect++; this.event('shift', rate);
+    }
+    this.wasShifting = on;
   }
   cross(now, dt, old, speed, target) { return speed > old && dt > 0 ? now - dt * (speed - target) / (speed - old) : now; }
   progress() {

@@ -80,7 +80,9 @@ function readCString(ptr) {
 function ctl(m) { if (workletOk && workletNode) workletNode.port.postMessage(m); }
 function ctlStreet(k, v) { if (workletOk) ctl({ t: 'street', k, v }); if (ex && ex.fo_street_set) ex.fo_street_set(k, v); }
 function sendPedals() { const g = pedals.gas, b = forceBrake ? 1 : pedals.brake, c = pedals.clutch; if (workletOk) ctl({ t: 'pedals', g, b, c }); else if (ex) ex.fo_pedals(g, b, c); }
-function ctlShift(d) { if (workletOk) ctl({ t: 'shift', d }); else if (ex) ex.fo_shift(d); }
+let lastShift = 0, streak = 0; const bestET = new Map();   // race score, this visit only
+function ctlLine(me, rival) { if (workletOk) ctl({ t: 'line', p: me, a: rival }); else if (ex && ex.fo_set_line) ex.fo_set_line(me, rival); }
+function ctlShift(d) { lastShift = d; if (workletOk) ctl({ t: 'shift', d }); else if (ex) ex.fo_shift(d); }
 function ctlIgnite() { if (workletOk) ctl({ t: 'ignite' }); else if (ex) ex.fo_ignite(); }
 function ctlSet(k, v) {
   if (workletOk) ctl({ t: k, v });
@@ -470,7 +472,7 @@ function raceSetup() {
   raceShowBtns(true, false, false, true); raceMatchup();
 }
 function raceExit() {
-  if (workletOk) { ctl({ t: 'raceStop' }); ctl({ t: 'drag', v: 1 }); } else if (ex) { ex.fo_race_stop(); ex.fo_set_drag(1); }
+  ctlLine(0, 0); if (workletOk) { ctl({ t: 'raceStop' }); ctl({ t: 'drag', v: 1 }); } else if (ex) { ex.fo_race_stop(); ex.fo_set_drag(1); }
   forceBrake = false; race = null; if (graph) graph.setRival(0); els.audioStatus.dataset.rivalState = 'OFF'; street.burnout = 0; street.chute = 0; ctlStreet(KEYS.burnout, 0); ctlStreet(KEYS.chute, 0); els.chuteBtn.classList.remove('on'); els.chuteBtn.setAttribute('aria-pressed', 'false'); els.raceChute.classList.remove('on'); els.raceChute.setAttribute('aria-pressed', 'false'); sendPedals();
   setPanel(els.raceBtn, els.racePanel, false); raceHud(); raceLive('');
 }
@@ -480,17 +482,20 @@ function raceBegin() {
   selectEngine(currentIdx, true); street.burnout = mode === 'burnout' ? 1 : 0; ctlStreet(KEYS.burnout, street.burnout); street.chute = 0; ctlStreet(KEYS.chute, 0); els.chuteBtn.classList.remove('on'); els.chuteBtn.setAttribute('aria-pressed', 'false'); els.raceChute.classList.remove('on'); els.raceChute.setAttribute('aria-pressed', 'false');
   if (mode !== 'burnout') { if (workletOk) { ctl({ t: 'raceStart', i: race.aiIdx, tune: tunePage ? tunePage.rival(race.aiIdx) : {} }); ctlShift(1); } else { ex.fo_race_start(race.aiIdx); if (tunePage) for (const [k, v] of Object.entries(tunePage.rival(race.aiIdx))) ex.fo_ai_tune_set(k, v); if (ex.fo_gear() === 0) ex.fo_shift(1); if (ex.fo_rpm() < 60) ex.fo_ignite(); } els.audioStatus.dataset.rivalState = 'SYNTH ONLY'; }
   else { if (workletOk) ctl({ t: 'raceStop' }); else ex.fo_race_stop(); els.audioStatus.dataset.rivalState = 'OFF'; ctlShift(1); }
-  race.start(performance.now() / 1000); raceHud(); forceBrake = isStanding(mode); sendPedals(); setLamps(-1); els.preBeam.classList.remove('on'); els.stageBeam.classList.remove('on'); els.raceSplits.textContent = ''; raceProgress();
+  race.start(performance.now() / 1000); raceHud(); forceBrake = isStanding(mode); if (forceBrake) ctlLine(1, race.style === 'jump' ? 0 : 1); else ctlLine(0, 0); sendPedals(); setLamps(-1); els.preBeam.classList.remove('on'); els.stageBeam.classList.remove('on'); els.raceSplits.textContent = ''; raceProgress();
   raceShowBtns(false, false, false, false);
   els.raceInfo.textContent = isStanding(mode) ? 'Hold BRAKE + floor the GAS… release BRAKE at green!' : mode === 'burnout' ? 'Hold BRAKE + GAS — heat builds, tires spin; lift to save.' : 'Auto-roll to speed; three honks, then GO!'; raceLive(els.raceInfo.textContent);
 }
-function raceFalseStart() { forceBrake = true; sendPedals(); ctlAiPedals(0, 1, 0); setLamps(3, 'red'); ctlBeep(220, 0.35); els.raceInfo.textContent = 'FALSE START — BRAKE comes off only at green. Again?'; raceLive(els.raceInfo.textContent); raceShowBtns(false, true, true, false); }
+function raceFalseStart() { streak = 0; ctlLine(0, 0); forceBrake = true; sendPedals(); ctlAiPedals(0, 1, 0); setLamps(3, 'red'); ctlBeep(220, 0.35); els.raceInfo.textContent = 'FALSE START — BRAKE comes off only at green. Again?'; raceLive(els.raceInfo.textContent); raceShowBtns(false, true, true, false); }
 function raceTime(value, timeout) { return timeout ? 'DNF' : `${value.toFixed(2)} s`; }
 function raceFinish() {
   forceBrake = false; const win = race.winner === 'player', draw = race.winner === 'draw'; ctlAiPedals(0.2, 0, 0); ctlBeep(win ? 659 : 440, 0.18); ctlThump(0.3); setTimeout(() => ex && ctlBeep(win ? 880 : 330, 0.24), 160);
   const photo = !draw && Math.abs(race.etP - race.etA) < 0.1 ? ' · PHOTO FINISH' : '', outcome = draw ? 'DRAW' : win ? 'YOU WIN' : 'RIVAL WINS';
+  streak = win ? streak + 1 : 0;
+  const key = `${currentIdx}/${race.mode}/${race.dist}`, old = bestET.get(key), clean = !race.timedOutP && race.etP > 0, record = clean && old && race.etP < old; if (clean && (!old || record)) bestET.set(key, race.etP);
+  const extra = `${race.shifts ? ` · ${race.perfect}/${race.shifts} perfect shifts` : ''}${record ? ' · NEW BEST' : ''}${streak > 1 ? ` · ${streak} in a row` : ''}`;
   const trap = race.trap ? ` · trap ${(race.trap / 1.609344).toFixed(1)} mph` : '';
-  els.raceInfo.textContent = isTimed(race.mode) ? `${MODES[race.mode]} — ${outcome} · you ${raceTime(race.etP, race.timedOutP)} · rival ${raceTime(race.etA, race.timedOutA)}${photo}` : `${outcome} — you ${race.etP.toFixed(2)} s · rival ${race.etA.toFixed(2)} s · reaction ${race.reactP.toFixed(2)} s${trap}${photo}`;
+  els.raceInfo.textContent = isTimed(race.mode) ? `${MODES[race.mode]} — ${outcome} · you ${raceTime(race.etP, race.timedOutP)} · rival ${raceTime(race.etA, race.timedOutA)}${photo}${extra}` : `${outcome} — you ${race.etP.toFixed(2)} s · rival ${race.etA.toFixed(2)} s · reaction ${race.reactP.toFixed(2)} s${trap}${photo}${extra}`;
   els.raceSplits.textContent = formatSplits(race.splits); raceLive(els.raceInfo.textContent); raceProgress(); raceShowBtns(false, true, true, false);
 }
 function raceProgress() {
@@ -503,7 +508,8 @@ function raceEvents() {
     if (e.type === 'pre') els.preBeam.classList.add('on'); if (e.type === 'stage') els.stageBeam.classList.add('on');
     if (e.type === 'amber') { ctlBeep(440, 0.15); ctlThump(0.22); setLamps(e.value - 1); }
     if (e.type === 'green') { ctlBeep(880, 0.4); ctlThump(0.42); setLamps(3, 'green'); }
-    if (e.type === 'go') { forceBrake = false; sendPedals(); els.raceInfo.textContent = 'GO!'; raceLive('GO!'); raceShowBtns(false, false, false, false); }
+    if (e.type === 'shift') { race.shiftText = e.value; race.shiftUntil = performance.now() / 1000 + 1.2; }
+    if (e.type === 'go') { forceBrake = false; ctlLine(0, 0); sendPedals(); els.raceInfo.textContent = 'GO!'; raceLive('GO!'); raceShowBtns(false, false, false, false); }
     if (e.type === 'foul') raceFalseStart(); if (e.type === 'finish') raceFinish();
     if (e.type === 'honk') { ctlBeep(180 + e.value * 20, 0.22); ctlThump(0.12); els.raceInfo.textContent = `HONK ${e.value}/3`; raceLive(els.raceInfo.textContent); }
     if (e.type === 'timer' && e.value === 'end') { raceLive(`You ${race.timer.toFixed(2)} seconds; rival still running`); }
@@ -515,7 +521,7 @@ function raceTick() {
   if (!race || !ex || race.phase === 'setup') return;
   if (race.phase === 'done' || race.phase === 'false') { if (race.events.length) raceEvents(); return; }
   const now = performance.now() / 1000, t = workletOk ? telem : telemetry(ex, race.gap || 0), rival = { kmh: aiKmhNow(), rpm: aiRpmNow(), gear: aiGearNow(), gears: aiGearsNow(), redline: aiRedlineNow() };
-  race.tick(now, t, rival, { gas: pedals.gas, brake: pedals.brake }); raceEvents(); raceProgress();
+  race.tick(now, t, rival, { gas: pedals.gas, brake: pedals.brake, up: !autoOn && lastShift > 0 }); raceEvents(); raceProgress();
   if (race.phase === 'staging' && !isStanding(race.mode) && race.mode !== 'burnout') {
     const target = raceTarget(race.mode), auto = race.rollPedals(t.kmh || 0, pedals.gas, pedals.brake);
     if (auto) { if (workletOk) ctl({ t: 'pedals', g: auto.gas, b: auto.brake, c: 0 }); else ex.fo_pedals(auto.gas, auto.brake, 0); }
@@ -528,7 +534,7 @@ function raceTick() {
     const pDraft = gap > 1.5 && gap < 20 && (t.kmh || 0) > 70, aDraft = gap < -1.5 && gap > -20 && (rival.kmh || 0) > 70;
     if (workletOk) { ctl({ t: 'drag', v: pDraft ? 0.8 : 1 }); ctl({ t: 'aiDrag', v: aDraft ? 0.8 : 1 }); } else { ex.fo_set_drag(pDraft ? 0.8 : 1); ex.fo_ai_set_drag(aDraft ? 0.8 : 1); }
     if (race.pDraft && !pDraft && (t.kmh || 0) > 70 && gap < 2) ctlWhoosh(); if (race.aDraft && !aDraft && (rival.kmh || 0) > 70 && gap > -2) ctlWhoosh(); race.pDraft = pDraft; race.aDraft = aDraft;
-    if (!race.rivalTextUntil || now > race.rivalTextUntil) els.raceInfo.textContent = `${gap > 0 ? '▼ rival ahead' : '▲ you ahead'} ${Math.abs(gap).toFixed(0)} m · ${(now - race.greenAt).toFixed(2)} s${pDraft ? ' · SLIPSTREAM' : ''}`;
+    if (!race.rivalTextUntil || now > race.rivalTextUntil) els.raceInfo.textContent = `${gap > 0 ? '▼ rival ahead' : '▲ you ahead'} ${Math.abs(gap).toFixed(0)} m · ${(now - race.greenAt).toFixed(2)} s${race.shiftUntil > now ? ' · ' + race.shiftText : pDraft ? ' · SLIPSTREAM' : ''}`;
     if (isTimed(race.mode)) {
       const unit = race.mode === 'sprint200' ? 'km/h' : 'mph', speed = race.mode === 'sprint200' ? t.kmh || 0 : (t.kmh || 0) / 1.609344;
       const player = race.timerStart !== null ? raceTime(race.timer, race.timedOutP) : 'WAIT', ai = race.timerStartA !== null ? raceTime(race.timerA, race.timedOutA) : 'WAIT';

@@ -48,6 +48,7 @@ class FoProcessor extends AudioWorkletProcessor {
       case 'aiPedals': x.fo_ai_pedals(m.g, m.b, m.c); break;
       case 'aiShift': x.fo_ai_shift(m.d); break;
       case 'gap': this.gap = m.v; this.renderer.setGap(m.v); x.fo_race_gap(m.v); break;
+      case 'line': if (x.fo_set_line) x.fo_set_line(m.p, m.a); break;
       case 'drag': x.fo_set_drag(m.v); break;
       case 'aiDrag': x.fo_ai_set_drag(m.v); break;
       case 'beep': x.fo_beep(m.hz, m.s); break;

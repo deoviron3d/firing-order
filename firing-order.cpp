@@ -77,6 +77,7 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -146,6 +147,128 @@ static bool renderFile(const EngineSpec& spec, const std::string& path, double s
     }
     w.close();
     std::printf("%-22s -> %s   (peak %.0f rpm, %.0f kW)\n", spec.name.c_str(), path.c_str(), peakRpm, peakKw);
+    return true;
+}
+
+// What a race adds to the sound: the rival beside you, the lights, the pass and the flag.
+class RaceSound {
+public:
+    void reset() {
+        ring.assign(65536, 0.0f); writeAt = 40000; readAt = 40000 - 560; rate = 1;
+        beepT = thump = whooshT = stingT = 0; whooshA.set(2400, RATE); whooshB.set(300, RATE);
+    }
+    void play(DragRace::Cue c) {
+        using Cue = DragRace::Cue;
+        if (c == Cue::Amber) { beepF = 440; beepT = 0.15; thump = 0.20; }
+        else if (c == Cue::Green) { beepF = 880; beepT = 0.4; thump = 0.42; }
+        else if (c == Cue::Foul) { beepF = 165; beepT = 0.7; thump = 0.30; }
+        else if (c == Cue::Pass) whooshT = 0.5;
+        else if (c == Cue::Win || c == Cue::Lose) { win = c == Cue::Win; stingT = 1e-4; }
+    }
+    // Mixes the rival into out. gap: metres he is ahead of you.
+    void mix(Engine& me, Engine& him, double gap, float* out, int frames) {
+        const double dist = std::sqrt(gap * gap + 16.0);
+        double g = std::min(1.0, 14.0 / dist);
+        if (dist > 400) g *= clampd((600.0 - dist) / 200.0, 0, 1);
+        air.set(clampd(14000.0 * std::pow(6.0 / dist, 0.45), 1200, 12000) * (gap < 0 ? 0.85 : 1.0), RATE);   // behind you: a touch duller
+        // You belt out of the left ear, he lives in the right; ahead of you he leans toward the centre.
+        const double gl = g * (gap >= 0 ? 0.45 : 0.18), gr = g * (gap >= 0 ? 0.95 : 1.0);
+        const double relV = (him.telemetry().kmh - me.telemetry().kmh) / 3.6 * (gap / dist);
+        rate += (clampd(1.0 - relV / 343.0, 0.8, 1.3) - rate) * 0.1;                                          // Doppler
+        for (int n = 0; n < frames; ++n) {
+            double sum = 0;                                                                                  // raw, not through a microphone chain: clean and present
+            for (int k = 0; k < 2; ++k) { double a, b, c, d; him.step(a, b, c, d); sum += 0.5 * (a + b) + 0.5 * c + 0.6 * d + 0.25 * him.road; }
+            ring[static_cast<size_t>(writeAt) & 65535] = static_cast<float>(sum * 0.11);
+            ++writeAt;
+            if (writeAt - readAt < 64) readAt = writeAt - 64;
+            const long long i = static_cast<long long>(std::floor(readAt));
+            const double f = readAt - static_cast<double>(i), y = air.lp(ring[i & 65535] * (1 - f) + ring[(i + 1) & 65535] * f);
+            readAt += rate;
+            out[2 * n] = clip(out[2 * n] + y * gl); out[2 * n + 1] = clip(out[2 * n + 1] * 0.42 + y * gr);
+        }
+    }
+    void effects(float* out, int frames) {
+        const double dt = frames / static_cast<double>(RATE);
+        if (beepT > 0) { beepT -= dt; tone(out, frames, beepF, 0.10 * clampd(beepT * 6, 0, 1), beepPh); }
+        if (thump > 0.001) { thump *= std::exp(-dt * 8.0); tone(out, frames, 55, thump, thumpPh); }
+        if (whooshT > 0) {
+            whooshT -= dt;
+            const double e = whooshT > 0 ? std::sin(PI * (0.5 - whooshT) / 0.5) * 0.16 : 0;
+            for (int n = 0; n < frames && e > 0; ++n) {
+                double w = whooshA.lp(rng.bi()); w -= whooshB.lp(w);
+                out[2 * n] = clip(out[2 * n] + w * e); out[2 * n + 1] = clip(out[2 * n + 1] + w * e);
+            }
+        }
+        if (stingT > 0) {                                                                                    // three notes up for a win, two down for a loss
+            static const double up[] = {523, 659, 880}, down[] = {440, 330, 330};
+            stingT += dt;
+            if (stingT > 0.66) stingT = 0;
+            else tone(out, frames, (win ? up : down)[stingT < 0.16 ? 0 : stingT < 0.32 ? 1 : 2], 0.08 * (1 - stingT / 0.66), stingPh);
+        }
+    }
+private:
+    std::vector<float> ring;
+    double writeAt = 0, readAt = 0, rate = 1, beepT = 0, beepF = 440, beepPh = 0, thump = 0, thumpPh = 0, whooshT = 0, stingT = 0, stingPh = 0;
+    bool win = false;
+    OnePole air, whooshA, whooshB; Rng rng;
+    static float clip(double v) { const double a = std::fabs(v); return static_cast<float>(a <= 0.9 ? v : (v < 0 ? -1 : 1) * (0.9 + 0.09 * std::tanh((a - 0.9) / 0.09))); }
+    static void tone(float* out, int frames, double hz, double amp, double& ph) {
+        for (int n = 0; n < frames; ++n) {
+            ph += 2 * PI * hz / RATE; if (ph > 2 * PI) ph -= 2 * PI;
+            const double s = std::sin(ph) * amp;
+            out[2 * n] = clip(out[2 * n] + s); out[2 * n + 1] = clip(out[2 * n + 1] + s);
+        }
+    }
+};
+
+// A fair fight: a random car whose estimated quarter-mile is close to yours times pace.
+static int pickRival(const std::vector<EngineSpec>& specs, int me, double pace, Rng& rng) {
+    const double want = raceEstimate(specs[me]) * pace; int best = -1; double bestOff = 1e9;
+    for (double window : {0.03, 0.08}) {
+        std::vector<int> fair;
+        for (int i = 0; i < static_cast<int>(specs.size()); ++i) {
+            if (i == me || !raceable(specs[i])) continue;
+            const double off = std::fabs(raceEstimate(specs[i]) / want - 1);
+            if (off <= window) fair.push_back(i);
+            if (off < bestOff) { bestOff = off; best = i; }
+        }
+        if (fair.size() >= 3) return fair[static_cast<size_t>(rng.uni() * static_cast<double>(fair.size()))];
+    }
+    return best;
+}
+static std::unique_ptr<Engine> raceCar(const EngineSpec& s) {
+    auto e = std::make_unique<Engine>(s); e->setCold(0); e->warmStart(); e->userShift(+1);
+    return e;
+}
+static const char* faultName(DragRace::Fault f) {
+    using F = DragRace::Fault;
+    return f == F::Bog ? "bogged" : f == F::Spin ? "spun" : f == F::MissedShift ? "missed a gear" : f == F::RedLight ? "red light" : "";
+}
+
+// Writes a whole race to a file: you against a rival, launched with a good but human reaction.
+static bool renderRace(const std::vector<EngineSpec>& specs, int me, int rival, const std::string& path) {
+    if (!raceable(specs[me]) || (rival >= 0 && !raceable(specs[rival]))) { std::fprintf(stderr, "Pick cars or bikes that can race.\n"); return false; }
+    Rng rng; rng.s = 7919u * static_cast<uint32_t>(me + 1);
+    if (rival < 0) rival = pickRival(specs, me, 1.0, rng);
+    WavWriter w; if (!w.open(path)) { std::fprintf(stderr, "Cannot write %s\n", path.c_str()); return false; }
+    auto a = raceCar(specs[me]), b = raceCar(specs[rival]);
+    Studio st; st.volume = 0.85; RaceSound snd; snd.reset(); DragRace race; race.start(402.336, 1, rng.next());
+    const int block = 256; std::vector<float> buf(block * 2); double tail = 2.5;
+    while (tail > 0) {
+        const DragRace::View& v = race.v;
+        const bool done = v.phase == DragRace::Phase::Done;
+        if (done) tail -= block / static_cast<double>(RATE);
+        a->setAutomatic(true); a->setThrottle(done ? 0 : 1); a->setBrake(done ? 0.3 : 0);
+        if (v.phase == DragRace::Phase::Running && v.clock > 0.21) race.launch();
+        race.tick(*a, *b, block / static_cast<double>(RATE), false); snd.play(race.takeCue());
+        const double fade = clampd(tail, 0, 1);
+        st.render(*a, buf.data(), block, fade, fade); snd.mix(*a, *b, v.rival.metres - v.me.metres, buf.data(), block); snd.effects(buf.data(), block);
+        w.write(buf.data(), buf.size());
+    }
+    w.close();
+    const DragRace::View& v = race.v; const char* f = faultName(v.fault);
+    std::printf("%s %.3f s @ %.0f km/h  vs  %s %.3f s @ %.0f km/h%s%s   %s -> %s\n", specs[me].name.c_str(), v.me.et(), v.me.trap,
+                specs[rival].name.c_str(), v.rival.et(), v.rival.trap, *f ? ", " : "", f, v.won ? "win" : "loss", path.c_str());
     return true;
 }
 
@@ -528,6 +651,61 @@ static std::string engineGroup(const EngineSpec& s) {
 
 static std::atomic<bool> g_quit{false};
 
+// The five lines the race takes over from the key help: status, two lanes, splits, keys.
+static std::vector<std::string> raceScreen(const DragRace::View& v, const char* mode, const std::string& rivalName, int streak, bool best, double now) {
+    using Phase = DragRace::Phase; using Rate = DragRace::Rate;
+    const std::string grey = "\x1b[38;5;245m", green = "\x1b[1;38;5;78m", amber = "\x1b[1;38;5;214m", red = "\x1b[1;38;5;196m", off = "\x1b[0m";
+    char b[200]; std::vector<std::string> out;
+    const double gap = v.rival.metres - v.me.metres; const char* fault = faultName(v.fault);
+    std::string status;
+    if (v.phase == Phase::Staging) {
+        for (int i = 1; i <= 3; ++i) status += v.lights >= i ? amber + "\u25CF " + off : grey + "\u25CB " + off;
+        status += grey + "\u25CB" + off + (v.lights ? "  wait for green..." : "  staged: build the revs with W or 1-9");
+    } else if (v.phase == Phase::Running && v.me.react < 0) {
+        status = green + "\u25CF\u25CF\u25CF\u25CF  GO! GO! GO!  hit SPACE" + off;
+    } else if (v.phase == Phase::Running) {
+        std::snprintf(b, sizeof b, "%6.2f s  %s %.0f m", v.clock, gap > 0 ? "behind by" : "ahead by", std::fabs(gap));
+        status = (gap > 0 ? amber : green) + b + off;
+        if (v.rateAge < 1.3) status += v.rate == Rate::Perfect ? "  " + green + "PERFECT SHIFT" + off : v.rate == Rate::Late ? "  " + red + "LATE: on the limiter" + off : "  " + amber + "SHORT SHIFT" + off;
+        else if (v.draft) status += "  " + green + "SLIPSTREAM" + off;
+        else if (*fault && v.clock < 9) status += grey + "  rival " + fault + off;
+    } else if (v.foul) {
+        std::snprintf(b, sizeof b, "RED LIGHT  you left %.3f s too soon", std::max(0.0, -v.clock)); status = red + b + off;
+    } else {
+        const double margin = std::fabs(v.me.line - v.rival.line);
+        if (v.me.line > 0 && v.rival.line > 0) std::snprintf(b, sizeof b, "%s by %.3f s%s", v.won ? "YOU WIN" : "RIVAL WINS", margin, v.holeshot ? ", on the holeshot" : margin < 0.05 ? ", photo finish" : "");
+        else std::snprintf(b, sizeof b, "%s", v.won ? "YOU WIN" : "RIVAL WINS");
+        status = (v.won ? green : amber) + b + off;
+        if (*fault) status += grey + "  rival " + fault + off;
+        if (streak > 1) { std::snprintf(b, sizeof b, "  %d in a row", streak); status += green + b + off; }
+    }
+    out.push_back("  " + status);
+
+    auto lane = [&](const char* who, const DragRace::Car& c, const std::string& colour) {
+        if (v.phase == Phase::Done && !v.foul) {                                 // the time slip
+            char et[24]; if (c.line > 0) std::snprintf(et, sizeof et, "%.3f s", c.et()); else std::snprintf(et, sizeof et, "no time");
+            std::snprintf(b, sizeof b, "%-6s reaction %5.3f  60 ft %4.2f  1/8 %5.2f  ", who, c.react, c.ft60, c.eighth);
+            const std::string head = colour + b + off; char tail[64];
+            std::snprintf(tail, sizeof tail, "\x1b[1m%8s\x1b[0m @ %3.0f km/h", et, c.trap);
+            return "  " + head + tail;
+        }
+        const int width = 52, at = static_cast<int>(clampd(c.metres / v.metres, 0, 1) * (width - 1));
+        std::string x = "  " + colour; std::snprintf(b, sizeof b, "%-6s", who); x += b;
+        for (int i = 0; i < at; ++i) x += "\u2501";
+        x += "\u25B6" + off + grey;
+        for (int i = at + 1; i < width; ++i) x += i == width / 2 ? "\u253C" : "\u2500";
+        std::snprintf(b, sizeof b, "\u2503%s %4.0f m", off.c_str(), std::min(c.metres, v.metres)); return x + b;
+    };
+    out.push_back(lane("YOU", v.me, green)); out.push_back(lane("RIVAL", v.rival, amber));
+    std::snprintf(b, sizeof b, "  %s vs %s", mode, rivalName.c_str()); std::string info = grey + b + off;
+    if (v.shifts) { std::snprintf(b, sizeof b, "  %d of %d shifts perfect", v.perfect, v.shifts); info += b; }
+    if (best && std::fmod(now, 0.8) < 0.55) info += "  " + green + "NEW BEST" + off;
+    out.push_back(info);
+    out.push_back(v.phase == Phase::Done ? "  \x1b[1mF\x1b[0m new rival  \x1b[1mY\x1b[0m rematch  \x1b[1mM\x1b[0m mode  \x1b[1mEsc\x1b[0m back to driving"
+                                         : "  \x1b[1mSpace\x1b[0m launch  \x1b[1mW\x1b[0m gas  \x1b[1mX\x1b[0m shift up  \x1b[1mG\x1b[0m auto gearbox  \x1b[1mEsc\x1b[0m give up");
+    return out;
+}
+
 static int runInteractive(int startEngine = 0) {
     int termCols = 80, termRows = 24;
     termSize(termCols, termRows);
@@ -556,43 +734,19 @@ static int runInteractive(int startEngine = 0) {
     AutoDriver driver;
     double level = 0;
 
-    // ---- race mode: a standing-start quarter mile against an AI car --------------------
-    // The audio thread owns both engines and the race clock; the screen thread sends
-    // commands (under mx) and reads the atomic race state for the dashboard.
-    struct RaceMode { const char* name; double dist, reactLo, reactHi, shiftFrac, aiThr; };
-    static const RaceMode RACE_MODES[] = {
-        {"Quarter-mile",          402, 0.18, 0.53, 0.970, 1.00},
-        {"Half-mile",             805, 0.18, 0.53, 0.970, 1.00},
-        {"Standing kilometre",   1000, 0.18, 0.53, 0.970, 1.00},
-        {"Quarter-mile \xc2\xb7 PRO",    402, 0.05, 0.18, 0.985, 1.00},
-        {"Quarter-mile \xc2\xb7 ROOKIE", 402, 0.45, 0.85, 0.900, 0.88},
-    };
-    int raceModeIdx = 0;                               // screen thread; M cycles it
-    Studio aiStudio;
-    std::unique_ptr<Engine> aiRunning;
-    std::vector<float> aiBuf;
-    std::vector<float> aiRingL, aiRingR;              // rival Doppler delay line (continuous-rate read)
-    double aiWritePos = 0, aiReadPos = 0, aiRate = 1;
-    OnePole aiAirL, aiAirR;
-    std::atomic<int> racePhase{0};                       // 0 none, 1 staging, 2 running, 3 finished
-    std::atomic<double> raceElapsed{0}, raceClock{0}, raceDistP{0}, raceDistA{0}, playerET{0}, aiET{0};
-    std::atomic<bool> raceFalse{false}, raceDraft{false};
-    int aiCmd = -1, cmdRaceMode = 0; bool cmdRaceStart = false, cmdRaceAbort = false;   // under mx
-    double peakG = 0;                                    // screen thread only, since this engine was chosen
-    int aiIdx = -1;                                      // screen thread only (dashboard line)
-    int aiSpecIdx = -1;                                  // audio thread's copy, set under mx
-    double aiReact = 0.3; int lastLight = -1;            // audio thread only
-    double raceFinish = 402, aiShiftFrac = 0.97, aiThr = 1.0;
-    int aiModeIdx = 0;
-    double beepT = 0, beepF = 0, beepPhase = 0;          // audio thread only
-    double thumpEnv = 0, thumpPhase = 0;                   // sub-bass thump under each light
-    double aiStageThr = 0.72, aiStageT = 0;                // the rival's rev blips while staging
-    double pDrag = 1, aDrag = 1; bool wasDraft = false;    // slipstreaming
-    double whooshT = 0; OnePole whooshA, whooshB;          // air rushing back on the pass
-    double stingT = 0; bool stingWin = false; double stingPhase = 0;   // two notes at the flag
-    Rng raceRng;                                         // audio thread only
-    aiStudio.mic = 0; aiStudio.volume = 0.85;
-    auto softClip = [](double v) { const double a = std::fabs(v); return a <= 0.9 ? v : (v < 0 ? -1 : 1) * (0.9 + 0.09 * std::tanh((a - 0.9) / 0.09)); };
+    // ---- race mode ----------------------------------------------------------------------
+    // The audio thread owns both cars, the clock and the race sounds. The screen thread sends
+    // commands and reads a copy of the race, both under mx.
+    using Phase = DragRace::Phase;
+    std::unique_ptr<Engine> rivalIn, rivalOut, carIn;    // under mx: built and freed by the screen thread
+    double cmdMetres = 402.336; int cmdSkill = 1; uint32_t cmdSeed = 1; bool cmdRace = false, cmdRaceStop = false, cmdLaunch = false;
+    DragRace::View raceShown;
+    DragRace race; RaceSound raceSound; std::unique_ptr<Engine> rival;       // audio thread only
+    int raceModeIdx = 0, rivalIdx = -1, ladder = 0, streak = 0;              // from here on: screen thread only
+    bool raceScored = true, newBest = false;
+    std::map<std::pair<int, int>, double> bestET;        // engine and distance to best time this session
+    Rng pickRng; pickRng.s = static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count()) | 1u;
+    double peakG = 0;                                    // since this engine was chosen
 
     FillFn fill = [&](float* out, int frames) {
         const auto t0 = std::chrono::steady_clock::now();
@@ -604,78 +758,20 @@ static int runInteractive(int startEngine = 0) {
             if (cmdIgnition) { running->toggleIgnition(); cmdIgnition = false; }
             if (cmdCold) { running->coldStart(); cmdCold = false; }
             if (cmdAuto) { cmdAuto = false; driver.reset(); if (!autoOn) running->neutral(); }
-            if (cmdRaceStart && !next) {
-                cmdRaceStart = false; aiSpecIdx = aiCmd; aiModeIdx = cmdRaceMode;
-                running = std::make_unique<Engine>(specs[current]); running->start();
-                if (specs[current].gears > 1 && running->telemetry().gear == 0) running->userShift(+1);
-                aiRunning = std::make_unique<Engine>(specs[aiSpecIdx]); aiRunning->start();
-                if (specs[aiSpecIdx].gears > 1 && aiRunning->telemetry().gear == 0) aiRunning->userShift(+1);
-                aiRunning->setAutomatic(false); aiRunning->setTraction(true); aiRunning->setCrackle(crackleOn); aiRunning->setValveMode(2);   // the rival's valve works for a living
-                aiRingL.assign(65536, 0.0f); aiRingR.assign(65536, 0.0f);
-                aiWritePos = 40000; aiReadPos = 40000 - 560; aiRate = 1;
-                raceDistP = 0; raceDistA = 0; raceClock = 0; raceElapsed = 0; playerET = 0; aiET = 0; raceFalse = false;
-                { const RaceMode& rm = RACE_MODES[aiModeIdx];
-                  raceFinish = rm.dist; aiShiftFrac = rm.shiftFrac; aiThr = rm.aiThr;
-                  aiReact = rm.reactLo + (rm.reactHi - rm.reactLo) * raceRng.uni(); }
-                lastLight = -1; beepT = 0;
-                thumpEnv = 0; aiStageThr = 0.72; aiStageT = 0; pDrag = aDrag = 1; wasDraft = false;
-                whooshT = 0; stingT = 0; raceDraft.store(false);
-                whooshA.set(2400); whooshB.set(300); running->setDragScale(1);
-                racePhase = 1; level = 1;
+            if (cmdRace && !next && !outgoing && !rivalOut) {
+                cmdRace = false; cmdLaunch = false;
+                outgoing = std::move(running); running = std::move(carIn);
+                rivalOut = std::move(rival); rival = std::move(rivalIn);
+                race.start(cmdMetres, cmdSkill, cmdSeed); raceSound.reset(); level = 0;
             }
-            if (cmdRaceAbort && !next) {
-                cmdRaceAbort = false; aiRunning.reset(); racePhase = 0;
-                running = std::make_unique<Engine>(specs[current]); running->start(); level = 1;
-            }
+            if (cmdRaceStop && !rivalOut) { cmdRaceStop = false; rivalOut = std::move(rival); race.stop(); running->setLine(false); running->setDragScale(1); }
+            if (cmdLaunch) { cmdLaunch = false; race.launch(); }
         }
         if (autoOn) driver.drive(*running, frames / static_cast<double>(RATE));
         else { running->setThrottle(thrCmd); running->setBrake(brakeCmd); running->setClutch(clutchCmd); running->setAutomatic(autoGear); }
         running->setTraction(traction);
         running->setCrackle(crackleOn); running->setValveMode(valveMode);
-        if (aiRunning) {
-            const double rdt = frames / static_cast<double>(RATE);
-            const Telemetry tp = running->telemetry(), ta = aiRunning->telemetry();
-            if (racePhase == 1) {
-                raceElapsed.store(raceElapsed.load() + rdt);
-                const double te = raceElapsed;
-                if ((te >= 0.6 && lastLight < 1) || (te >= 1.4 && lastLight < 2) || (te >= 2.2 && lastLight < 3)) { ++lastLight; beepF = 440; beepT = 0.15; thumpEnv = 0.20; }
-                if (te >= 3.0) { racePhase = 2; raceClock = 0; beepF = 880; beepT = 0.4; thumpEnv = 0.42; }
-                running->setBrake(1);                                        // transbrake: held until GO, so idle creep can't false-start you
-                aiRunning->setClutch(0); aiRunning->setBrake(1);
-                aiStageT -= rdt;   // the rival blips the throttle while staging - hear him in your right ear
-                if (aiStageT <= 0) { aiStageThr = 0.48 + 0.47 * raceRng.uni(); aiStageT = 0.45 + 0.85 * raceRng.uni(); }
-                aiRunning->setThrottle(aiStageThr);
-                if (tp.kmh > 2.0) { raceFalse = true; racePhase = 3; aiRunning->setThrottle(0); }
-            } else if (racePhase == 2) {
-                raceClock.store(raceClock.load() + rdt);
-                {   // slipstreaming: tuck in behind the other car and the air stops pushing back
-                    const double gapNow = raceDistA.load() - raceDistP.load();
-                    const bool pDraft = gapNow > 1.5 && gapNow < 20 && tp.kmh > 70;
-                    const bool aDraft = gapNow < -1.5 && gapNow > -20 && ta.kmh > 70;
-                    pDrag += ((pDraft ? 0.80 : 1.0) - pDrag) * 0.03;
-                    aDrag += ((aDraft ? 0.80 : 1.0) - aDrag) * 0.03;
-                    running->setDragScale(pDrag); aiRunning->setDragScale(aDrag);
-                    raceDraft.store(pDraft);
-                    if (wasDraft && !pDraft && tp.kmh > 70 && gapNow < 2.0) whooshT = 0.5;   // pulled out to pass: the air rushes back
-                    wasDraft = pDraft;
-                }
-                if (raceClock.load() >= aiReact) {
-                    aiRunning->setBrake(0); aiRunning->setThrottle(aiThr);
-                    const EngineSpec& as = specs[aiSpecIdx];
-                    if (!ta.shifting && ta.gear > 0 && ta.gear < as.gears && ta.rpm > as.redline * aiShiftFrac) aiRunning->shift(+1);
-                }
-                raceDistP.store(raceDistP.load() + tp.kmh / 3.6 * rdt);
-                raceDistA.store(raceDistA.load() + ta.kmh / 3.6 * rdt);
-                if (playerET == 0 && raceDistP.load() >= raceFinish) playerET = raceClock.load();
-                if (aiET == 0 && raceDistA.load() >= raceFinish) aiET = raceClock.load();
-                if ((playerET.load() > 0 && aiET.load() > 0) || raceClock.load() > 90) { racePhase = 3; aiRunning->setThrottle(0.25); if (playerET.load() > 0 && aiET.load() > 0) { stingWin = playerET.load() < aiET.load(); stingT = 0.0001; } }
-            } else if (racePhase == 3 && !raceFalse) {
-                running->setDragScale(1); aiRunning->setDragScale(1); raceDraft.store(false);
-                aiRunning->setThrottle(playerET.load() > 0 ? 0.2 : 0.5);    // coast home once both are done
-                raceDistA.store(raceDistA.load() + ta.kmh / 3.6 * rdt);
-                if (aiET == 0 && raceDistA.load() >= raceFinish) aiET = raceClock.load();
-            }
-        }
+        if (rival) { rival->setCrackle(crackleOn); rival->setValveMode(2); race.tick(*running, *rival, frames / static_cast<double>(RATE), !autoGear); raceSound.play(race.takeCue()); }
 
         if (next) {                                       // fade the old engine out, the new one in
             studio.render(*running, out, frames, 1, 0);
@@ -688,87 +784,11 @@ static int runInteractive(int startEngine = 0) {
             const double to = std::min(1.0, level + 0.12);
             studio.render(*running, out, frames, level, to); level = to;
         }
-        if (aiRunning)   // racing: your car belts out of the left ear, the rival lives in the right - headphones keep them apart
-            for (int n = 0; n < frames; ++n) out[2 * n + 1] *= 0.42f;
-        if (aiRunning) {                                        // the rival, where the gap puts it
-            if (static_cast<int>(aiBuf.size()) < frames * 2) aiBuf.resize(frames * 2);
-            // The rival rendered raw, not through a microphone chain: no double low-pass and no
-            // AGC pumping - clean and present. Distance below still laws his level and brightness.
-            for (int n = 0; n < frames; ++n) {
-                double msum = 0;
-                for (int k = 0; k < 2; ++k) {
-                    double a, b, c, d; aiRunning->step(a, b, c, d);
-                    msum += 0.5 * (a + b) + 0.5 * c + 0.6 * d + 0.25 * aiRunning->road;
-                }
-                aiBuf[2 * n] = aiBuf[2 * n + 1] = static_cast<float>(msum * 0.11);   // raw channels run hot vs the mic chain; scale to sit beside the player's level
-            }
-            const double gap = raceDistA.load() - raceDistP.load(), dist = std::sqrt(gap * gap + 16.0);
-            double g = std::min(1.0, 14.0 / dist);
-            if (dist > 400) g *= clampd((600.0 - dist) / 200.0, 0, 1);
-            const double fc = clampd(14000.0 * std::pow(6.0 / dist, 0.45), 1200, 12000) * (gap < 0 ? 0.85 : 1.0);   // behind you: exhaust points away, a touch duller
-            aiAirL.set(fc, RATE); aiAirR.set(fc, RATE);
-            const double gl = g * (gap >= 0 ? 0.45 : 0.18), gr = g * (gap >= 0 ? 0.95 : 1.0);   // ahead of you he leans toward centre; behind, full right ear
-            {   // Doppler: continuous-rate delay, so the rival's pitch bends as the gap opens and closes
-                const Telemetry tp2 = running->telemetry(), ta2 = aiRunning->telemetry();
-                const double relV = (ta2.kmh - tp2.kmh) / 3.6 * (gap / dist);
-                aiRate += (clampd(1.0 - relV / 343.0, 0.8, 1.3) - aiRate) * 0.1;
-            }
-            for (int n = 0; n < frames; ++n) {
-                aiRingL[static_cast<size_t>(aiWritePos) & 65535] = aiBuf[2 * n];
-                aiRingR[static_cast<size_t>(aiWritePos) & 65535] = aiBuf[2 * n + 1];
-                ++aiWritePos;
-                if (aiWritePos - aiReadPos < 64) aiReadPos = aiWritePos - 64;   // never lap the write head
-                const long long i0 = static_cast<long long>(std::floor(aiReadPos));
-                const double fr = aiReadPos - i0;
-                const double sL = aiRingL[i0 & 65535] * (1 - fr) + aiRingL[(i0 + 1) & 65535] * fr;
-                const double sR = aiRingR[i0 & 65535] * (1 - fr) + aiRingR[(i0 + 1) & 65535] * fr;
-                aiReadPos += aiRate;
-                out[2 * n]     = static_cast<float>(softClip(out[2 * n] + aiAirL.lp(sL) * gl));
-                out[2 * n + 1] = static_cast<float>(softClip(out[2 * n + 1] + aiAirR.lp(sR) * gr));
-            }
-        }
-        if (beepT > 0) {
-            beepT -= frames / static_cast<double>(RATE);
-            const double env = std::min(1.0, std::max(0.0, beepT * 6));
-            for (int n = 0; n < frames; ++n) {
-                beepPhase += 2 * PI * beepF / RATE;
-                const float s = static_cast<float>(std::sin(beepPhase) * 0.10 * env);
-                out[2 * n] = static_cast<float>(softClip(out[2 * n] + s)); out[2 * n + 1] = static_cast<float>(softClip(out[2 * n + 1] + s));
-            }
-        }
-        {   // race presentation: sub thump on the lights, air whoosh on the pass, two notes at the flag
-            const double dtF = frames / static_cast<double>(RATE);
-            if (thumpEnv > 0.001) {
-                thumpEnv *= std::exp(-dtF * 8.0);
-                for (int n = 0; n < frames; ++n) {
-                    thumpPhase += 2 * PI * 55.0 / RATE;
-                    const float s = static_cast<float>(std::sin(thumpPhase) * thumpEnv);
-                    out[2 * n] = static_cast<float>(softClip(out[2 * n] + s)); out[2 * n + 1] = static_cast<float>(softClip(out[2 * n + 1] + s));
-                }
-            }
-            if (whooshT > 0) {
-                whooshT -= dtF;
-                const double e = whooshT > 0 ? std::sin(PI * (0.5 - whooshT) / 0.5) * 0.16 : 0;
-                if (e > 0) for (int n = 0; n < frames; ++n) {
-                    double w = whooshA.lp(raceRng.bi()); w -= whooshB.lp(w);
-                    out[2 * n] = static_cast<float>(softClip(out[2 * n] + w * e)); out[2 * n + 1] = static_cast<float>(softClip(out[2 * n + 1] + w * e));
-                }
-            }
-            if (stingT > 0 && stingT < 0.36) {
-                stingT += dtF;
-                const double f = stingWin ? (stingT < 0.16 ? 659.0 : 880.0) : (stingT < 0.16 ? 440.0 : 330.0);
-                const double a = 0.07 * (1.0 - stingT / 0.36);
-                for (int n = 0; n < frames; ++n) {
-                    stingPhase += 2 * PI * f / RATE;
-                    const float s = static_cast<float>(std::sin(stingPhase) * a);
-                    out[2 * n] = static_cast<float>(softClip(out[2 * n] + s)); out[2 * n + 1] = static_cast<float>(softClip(out[2 * n + 1] + s));
-                }
-            }
-        }
+        if (rival) { raceSound.mix(*running, *rival, race.v.rival.metres - race.v.me.metres, out, frames); raceSound.effects(out, frames); }
         const double used = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         cpu = cpu * 0.95 + 0.05 * used / (frames / static_cast<double>(RATE));
         std::lock_guard<std::mutex> l(mx);
-        shown = running->telemetry();
+        shown = running->telemetry(); raceShown = race.v;
         if (recording) recorded.insert(recorded.end(), out, out + frames * 2);
     };
 
@@ -792,11 +812,26 @@ static int runInteractive(int startEngine = 0) {
         auto say = [&](const std::string& s) { note = s; noteUntil = T + 4; };
 
         int want = current;
+        Phase rp; { std::lock_guard<std::mutex> l(mx); rp = cmdRace ? Phase::Staging : raceShown.phase; }
+        const bool racing = rp == Phase::Staging || rp == Phase::Running;
+        auto stopRace = [&] { std::lock_guard<std::mutex> l(mx); cmdRaceStop = true; raceShown = DragRace::View{}; };
+        auto startRace = [&](bool rematch) {
+            if (!raceable(specs[current])) { say("Pick a car or bike to race"); return; }
+            const RaceMode& m = RACE_MODES[raceModeIdx];
+            const bool climb = m.skill == 3;
+            if (!rematch || rivalIdx < 0 || rivalIdx == current) rivalIdx = pickRival(specs, current, climb ? 1.06 - 0.015 * std::min(ladder, 8) : m.skill == 0 ? 1.05 : m.skill == 2 ? 0.98 : 1.0, pickRng);
+            autoOn = false; latched = 0; raceScored = false; newBest = false;
+            auto mine = raceCar(specs[current]), his = raceCar(specs[rivalIdx]);
+            std::lock_guard<std::mutex> l(mx);
+            carIn = std::move(mine); rivalIn = std::move(his);
+            cmdMetres = m.metres; cmdSkill = climb ? (ladder < 2 ? 0 : ladder < 5 ? 1 : 2) : m.skill; cmdSeed = pickRng.next(); cmdRace = true; cmdRaceStop = false;
+        };
         for (int k : con.poll()) {
             if (k >= 'A' && k <= 'Z') k += 32;
             if (k == 'q' || k == 3) g_quit = true;
             else if (k == 'w' || k == 's') { if (autoOn) { autoOn = false; say("Auto-drive off, you have the pedals"); } latched = 0; }
             else if (k >= '0' && k <= '9') { latched = k == '0' ? 0 : (k - '0') / 9.0; autoOn = false; }
+            else if (k == ' ' && racing) { latched = 1; std::lock_guard<std::mutex> l(mx); cmdLaunch = true; }     // off the line, foot flat
             else if (k == ' ') { blip = 0.22; autoOn = false; }
             else if (k == KRight || k == 'n') want = (current + 1) % static_cast<int>(specs.size());
             else if (k == KPgDn || k == ']') { const int pg = (current / ENGINES_PER_PAGE + 1) % pageCount; want = pg * ENGINES_PER_PAGE; }
@@ -805,41 +840,22 @@ static int runInteractive(int startEngine = 0) {
             else if (k == 'x') { std::lock_guard<std::mutex> l(mx); cmdShift = 1; }
             else if (k == 'z') { std::lock_guard<std::mutex> l(mx); cmdShift = -1; }
             else if (k == 'e') { std::lock_guard<std::mutex> l(mx); cmdIgnition = true; }
-            else if (k == 'a') { if (racePhase.load() == 0) { autoOn = !autoOn; std::lock_guard<std::mutex> l(mx); cmdAuto = true; } }
-            else if (k == 'f') {
-                const int rp = racePhase.load();
-                if (rp == 1 || rp == 2) { std::lock_guard<std::mutex> l(mx); cmdRaceAbort = true; say("Race abandoned"); }
-                else if (specs[current].propeller) say("Pick a car or bike to race");
-                else {
-                    static bool seeded = false;
-                    if (!seeded) { seeded = true; std::srand(static_cast<unsigned>(std::chrono::steady_clock::now().time_since_epoch().count())); }
-                    auto powerProxy = [](const EngineSpec& e) { return e.litres * e.redline * (e.blown != Blown::None ? 1.7 : 1.0) * (e.diesel ? 0.55 : 1.0); };   // diesels: big litres, short revs
-                    const double mine = powerProxy(specs[current]);
-                    int idx = current;
-                    for (int t = 0; t < 400; ++t) {
-                        const int c = std::rand() % static_cast<int>(specs.size());
-                        if (c != current && !specs[c].propeller && !specs[c].flap && specs[c].gears > 1 &&
-                            std::fabs(powerProxy(specs[c]) - mine) <= 0.38 * mine) { idx = c; break; }
-                    }
-                    if (idx == current)
-                        while (idx == current || specs[idx].propeller || specs[idx].flap) idx = std::rand() % static_cast<int>(specs.size());
-                    aiIdx = idx; autoOn = false; latched = 0;
-                    { std::lock_guard<std::mutex> l(mx); aiCmd = idx; cmdRaceMode = raceModeIdx; cmdRaceStart = true; }
-                    say("Race: floor the gas to build boost \xe2\x80\x94 the transbrake launches you at GO");
-                }
-            }
+            else if (k == 'a') { if (!racing) { autoOn = !autoOn; std::lock_guard<std::mutex> l(mx); cmdAuto = true; } }
+            else if (k == 'f') { if (racing) { stopRace(); say("Race abandoned"); } else startRace(false); }
+            else if (k == 'y') { if (rp == Phase::Done) startRace(true); }
             else if (k == 'm') {
-                if (racePhase.load() == 0 || racePhase.load() == 3) {
-                    raceModeIdx = (raceModeIdx + 1) % 5;
-                    char mb[96]; std::snprintf(mb, sizeof mb, "Race mode: %s (%.0f m)", RACE_MODES[raceModeIdx].name, RACE_MODES[raceModeIdx].dist);
+                if (!racing) {
+                    raceModeIdx = (raceModeIdx + 1) % RACE_MODE_COUNT; const RaceMode& m = RACE_MODES[raceModeIdx];
+                    char mb[96]; std::snprintf(mb, sizeof mb, m.skill == 3 ? "Race mode: %s, step %d: every win brings a quicker rival" : "Race mode: %s", m.name, ladder + 1);
                     say(mb);
                 }
             }
-            else if (k == 27) { if (racePhase.load() > 0) { std::lock_guard<std::mutex> l(mx); cmdRaceAbort = true; say("Race abandoned"); } }
+            else if (k == 27) { if (rp != Phase::Off) { stopRace(); if (racing) say("Race abandoned"); } }
+            else if (k == 'u') { studio.place = (studio.place + 1) % 3; say(std::string("Surroundings: ") + placeName(studio.place)); }
             else if (k == 'g') { autoGear = !autoGear; say(autoGear ? "Automatic gearbox: just use the gas and brake" : "Manual gearbox: X shifts up, Z shifts down"); }
             else if (k == 't') { traction = !traction; say(traction ? "Traction control on" : "Traction control off: expect wheelspin"); }
             else if (k == 'k') {
-                if (racePhase.load() == 0) {
+                if (rp == Phase::Off) {
                     autoOn = false; latched = 0; say("Cold start: the engine stops first");
                     std::lock_guard<std::mutex> l(mx); cmdCold = true;
                 }
@@ -861,7 +877,8 @@ static int runInteractive(int startEngine = 0) {
                 }
             }
         }
-        if (want != current && racePhase.load() == 0) {
+        if (want != current && !racing) {
+            if (rp == Phase::Done) stopRace();
             current = want; latched = 0; peakG = 0;
             auto e = std::make_unique<Engine>(specs[current]); e->setCold(0); e->start();
             std::lock_guard<std::mutex> l(mx); incoming = std::move(e);
@@ -871,9 +888,19 @@ static int runInteractive(int startEngine = 0) {
         clutchCmd = con.clutch ? 1.0 : 0.0;
         if (tooFast.exchange(false)) say("Too fast for that gear: it would over-rev the engine");
 
-        Telemetry t; std::vector<float> rec; std::unique_ptr<Engine> dead; bool isRec;
-        { std::lock_guard<std::mutex> l(mx); t = shown; rec.swap(recorded); dead = std::move(outgoing); isRec = recording; }
-        dead.reset();
+        Telemetry t; std::vector<float> rec; std::unique_ptr<Engine> dead, deadRival; bool isRec; DragRace::View rv;
+        { std::lock_guard<std::mutex> l(mx); t = shown; rv = raceShown; if (cmdRace) rv.phase = Phase::Off; rec.swap(recorded); dead = std::move(outgoing); deadRival = std::move(rivalOut); isRec = recording; }
+        dead.reset(); deadRival.reset();
+        if (rv.phase == Phase::Done && !raceScored) {                       // keep score once per race
+            raceScored = true; latched = 0;
+            if (rv.won) { ++streak; if (RACE_MODES[raceModeIdx].skill == 3) ++ladder; }
+            else { streak = 0; if (RACE_MODES[raceModeIdx].skill == 3 && ladder > 0) --ladder; }
+            if (rv.me.et() > 0) {
+                double& best = bestET[{current, static_cast<int>(rv.metres)}];
+                newBest = best > 0 && rv.me.et() < best;
+                if (best <= 0 || newBest) best = rv.me.et();
+            }
+        }
         if (wav.active() && !rec.empty()) wav.write(rec.data(), rec.size());
 
         std::this_thread::sleep_for(std::chrono::milliseconds(8));          // read keys often, draw less often
@@ -915,8 +942,8 @@ static int runInteractive(int startEngine = 0) {
         std::string g = s.propeller ? "prop" : (t.gear == 0 ? "N" : std::to_string(t.gear));
         std::snprintf(line, sizeof line, "  gear \x1b[1m%-4s\x1b[0m  %3.0f km/h   %4.0f kW   %5.0f Nm   manifold %4.2f bar", g.c_str(), t.kmh, t.kw, t.nm, t.map * 1.013);
         put(line);
-        std::snprintf(line, sizeof line, "  \x1b[38;5;245mgearbox\x1b[0m %s   \x1b[38;5;245mtraction\x1b[0m %s   \x1b[38;5;245mmic\x1b[0m %s   \x1b[38;5;245mvolume\x1b[0m %.0f%%",
-                      s.propeller ? "none" : (autoOn ? "auto-drive" : autoGear ? "automatic" : "manual"), traction ? "on" : "off", micName(studio.mic), studio.volume * 100);
+        std::snprintf(line, sizeof line, "  \x1b[38;5;245mgearbox\x1b[0m %s   \x1b[38;5;245mtraction\x1b[0m %s   \x1b[38;5;245mmic\x1b[0m %s   \x1b[38;5;245mvolume\x1b[0m %.0f%%   %s",
+                      s.propeller ? "none" : (autoOn ? "auto-drive" : autoGear ? "automatic" : "manual"), traction ? "on" : "off", micName(studio.mic), studio.volume * 100, placeName(studio.place));
         put(line);
         std::string doing;
         if (t.launch) doing = "\x1b[1;38;5;214mlaunch control: let go of the brake\x1b[0m";
@@ -924,40 +951,21 @@ static int runInteractive(int startEngine = 0) {
         else if (t.jake) doing = "\x1b[1;38;5;214mengine brake on\x1b[0m";
         else if (t.traction) doing = "\x1b[38;5;214mtraction control\x1b[0m";
         else if (t.clutchSlip) doing = "\x1b[38;5;245mclutch slipping\x1b[0m";
-        {   // race status replaces the hint line while a race is on
-            const int rp = racePhase.load();
-            if (rp == 1) {
-                const double te = raceElapsed.load();
-                const char* lights = te < 0.6 ? "\u25CB\u25CB\u25CB" : te < 1.4 ? "\u25CF\u25CB\u25CB" : te < 2.2 ? "\u25CF\u25CF\u25CB" : "\u25CF\u25CF\u25CF";
-                doing = "\x1b[1;38;5;214mRACE\x1b[0m vs " + specs[aiIdx].name + "  " + lights + "  transbrake held \xe2\x80\x94 floor the gas, GO launches you";
-            } else if (rp == 2) {
-                char rb[128];
-                const double gap = raceDistA.load() - raceDistP.load();
-                std::snprintf(rb, sizeof rb, "RACE \xc2\xb7 %s vs %s \xc2\xb7 %+0.0f m \xc2\xb7 %.2f s%s", RACE_MODES[raceModeIdx].name, specs[aiIdx].name.c_str(), gap, raceClock.load(), raceDraft.load() ? " \xc2\xb7 SLIPSTREAM" : "");
-                doing = std::string(gap > 0 ? "\x1b[1;38;5;196m" : "\x1b[1;38;5;78m") + rb + "\x1b[0m";
-            } else if (rp == 3) {
-                if (raceFalse.load()) doing = "\x1b[1;38;5;196mFALSE START\x1b[0m  F to race again";
-                else {
-                    char rb[160];
-                    const double pe = playerET.load(), ae = aiET.load();
-                    const bool won = pe > 0 && (ae == 0 || pe < ae);
-                    std::snprintf(rb, sizeof rb, "%s (%s) \xe2\x80\x94 you %.2f s \xc2\xb7 rival %.2f s \xc2\xb7 F again%s", won ? "YOU WIN" : "RIVAL WINS", RACE_MODES[raceModeIdx].name, pe, ae, (pe > 0 && ae > 0 && std::fabs(pe - ae) < 0.1) ? " \xc2\xb7 PHOTO FINISH" : "");
-                    doing = std::string(won ? "\x1b[1;38;5;78m" : "\x1b[1;38;5;196m") + rb + "\x1b[0m";
-                }
-            }
-        }
         std::snprintf(line, sizeof line, "  %s  %s  %s", t.running ? "\x1b[38;5;78mengine running\x1b[0m" : "\x1b[38;5;214mengine off (E to start)\x1b[0m",
                       isRec ? "\x1b[38;5;196m\u25CF recording\x1b[0m " : "", doing.c_str());
-        put(line);
+        if (rv.phase == Phase::Off) put(line);
+        else for (const std::string& x : raceScreen(rv, RACE_MODES[raceModeIdx].name, specs[rivalIdx].name, streak, newBest, T)) put(x);
+        if (rv.phase == Phase::Off) {
         put("");
         put("  \x1b[1mW\x1b[0m/\u2191 gas  \x1b[1mS\x1b[0m/\u2193 brake  \x1b[1mV\x1b[0m clutch  \x1b[1mSpace\x1b[0m blip  \x1b[1m0-9\x1b[0m hold throttle  \x1b[1mX\x1b[0m/\x1b[1mZ\x1b[0m gear up/down");
-        put("  \x1b[1mG\x1b[0m automatic gearbox  \x1b[1mT\x1b[0m traction control  \x1b[1mE\x1b[0m ignition  \x1b[1mA\x1b[0m auto-drive");
+        put("  \x1b[1mG\x1b[0m auto gearbox  \x1b[1mT\x1b[0m traction  \x1b[1mE\x1b[0m ignition  \x1b[1mA\x1b[0m auto-drive  \x1b[1mF\x1b[0m race  \x1b[1mM\x1b[0m mode  \x1b[1mU\x1b[0m place");
         std::string keys = "  \x1b[1m\u2190 \u2192\x1b[0m engine  \x1b[1mK\x1b[0m cold start  \x1b[1mC\x1b[0m mic  \x1b[1mR\x1b[0m record  \x1b[1m+/-\x1b[0m volume  \x1b[1mQ\x1b[0m quit";
         if (pageCount > 1) {
             std::snprintf(line, sizeof line, "  \x1b[1m[ ]\x1b[0m page %d/%d", page + 1, pageCount);
             keys += line;
         }
         put(keys);
+        }
         std::string warn = cpu > 0.9 ? "This computer cannot keep up; build with optimisation (-O2)" : "";
         o += "  \x1b[38;5;214m" + (T < noteUntil ? note : warn) + "\x1b[0m\x1b[K\x1b[J";
         screenWrite(o);
@@ -1091,6 +1099,28 @@ static bool gearboxTest(const EngineSpec& s) {
     return ok;
 }
 
+// Runs the race logic without sound: a clean win and a red light, with believable, ordered times.
+static bool raceTest(const EngineSpec& s) {
+    using Phase = DragRace::Phase;
+    auto run = [&](double leaveAt, DragRace& r) {
+        auto me = raceCar(s), him = raceCar(s); double a, b, c, d;
+        r.start(402.336, 2, 11);
+        for (double t = 0; t < 60 && r.v.phase != Phase::Done; t += 0.005) {
+            me->setAutomatic(true); me->setThrottle(1); me->setBrake(0);
+            if (r.v.lights >= 1 && r.v.clock >= leaveAt && r.held()) r.launch();
+            r.tick(*me, *him, 0.005, false);
+            for (int i = 0; i < 480; ++i) { me->step(a, b, c, d); him->step(a, b, c, d); }
+        }
+    };
+    DragRace early, good; run(-0.2, early); run(0.12, good);
+    const DragRace::Car& m = good.v.me;
+    const bool ok = early.v.foul && !early.v.won && good.v.phase == Phase::Done && !good.v.foul && std::fabs(m.react - 0.12) < 0.02
+                    && m.ft60 > 1.2 && m.ft60 < m.eighth && m.eighth < m.et() && m.et() > 6 && m.et() < 30 && good.v.rival.line > 0
+                    && good.v.won == (m.line < good.v.rival.line);
+    std::printf("%-4s %-22s race: 60 ft %.2f, 1/8 %.2f, 1/4 %.2f s @ %.0f km/h, red light %s\n", ok ? "ok" : "FAIL", s.name.c_str(), m.ft60, m.eighth, m.et(), m.trap, early.v.foul ? "called" : "missed");
+    return ok;
+}
+
 static std::string lowerOf(const std::string& x) {
     std::string y = x;
     for (char& c : y) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
@@ -1174,6 +1204,7 @@ static int usage(int code) {
               "firing-order --spec <n|name>                   print one engine's specification\n"
               "firing-order --render <n|name> <file.wav> [sec] [mic]    write one engine (mic: 0 outside, 1 engine bay, 2 cabin)\n"
               "firing-order --driveby <n|name> <file.wav> [sec]    roadside recording: the car passes a fixed mic\n"
+              "firing-order --race <n|name> <file.wav> [rival]    a quarter-mile race, both cars\n"
               "firing-order --render-all <folder> [sec]       write every engine\n"
               "firing-order --test [n|name]                   check engines on this computer\n"
               "firing-order --version");
@@ -1227,6 +1258,11 @@ int main(int argc, char** argv) {
         const double sec = argc > 4 ? clampd(std::atof(argv[4]), 0.5, 3600) : 20;
         return renderDriveBy(specs[idx], argv[3], sec) ? 0 : 1;
     }
+    if (cmd == "--race" && argc >= 4) {
+        const int idx = findEngine(specs, argv[2]), other = argc > 4 ? findEngine(specs, argv[4]) : -1;
+        if (idx < 0 || (argc > 4 && other < 0)) return 1;
+        return renderRace(specs, idx, other, argv[3]) ? 0 : 1;
+    }
     if (cmd == "--render-all" && argc >= 3) {
         std::error_code ec; std::filesystem::create_directories(argv[2], ec);     // a failure shows up when writing
         const double sec = argc > 3 ? clampd(std::atof(argv[3]), 0.5, 3600) : 30;
@@ -1241,6 +1277,7 @@ int main(int argc, char** argv) {
         if (argc >= 3) { const int idx = findEngine(specs, argv[2]); if (idx < 0) return 1; return selfTest(specs, idx); }
         int rc = selfTest(specs);
         for (const EngineSpec& s : specs) if (s.name == "Challenger Hellcat" || s.name == "Aristo 2JZ V300" || s.name == "Cummins 6.7") if (!gearboxTest(s)) rc = 1;
+        for (const EngineSpec& s : specs) if (s.name == "Muscle V8" || s.name == "Hellcat HEMI SC" || s.name == "Superbike Four" || s.name == "Honda F20C") if (!raceTest(s)) rc = 1;
         return rc;
     }
     if (cmd == "--version") { std::puts("firing-order 1.3.0"); return 0; }

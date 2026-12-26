@@ -35,6 +35,7 @@
 //    void        fo_ai_shift(int dir)        rival gear change
 //    void        fo_race_gap(float m)        rival metres ahead (+ ahead)
 //    void        fo_set_drag(float s)        your slipstream drag scale
+//    void        fo_set_line(int me, int rival)  hold either car on the start line
 //    void        fo_ai_set_drag(float s)     rival's drag scale
 //    void        fo_beep(float hz, float s)  countdown beep; fo_thump(float) sub thump; fo_whoosh() pass whoosh
 //    float       fo_ai_rpm() / fo_ai_kmh() / fo_ai_redline();  int fo_ai_gear()/fo_ai_gears()/fo_raceable(i)
@@ -594,7 +595,7 @@ void fo_render(float* out, int frames) {
         double g = std::min(1.0, 14.0 / dist);
         if (dist > 400) g *= clampLive((600.0 - dist) / 200.0, 0, 1);
         const double fc = clampLive(14000.0 * std::pow(6.0 / dist, 0.45), 1200, 12000) * (gap < 0 ? 0.85 : 1.0);   // behind you: exhaust points away, a touch duller
-        aiAirL.set(fc); aiAirR.set(fc);
+        aiAirL.set(fc, RATE); aiAirR.set(fc, RATE);
         const double gl = g * (gap >= 0 ? 0.45 : 0.18), gr = g * (gap >= 0 ? 0.95 : 1.0);   // the rival lives in the right ear
         const double relV = (aiEng->telemetry().kmh - eng->telemetry().kmh) / 3.6 * (gap / dist);
         aiRate += (clampLive(1.0 - relV / 343.0, 0.8, 1.3) - aiRate) * 0.1;
@@ -663,7 +664,7 @@ void fo_render_split(float* player, float* rival, float* layers, int frames) {
         const double gap = raceGap, dist = std::sqrt(gap * gap + 16.0);
         double g = dist > 400 ? clampLive((600.0 - dist) / 200.0, 0, 1) : 1.0;
         const double fc = clampLive(14000.0 * std::pow(6.0 / dist, 0.45), 1200, 12000) * (gap < 0 ? 0.85 : 1.0);
-        splitAir.set(fc);
+        splitAir.set(fc, RATE);
         const double relV = (aiEng->telemetry().kmh - eng->telemetry().kmh) / 3.6 * (gap / dist);
         splitRate += (clampLive(1.0 - relV / 343.0, 0.8, 1.3) - splitRate) * 0.1;
         for (int n = 0; n < frames; ++n) {
@@ -699,7 +700,7 @@ void fo_race_start(int aiIdx) {
     aiRingL.assign(65536, 0.0f); aiRingR.assign(65536, 0.0f); aiSplitRing.assign(65536, 0.0f);
     aiWritePos = 40000; aiReadPos = 40000 - 560; aiRate = 1;
     splitWritePos = 40000; splitReadPos = 40000 - 560; splitRate = 1;
-    whooshA.set(2400); whooshB.set(300);
+    whooshA.set(2400, RATE); whooshB.set(300, RATE);
 }
 
 void fo_race_stop() { aiEng.reset(); }
@@ -709,6 +710,8 @@ void fo_ai_pedals(float g, float b, float c) { aiGas = clamp01(g); aiBrake = cla
 void fo_ai_shift(int dir) { if (aiEng) aiEng->userShift(dir); }
 
 void fo_race_gap(float m) { raceGap = m; }
+
+void fo_set_line(int me, int rival) { if (eng) eng->setLine(me != 0); if (aiEng) aiEng->setLine(rival != 0); }
 
 void fo_set_drag(float s) { if (eng) eng->setDragScale(s); }
 
