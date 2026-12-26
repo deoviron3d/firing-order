@@ -391,7 +391,7 @@ public:
             case 25: tune.tire = clampd(v, 0, 3); if (tune.tire > 0) spec.tire = tune.tire; break; case 26: tune.grip = clampd(v, 0.3, 2.0); spec.grip = baseTuneGrip * tune.grip; break;
             case 27: tune.mass = clampd(v, 0.5, 2); spec.mass = baseTuneMass * tune.mass; break; case 28: tune.distribution = clampd(v, 0.25, 0.75); break;
             case 29: tune.drag = clampd(v, 0.35, 2); break; case 30: tune.suspension = clampd(v, 0.3, 2); break; case 31: tune.squat = clampd(v, 0, 2); break; case 32: tune.wheelspin = clampd(v, 0, 2); break;
-            case 33: tune.final = clampd(v, 0, 8); if (tune.final > 0 || baseTuneFinal == 0) spec.finalDrive = tune.final; if (std::fabs(tune.final - baseTuneFinal) < 0.001) spec.finalRatios = baseTuneFinalRatios; else spec.finalRatios.clear(); break;
+            case 33: tune.final = clampd(v, 0, 8); spec.finalDrive = tune.final > 0 ? tune.final : baseTuneFinal; if (tune.final <= 0 || std::fabs(tune.final - baseTuneFinal) < 0.001) spec.finalRatios = baseTuneFinalRatios; else spec.finalRatios.clear(); break;
             case 34: tune.shift = clampd(v, 0.04, 1.5); spec.shiftTime = tune.shift; break; case 35: tune.clutch = clampd(v, 0.05, 0.95); spec.clutchBite = tune.clutch; break;
             case 36: tune.stall = clampd(v, 0, 6500); spec.converterStall = tune.stall; break; case 37: tune.launch = clampd(v, 0, 1); spec.launchAt = tune.launch; break;
             case 38: tune.autoUp = clampd(v, 0.45, 0.99); spec.shiftUp = tune.autoUp; break; case 39: tune.autoDown = clampd(v, 0.20, 0.85); spec.shiftDown = tune.autoDown; break;
@@ -400,7 +400,7 @@ public:
         }
         if (k == 0 || k == 1) {
             if (spec.bore > 0 && spec.stroke > 0) { spec.boreStroke = spec.bore / spec.stroke; if (baseTuneBore > 0 && baseTuneStroke > 0 && baseTuneLitres > 0) spec.litres = baseTuneLitres * (spec.bore / baseTuneBore) * (spec.bore / baseTuneBore) * (spec.stroke / baseTuneStroke); }
-            if (spec.bore > 0 && spec.stroke > 0) { Vd = spec.litres * 1e-3 / std::max(1, static_cast<int>(cyls.size())); Vc = Vd / std::max(2.0, spec.compression - 1); crankR = spec.stroke * 0.0005; rodL = crankR * 2 * spec.rodRatio; pistonA = PI * spec.bore * spec.bore * 0.25e-6; Aex = 0.120 * pistonA * spec.breath; Ain = 0.155 * pistonA * spec.breath; Athr = 0.085 * pistonA * std::max(1, static_cast<int>(cyls.size())) * spec.breath * std::pow(std::max(1.0, 4.0 / std::max(1, static_cast<int>(cyls.size()))), 0.7); for (auto& c : cyls) { double a = thetaDeg - c.s.fireDeg; if (a < 0) a += cycle; c.V = volume(a * norm); } }
+            if (spec.bore > 0 && spec.stroke > 0) { const int n = std::max(1, static_cast<int>(cyls.size())), breathers = spec.kind == Kind::Rotary ? std::max(1, n / 3) : n; Vd = spec.litres * 1e-3 / (spec.kind == Kind::Rotary ? n / 3.0 : n); Vc = Vd / std::max(2.0, spec.compression - 1); crankR = spec.stroke * 0.0005; rodL = crankR * 2 * spec.rodRatio; pistonA = PI * spec.bore * spec.bore * 0.25e-6; Aex = 0.120 * pistonA * spec.breath; Ain = 0.155 * pistonA * spec.breath; Athr = 0.085 * pistonA * breathers * spec.breath * std::pow(std::max(1.0, 4.0 / breathers), 0.7); if (spec.kind == Kind::TwoStroke) Athr *= 1.4; for (auto& c : cyls) { double a = thetaDeg - c.s.fireDeg; if (a < 0) a += cycle; c.V = volume(a * norm); } }
         }
         if (k == 2) Vc = Vd / std::max(2.0, spec.compression - 1);
         if (k == 5) exFlowRef = spec.litres * 1e-3 * (spec.kind == Kind::Rotary ? 2 : 1) * (spec.kind == Kind::TwoStroke ? 2 : 1) * 1.1 * spec.redline / 120 * 0.42;

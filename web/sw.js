@@ -5,5 +5,5 @@ self.addEventListener('activate', (e) => { e.waitUntil((async () => { for (const
 self.addEventListener('fetch', (e) => {
   const r = e.request, u = new URL(r.url); if (r.method !== 'GET' || u.origin !== self.location.origin || u.pathname.includes('/samples/')) return;
   if (r.mode === 'navigate') { e.respondWith(fetch(r).catch(() => caches.match(new URL('index.html', self.location.href).href))); return; }
-  e.respondWith((async () => { const c = await caches.open(CACHE), hit = await c.match(r); if (hit) return hit; const response = await fetch(r); if (response.ok && (/\.(js|wasm|json|webmanifest|svg|png|pcm)$/.test(u.pathname))) c.put(r, response.clone()); return response; })());
+  e.respondWith((async () => { const c = await caches.open(CACHE), hit = await c.match(r); if (hit) return hit; const response = await fetch(r); if (response.status === 200 && (/\.(js|wasm|json|webmanifest|svg|png|pcm)$/.test(u.pathname))) c.put(r, response.clone()); return response; })());
 });

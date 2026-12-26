@@ -72,6 +72,7 @@ export class Simulation {
     this.paused = false;
     this.autopilot = true;
     this.tick = 0;
+    this.nextMove = 0;
     this.clearKeys();
     this.entries = [];
     this.speeds.length = 0;
@@ -89,7 +90,11 @@ export class Simulation {
   configure(options: Options) {
     const reset = options.density !== this.options.density;
     this.options = options;
-    if (reset) this.reset();
+    if (reset) {
+      const paused = this.paused;
+      this.reset();
+      this.paused = paused;
+    }
     else this.log('Display updated');
   }
 
