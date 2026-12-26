@@ -33,22 +33,39 @@ export class Crackle2x {
   }
 }
 
+// 2x oversampled load harmonics. Only what the curve adds is filtered; the dry signal passes untouched, 11 samples late.
+const HALF = (() => { const h = []; let sum = 0; for (let k = 0; k <= 22; k += 2) { const x = k - 11, v = Math.sin(Math.PI * x / 2) / (Math.PI * x) * (0.42 + 0.5 * Math.cos(Math.PI * x / 12) + 0.08 * Math.cos(2 * Math.PI * x / 12)); h.push(v); sum += v; } return Float64Array.from(h, (v) => v * 0.5 / sum); })();
+export class Harmonics2x {
+  constructor() { this.x = new Float64Array(32); this.even = new Float64Array(32); this.odd = new Float64Array(16); this.p = 0; this.dc = 0; }
+  process(v, drive) {
+    const p = this.p = (this.p + 15) & 15, x = this.x, e = this.even; x[p] = x[p + 16] = v;
+    if (drive < 0.001) { e[p] = e[p + 16] = this.odd[p] = 0; return x[p + 11]; }
+    let a = 0, y = 0; for (let k = 0; k < 6; k++) a += HALF[k] * (x[p + k] + x[p + 11 - k]);
+    const u = 2 * a, w = x[p + 5], uu = u * u, ww = w * w;
+    e[p] = e[p + 16] = drive * uu * (0.5 + 0.6 * u) / (1 + uu); this.odd[p] = drive * ww * (0.5 + 0.6 * w) / (1 + ww);
+    for (let k = 0; k < 6; k++) y += HALF[k] * (e[p + k] + e[p + 11 - k]);
+    y += 0.5 * this.odd[(p + 6) & 15]; this.dc += (y - this.dc) * 0.004;
+    return x[p + 11] + y - this.dc;
+  }
+}
+
 export class StreetAudio {
   constructor(rate = 48000) {
     this.rate = rate; this.seed = 0x51a7e19d; this.phase = 0; this.gearPhase = 0; this.wavePhase = 0; this.wave = null; this.cylinders = [];
     this.roadZ = 0; this.roadY = 0; this.roadPhase = 0; this.scrubPhase = 0; this.windZ = 0; this.windY = 0; this.buffetZ = 0; this.buffetY = 0;
     this.rattleZ = 0; this.rattlePhase = 0; this.rattleEnv = 0; this.dronePhase = 0; this.prevPedal = 0; this.pedalSmooth = 0; this.lash = 0; this.lastLash = 0;
     this.pop = 0; this.crackle = new Crackle2x(); this.lashDecay = Math.exp(-1 / (rate * 0.035)); this.popDecay = Math.exp(-1 / (rate * 0.014)); this.budget = new VoiceBudget(); this.gains = { road: 1, wind: 1, rattle: 1, cylinder: 1 };
+    this.guide = new Float32Array(512); this.guidePos = 0; this.guideZ = 0; this.guideLen = 0.6; this.shaftPhase = 0; this.clunk = 0;
     this.shared = null; this.header = null; this.layers = null; this.read = 0; this.available = 0; this.threadGeneration = -1; this.threadIndex = 0; this.threadHits = 0; this.threadMiss = 0; this.cylinderHits = 0;
   }
   noise() { let x = this.seed; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed = x >>> 0; return this.seed / 0x100000000 * 2 - 1; }
   setWave(wave) { this.wave = wave; this.wavePhase = 0; }
-  setCylinders(cylinders) { this.cylinders = cylinders; }
+  setCylinders(cylinders) { this.cylinders = cylinders; if (cylinders.length) this.guideLen = clamp(cylinders.reduce((s, c) => s + c.header, 0) / cylinders.length, 0.25, 1.4); }
   setThreads(memory) {
     if (!memory) return; this.shared = memory; this.header = new Int32Array(memory.buffer, HEADER, 8);
     this.layers = Array.from({ length: CYL_LAYER + MAX_CYL }, (_, k) => new Float32Array(memory.buffer, DATA + k * RING * 4, RING)); this.read = Atomics.load(this.header, 0); this.available = 0; this.threadGeneration = -1;
   }
-  reset() { this.wavePhase = 0; this.pop = 0; this.lash = 0; this.dronePhase = 0; this.prevPedal = this.pedalSmooth = 0; this.lastLash = 0; this.threadGeneration = -1; }
+  reset() { this.guide.fill(0); this.guideZ = 0; this.wavePhase = 0; this.pop = 0; this.lash = 0; this.dronePhase = 0; this.prevPedal = this.pedalSmooth = 0; this.lastLash = 0; this.threadGeneration = -1; }
   sync(t, frames) {
     if (!Number.isFinite(t.phase)) return;
     const cycle = t.cycle || 720, advance = (t.rpm || 0) / 60 * 360 / cycle * frames / this.rate;
@@ -96,12 +113,13 @@ export class StreetAudio {
     gains.rattle += ((level >= 3 ? 1 : 0) - gains.rattle) * 0.0007; gains.cylinder += ((level >= 2 ? 1 : 0) - gains.cylinder) * 0.0007;
     const gearHz = gear ? (100 + gear * 65) + speed * (8 + gear * 2) : 0;
     this.gearPhase = (this.gearPhase + gearHz / this.rate) % 1;
-    const gearSound = gear && speed > 3 ? (Math.sin(this.gearPhase * 2 * Math.PI) + 0.3 * Math.sin(this.gearPhase * 4 * Math.PI)) * 0.009 * clamp(speed / 35) * (0.4 + 0.6 * pedal) * (t.gearWhine ? Math.min(2, t.gearWhine) : 0.35) : 0;
+    this.shaftPhase = (this.shaftPhase + rpm / 60 / this.rate) % 1;   // tooth mesh with shaft-rate sidebands
+    const gearSound = gear && speed > 3 ? (Math.sin(this.gearPhase * 2 * Math.PI) + 0.3 * Math.sin(this.gearPhase * 4 * Math.PI)) * (1 + 0.3 * Math.sin(this.shaftPhase * 2 * Math.PI)) * 0.011 * clamp(speed / 35) * (0.4 + 0.6 * pedal) * (t.gearWhine ? Math.min(2, t.gearWhine) : 0.35) : 0;
     this.pedalSmooth += (pedal - this.pedalSmooth) * 0.0007;
-    if (Math.abs(pedal - this.pedalSmooth) > 0.12 && gear && speed > 3 && !this.lash) this.lash = Math.min(1, Math.abs(pedal - this.pedalSmooth) * 3);
-    if ((t.lash || 0) !== this.lastLash) { if (gear && speed > 3) this.lash = Math.max(this.lash, 0.7); this.lastLash = t.lash || 0; }
+    if (Math.abs(pedal - this.pedalSmooth) > 0.12 && gear && speed > 3 && this.lash < 0.01) { this.lash = Math.min(1, Math.abs(pedal - this.pedalSmooth) * 3); this.clunk = 0; }
+    if ((t.lash || 0) !== this.lastLash) { if (gear && speed > 3) { this.lash = Math.max(this.lash, 0.7); this.clunk = 0; } this.lastLash = t.lash || 0; }
     this.prevPedal = pedal; this.lash *= this.lashDecay;
-    const lash = this.lash * n * 0.10;
+    const lash = this.lash > 0.0001 ? this.lash * (Math.sin(this.clunk * 145) * 0.05 + Math.sin(this.clunk * 610) * 0.012 * this.lash + n * 0.008) : 0; this.clunk += 2 * Math.PI / this.rate;
     let pulse = 0;
     if (this.wave && rpm > 100) {
       const cycle = t.cycle || 720; this.wavePhase = (this.wavePhase + rpm / 60 * 360 / cycle / this.rate) % 1;
@@ -111,9 +129,15 @@ export class StreetAudio {
           const v = this.cylinders[c], d = Math.abs(((this.wavePhase - v.angle - v.header * 0.35 / (2 * Math.PI) + 0.5) % 1 + 1) % 1 - 0.5);
           if (d > 0.07) continue;
           const gate = Math.pow(Math.max(0, 1 - d / 0.07), 3), texture = this.cylinder(c, n * (0.6 + 0.2 * (c % 3)));
-          pulse += texture * gate * 0.014 * (0.25 + 0.75 * pedal) * this.gains.cylinder * (0.8 + 0.2 * Math.min(1, v.header));
+          pulse += texture * gate * 0.004 * (0.25 + 0.75 * pedal) * this.gains.cylinder * (0.8 + 0.2 * Math.min(1, v.header));
         }
       }
+    }
+    // Primary-pipe waveguide: shut at the valve, open at the collector. Hot gas shortens it, so the note climbs with load.
+    if (this.budget.level >= 1) {
+      const d = Math.min(500, 2 * this.guideLen / (430 + 170 * pedal) * this.rate), at = this.guidePos - d + 512, j = Math.floor(at), f = at - j;
+      const back = this.guide[j & 511] * (1 - f) + this.guide[(j + 1) & 511] * f; this.guideZ += (back - this.guideZ) * (0.35 + 0.3 * pedal);
+      this.guide[this.guidePos] = pulse - 0.72 * this.guideZ; this.guidePos = (this.guidePos + 1) & 511; pulse -= 12 * pedal * this.guideZ;
     }
     let pop = 0;
     if (crackle && (t.flame > 0.05 || t.lift > 0.08)) {
