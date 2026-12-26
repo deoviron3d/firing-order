@@ -62,7 +62,7 @@ cl /O2 /std:c++17 /EHsc /utf-8 firing-order.cpp
 
 CMake puts the program in `build/`, or in `build\Release\` with Visual Studio. The direct commands put it in the current folder.
 
-The direct commands need `engine-core.hpp` in the same folder as `firing-order.cpp`: the header holds the simulation (sections 1–8), the `.cpp` is the terminal and audio front-end.
+The direct commands need `engine-core.hpp` in the same folder as `firing-order.cpp`: the header holds the simulation (sections 1–7), the `.cpp` is the terminal and audio front-end.
 
 Keep optimisation on. An unoptimised build may be too slow for live sound.
 
@@ -81,7 +81,6 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 | `E` | Ignition | `+` `-` / `Q` | Volume / quit |
 | `K` | Cold start | `J` | Exhaust crackle on/off |
 | `B` | Exhaust valve: open, shut, automatic | `F` / `M` | Race / race mode |
-| `Y` | Traffic: the cars around you |  |  |
 | `Esc` | Abandon the race |  |  |
 
 **Launch control:** in first gear, hold the brake and the gas together, then let go of the brake. Most of the cars and bikes have it.
@@ -90,21 +89,11 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 
 **Racing:** press `M` to choose the race — quarter-mile, half-mile, or standing kilometre, against a normal rival, a razor-sharp PRO, or a ROOKIE — then `F` to stage. A rival car, roughly matched to your car's power, rolls up beside you. Three beeps, then green: a transbrake holds you while you build the revs, and GO launches you. The gap readout shows metres and elapsed time; listen, too — the rival is placed by distance **and Doppler**, so its pitch bends as the gap opens and closes: you can hear it pulling away or coming back. `Esc` abandons the race, `F` runs it again.
 
-**The g-meter** fills to the right when the car speeds up and to the left when it brakes.
+**The g-meter** fills to the right (cyan) when the car speeds up and to the left (amber) when it brakes, and keeps the peak reading for the engine.
 
 **On Linux and macOS**, use a terminal that reports key releases, such as kitty, Ghostty or foot. WezTerm can too, once you set [`config.enable_kitty_keyboard = true`](https://wezterm.org/config/lua/config/enable_kitty_keyboard.html). Others work, but the pedals are less precise and you can't hold two at once, so there is no launch control.
 
-## Traffic
-
-Press `Y` to swap the dashboard for a road seen from above. You drive in the middle lane; the other cars are around you, in all three lanes. Everything else still works: the gas, brake and gears, the engine sound, `F` to race. Press `Y` again to go back.
-
-- **Cars** have their own character. Commuters are most of the road; trucks keep right and never pass; sport cars pass on the left and sound sharper, even when they are only cruising.
-- **Following:** cars keep their distance from the car in front, brake for you, and change lane when held up, only when the gap is safe on both sides.
-- **Random races:** now and then a sport or commuter car in the next lane rolls up beside you. Three seconds to GO, then both cars race 400 m. The same car is never picked twice in a row, and the next race comes after a random wait.
-- **Police:** stay over 100 km/h for a few seconds and a police car may come up behind you with its lights and siren. Stop for three seconds within 25 seconds and it gives you a warning; keep going and you get a fine.
-- **Sound:** each car's engine note comes from its own cylinders and rev range and bends as it passes (the Doppler shift). You hear tyre hiss, the police siren, and the thud of a crash.
-
-The traffic runs on the same simulation core as the engines (`engine-core.hpp`, section 8), and the web core exports it too, but the web page does not show it. The cars' engines are tone models, not the full simulation: sixteen full engines would take more processing than the one you drive. The engine you drive is still the full simulation.
+**The automatic gearbox** follows the car. Torque-converter automatics slip and flash up on launch, change gear without letting off, and lock up from second gear. Kickdown goes straight to the right gear. Dual-clutch and sequential boxes cut the spark for a crack on every upshift.
 
 ## Write sound files
 

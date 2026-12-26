@@ -42,12 +42,6 @@
 //    void        fo_render(float* out, int)  interleaved stereo float samples
 //    float       fo_rpm() / fo_kmh()         dashboard readouts
 //    int         fo_gear()                   0 = neutral, else the gear
-//    void        fo_traffic_on(int on, unsigned seed)  traffic around you on/off (new road each time)
-//    int         fo_traffic_step(float dt)   move the cars on dt seconds at your speed; 1 on the frame you hit one
-//    int         fo_traffic_count()          cars on the road now
-//    void        fo_traffic_car(int i, float* out)   9 floats: lane, lat, metres from you, km/h, accel, cylinders, braking, kind, flags (1 racing you, 2 police lights)
-//    void        fo_traffic_stats(float* out)        4 floats: crashes, metres driven, your km/h, seconds left on CRASH
-//    void        fo_traffic_status(float* out)       8 floats: race (0 none, 1 staging, 2 racing, 3 result), race result (1 won, 2 lost, 3 off), metres you and rival, seconds to GO, police (0 none, 1 chasing, 2 pulled over, 3 leaving), seconds stopped, fines
 //    float       fo_throttle() / fo_boost()  live load and boost (bar)
 //    int         fo_blown() / fo_cylinders() / fo_diesel() / fo_kind() / fo_propeller()
 //    float       fo_idle() / fo_crackle_tune()  engine characteristics
@@ -272,7 +266,7 @@ EngineSpec buildSpec(int i) {
         else if (code == "S85") s.firingOrder = "1-6-5-10-2-7-3-8-4-9";
         else if (code == "HEMI 6.2" || code == "HEMI Demon" || code == "440 Magnum") s.firingOrder = "1-8-4-3-6-5-7-2";
         else if (code == "Coyote") s.firingOrder = "1-5-4-8-6-3-7-2";
-        else if (code == "Predator") s.firingOrder = "1-5-4-8-3-7-2-6";
+        else if (code == "Predator") s.firingOrder = "1-5-4-8-6-3-7-2";
         else if (code == "Trinity" || code == "Terminator" || code == "6.7 Scorpion") s.firingOrder = "1-3-7-2-6-5-4-8";
         else if (code == "M178") s.firingOrder = "1-5-4-2-6-3-7-8"; // cross-plane; the Black Series LS2 is flat-plane
         else if (code == "Barra") s.firingOrder = "1-5-3-6-2-4";
@@ -339,12 +333,6 @@ void selectSpec(const EngineSpec& s) {
     splitStudio.resetWeb(); splitStudio.mic = 0; splitStudio.volume = 0.85; splitStudio.separateLayers = true;
     pedalGas = pedalBrake = pedalClutch = 0;
 }
-
-// ---- traffic: the cars around you (engine-core.hpp section 8) ----
-Traffic traffic;
-TrafficSound trafficSound;
-std::vector<TrafficVoice> trafficVoices;
-bool trafficOn = false;
 
 // ---- head-to-head race: a second engine for the rival, heard in the right ear ----
 std::unique_ptr<Engine> aiEng;
@@ -624,7 +612,6 @@ void fo_render(float* out, int frames) {
             out[2 * n + 1] = static_cast<float>(clamp1(out[2 * n + 1] + aiAirR.lp(sR) * gr));
         }
     }
-    if (trafficOn) trafficSound.render(trafficVoices, out, frames);
     if (beepT > 0) {
         beepT -= static_cast<float>(dtF);
         const float env = static_cast<float>(clampLive(beepT * 6.0, 0, 1));
@@ -696,56 +683,6 @@ void fo_render_split(float* player, float* rival, float* layers, int frames) {
 float fo_rpm() { return eng ? static_cast<float>(eng->telemetry().rpm) : 0; }
 float fo_kmh() { return eng ? static_cast<float>(eng->telemetry().kmh) : 0; }
 int fo_gear() { return eng ? eng->telemetry().gear : 0; }
-
-void fo_traffic_on(int on, unsigned seed) {
-    trafficOn = on != 0;
-    if (trafficOn) traffic.reset(seed);
-    else trafficVoices.clear();
-}
-
-int fo_traffic_step(float dt) {
-    if (!trafficOn) return 0;
-    const double kmh = eng ? eng->telemetry().kmh : 0.0;
-    const bool crashed = traffic.step(dt, kmh);
-    if (crashed) trafficSound.crash();
-    traffic.voices(trafficVoices);
-    return crashed ? 1 : 0;
-}
-
-int fo_traffic_count() { return static_cast<int>(traffic.cars.size()); }
-
-void fo_traffic_car(int i, float* out) {
-    if (i < 0 || i >= static_cast<int>(traffic.cars.size())) { std::memset(out, 0, sizeof(float) * 9); return; }
-    const TrafficCar& c = traffic.cars[i];
-    out[0] = static_cast<float>(c.lane);
-    out[1] = static_cast<float>(c.lat);
-    out[2] = static_cast<float>(c.x - traffic.meX);
-    out[3] = static_cast<float>(c.v * 3.6);
-    out[4] = static_cast<float>(c.acc);
-    out[5] = static_cast<float>(c.cyl);
-    out[6] = c.braking() ? 1.0f : 0.0f;
-    out[7] = static_cast<float>(c.kind);
-    out[8] = (c.racer ? 1.0f : 0.0f) + (c.lights ? 2.0f : 0.0f);
-}
-
-void fo_traffic_status(float* out) {
-    const TrafficStatus& s = traffic.st;
-    out[0] = static_cast<float>(s.race);
-    out[1] = static_cast<float>(s.raceWon);
-    out[2] = static_cast<float>(s.raceMe);
-    out[3] = static_cast<float>(s.raceThem);
-    out[4] = static_cast<float>(s.raceGo);
-    out[5] = static_cast<float>(s.police);
-    out[6] = static_cast<float>(s.stopped);
-    out[7] = static_cast<float>(s.fines);
-}
-
-void fo_traffic_stats(float* out) {
-    out[0] = static_cast<float>(traffic.crashes);
-    out[1] = static_cast<float>(traffic.trip);
-    out[2] = static_cast<float>(traffic.meV * 3.6);
-    out[3] = static_cast<float>(traffic.flash);
-}
 
 void fo_race_start(int aiIdx) {
     if (aiIdx >= static_cast<int>(specs().size()) || aiIdx < -streetBuildCount) return;

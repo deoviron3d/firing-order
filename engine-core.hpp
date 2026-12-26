@@ -1,5 +1,5 @@
 // =============================================================================
-//  FIRING ORDER  -  engine core: the platform-independent simulation (sections 1-8)
+//  FIRING ORDER  -  engine core: the platform-independent simulation (sections 1-7)
 //  SPDX-License-Identifier: MIT
 // =============================================================================
 //
@@ -358,7 +358,7 @@ public:
         t.running = ignition && rpm() > spec.idle * 0.5; t.limiter = limiting; t.cut = limiting || cutSpark;
         t.limiterTarget = limiterTarget; t.cutRate = cutRate; t.cutCount = cutCount; t.converterSlip = converterSlip;
         t.shiftProgress = shifting ? shiftT / std::max(0.001, spec.shiftTime) : 0;
-        t.shifting = shifting; t.clutchSlip = gear > 0 && !shifting && !locked && pedal > 0.03 && ignition;
+        t.shifting = shifting; t.clutchSlip = !spec.converter && gear > 0 && !shifting && !locked && pedal > 0.03 && ignition;
         t.slip = slip; t.g = accel / 9.81; t.traction = tcCut > 0.08; t.launch = launchHold; t.automatic = automatic; t.tcOn = tcOn; t.crackle = crackleOn;
         t.deact = deactOn; t.jake = jakeOn; t.vtec = vtecState > 0.5; t.camDeg = vvtNow; t.valve = valveOpenNow();
         return t;
@@ -568,6 +568,8 @@ private:
     int    gear = 0, shiftFrom = 0, shiftTo = 0, queued = 0;
     bool   shifting = false, swapped = false, quick = false, locked = false, automatic = false, launchHold = false, crackleOn = true;
     int    valveMode = 1; bool valveAutoOpen = true;   // 0 shut, 1 open, 2 automatic (opens with throttle and revs)
+    bool   powerShift = false;                          // automatic upshift: one clutch hands over to the next, foot stays down
+    double creepLoad = 0, shiftCap = 0, shiftEase = 0;                 // what the oncoming clutch carries; torque the engine gives up meanwhile
     double shiftT = 0, bite = 1, twist = 0, shaftT = 0, autoWait = 0, userHold = 0, matchedT = 0, prevShaftT = 0, lashT = 0, cvtRatio = 0;
     // car
     double vel = 0, accel = 0, wheel = 0, slip = 0, tyreF = 0, gTop = 1, tcCut = 0, tcHeld = 0, showT = 0, dragScale = 1;
@@ -730,6 +732,7 @@ private:
     void beginShift(int to) {
         shiftFrom = gear; shiftTo = to; shifting = true; swapped = false; shiftT = matchedT = 0;
         quick = (spec.shiftTime < 0.1 || spec.gearbox == Gearbox::DCT || spec.gearbox == Gearbox::Sequential) && gear > 0 && to > gear;   // DCT / sequential: spark-cut upshifts, foot down
+        powerShift = spec.converter && gear > 0 && to > gear;
         if (gear == 0) { bite = 0; locked = false; }
     }
     void swapGear() {
@@ -737,7 +740,7 @@ private:
         clunk = 6.0 + 9.0 * clampd(std::fabs(shaftT) / peakTorque, 0, 1);              // dogs / synchros engaging
     }
     void finishShift() {
-        shifting = false; autoWait = std::max(spec.physical ? spec.shiftCooldown : 0.30, userHold); userHold = 0;
+        shifting = powerShift = false; shiftEase = 0; autoWait = std::max(spec.physical ? spec.shiftCooldown : 0.30, userHold); userHold = 0;
         if (queued) { const int q = queued; queued = 0; shift(q); }
     }
     void gearbox() {
@@ -771,6 +774,15 @@ private:
             if (shiftTo == 0) {                                                            // out of gear
                 biteTo = 0; open = 0.025;
                 if (bite < 0.05 || gear == 0) { swapGear(); bite = 1; locked = false; finishShift(); }
+            } else if (powerShift) {                                                       // torque converter automatic: never lets go of the engine
+                if (!swapped && shiftT > S * 0.35) {
+                    swapGear(); clunk *= 0.5;
+                    if (shiftTo < 2) locked = false;
+                    // The oncoming clutch carries the engine and pulls it down to the new gear in the rest of the shift time.
+                    shiftCap = clampd(std::max(0.0, torqueLP) * 0.75 + spec.inertia * std::max(0.0, omega - wt) / (S * 0.55), 0.12 * peakTorque, 2.3 * peakTorque);
+                }
+                shiftEase = travel(shiftEase, swapped ? 1 : 0, 0.02, 0.05);
+                if (swapped && ((omega - wt) < 0.02 * redW + (locked ? 0 : 0.06 * omega) || shiftT > S * 2)) finishShift();
             } else if (quick) {                                                            // sequential / dual clutch, foot stays down
                 cutSpark = !(swapped && omega < wt * 1.05) && shiftT < S * 1.2 + 0.15;
                 open = S * 0.3; close = S * 0.6;
@@ -784,13 +796,13 @@ private:
                 if (!swapped && bite < 0.05 && shiftT > S * 0.6) { swapGear(); locked = wt > idleW * 1.1; }
                 if (swapped && bite > 0.99) finishShift();
             } else {                                                                       // down: blip the gas to match revs
-                if (!swapped && bite < 0.05 && shiftT > S * 0.5) { swapGear(); locked = wt > idleW * 1.1; bite = 0; }
+                if (!swapped && bite < 0.05 && shiftT > S * 0.5) { swapGear(); locked = wt > idleW * 1.1 && (!spec.converter || (shiftTo > 2 && pedal < 0.8)); bite = 0; }
                 const double ahead = omega + alpha * 0.050;                                 // where the revs are heading
                 if (std::fabs(omega - wt) < 0.030 * redW) matchedT += DT;
                 const bool fast = spec.gearbox == Gearbox::DCT || spec.gearbox == Gearbox::Sequential;   // these blip and grab at once
                 const bool ready = swapped && (matchedT > (fast ? 0.004 : 0.012) || shiftT > S + (fast ? 0.25 : 0.50));
                 biteTo = ready ? 1 : 0; close = fast ? 0.06 : 0.10;
-                const double blip = clampd(9.0 * (wt * 1.01 - ahead) / redW + 0.05, 0, 0.95);
+                const double blip = clampd(9.0 * (wt * 1.01 - ahead) / redW + 0.05, 0, spec.converter ? 0.30 + 0.65 * pedal : 0.95);
                 want = ready ? std::max(pedal * smooth01((bite - 0.2) / 0.6), blip * (1 - bite) * 0.4) : blip;
                 if (ready && bite > 0.99) finishShift();
             }
@@ -811,11 +823,20 @@ private:
         if (!ignition || r < spec.idle * 0.7) return;
         if (gear == 0) { if (pedal > 0.03) shift(+1); return; }
         if (spec.physical && spec.gearbox == Gearbox::CVT) { if (gear != 1) shift(1 - gear); return; }
-        const double up = std::max(spec.idle * 1.8, red * (spec.physical ? (0.29 + (spec.shiftUp - 0.29) * pedal) : (0.29 + 0.685 * pedal)));
-        const double down = red * (spec.physical && tune.autoDown > 0 ? std::max(spec.shiftDown * pedal, brake > 0.1 ? 0.32 + 0.34 * brake : 0.0) : std::max(0.17 + 0.55 * pedal, brake > 0.1 ? 0.32 + 0.34 * brake : 0.0));
+        // Light throttle: shift as soon as the next gear pulls cleanly. Full throttle: at the shift point.
+        const bool self = spec.gearbox == Gearbox::Auto || spec.gearbox == Gearbox::DCT;
+        const double early = self ? 0.21 : 0.29, late = spec.physical ? spec.shiftUp : 0.975;
+        const double up = std::max(spec.idle * (self ? 2.0 : 1.8), red * (early + (late - early) * pedal));
+        const double full = tune.autoDown > 0 ? tune.autoDown : 0.72;                    // kickdown point at full throttle
+        const double down = red * std::max(std::min(0.17, full) + std::max(0.0, full - 0.17) * pedal, brake > 0.1 ? 0.32 + 0.34 * brake : 0.0);
+        const bool coupled = locked || (spec.converter && converterSlip < 0.12);
         if (spec.physical && gear < spec.gears && pedal > 0.92 && r >= red * spec.shiftUp && std::fabs(slip) < 0.28) { shift(+1); return; }
-        if (gear < spec.gears && locked && pedal > 0.02 && r > up && std::fabs(slip) < 0.25) shift(+1);
-        else if (gear > 1 && gearRpm(gear - 1) < down && (!spec.physical || (gearRpm(gear - 1) > spec.idle * 1.35 && (pedal > 0.72 || brake > 0.12 || r < red * 0.28)))) shift(-1);
+        if (gear < spec.gears && coupled && pedal > 0.02 && r > up && gearRpm(gear + 1) > spec.idle * 1.3 && std::fabs(slip) < 0.25) shift(+1);
+        else if (gear > 1 && gearRpm(gear - 1) < down && (!spec.physical || (gearRpm(gear - 1) > spec.idle * 1.35 && (pedal > 0.72 || brake > 0.12 || r < red * 0.28)))) {
+            int to = gear - 1;                                                          // kickdown goes straight to the right gear
+            if (self && pedal > 0.72) while (to > 1 && gearRpm(to - 1) < down) --to;
+            shift(to - gear);
+        }
     }
 
     // ---- idle control, limiter, turbo --------------------------------------------------
@@ -865,10 +886,13 @@ private:
         const double err = clampd((idleTarget - r) / idleTarget, -1, 1);
         rateLP += ((r - lastRpm) / (DT * idleTarget) - rateLP) * DT * 12;    // idle speeds gained per second
         lastRpm = r;
-        if (ignition && !holdRpm && rpmFast < idleTarget * 2.2 && thrLP < 0.03 && catchT <= 0 && !(gear > 0 && locked))
+        if (ignition && !holdRpm && rpmFast < idleTarget * 2.2 && thrLP < 0.03 && catchT <= 0 && !(gear > 0 && (locked || (spec.converter && err < 0 && vel > 0.5))))
             idleTrim = clampd(idleTrim + clampd(err, -0.3, 0.3) * DT * (spec.diesel ? 0.35 : 0.045 * gScale), 0.0005, spec.diesel ? 0.45 : 0.08);
-        if (spec.diesel) { thr = clampd(std::max(thrLP, clampd(idleTrim + 0.30 * err, 0, 0.5)), 0, 1); idleAir = 0; }
-        else             { thr = clampd(thrLP, 0, 1); idleAir = clampd(idleTrim + 0.020 * gScale * err - 0.002 * gScale * rateLP, 0, 0.12); }
+        // An automatic in gear leans on the engine at a stop: feed that load forward, and catch a deep dip before it stalls.
+        creepLoad += ((spec.converter && gear > 0 && !locked ? clampd(shaftT / (peakTorque * std::max(1.0, convMult)), 0, 0.4) : 0) - creepLoad) * DT * 12;
+        const double save = spec.converter && gear > 0 ? std::max(0.0, err - 0.12) : 0;
+        if (spec.diesel) { thr = clampd(std::max(thrLP, clampd(idleTrim + 0.30 * err + creepLoad + save, 0, 0.7)), 0, 1); idleAir = 0; }
+        else             { thr = clampd(thrLP, 0, 1); idleAir = clampd(idleTrim + 0.020 * gScale * err - 0.002 * gScale * rateLP + 0.10 * creepLoad + 0.12 * save, 0, 0.12 + 0.10 * creepLoad + 0.12 * save); }
         idleSpark = r < idleTarget * 1.5 && thr < 0.05 ? clampd(1 + 1.5 * err, 0.70, 1.15) : 1;
         if (!ignition) thr = idleAir = 0;
         // Anti-lag: hold the throttle cracked open off-throttle so air keeps reaching the exhaust.
@@ -981,6 +1005,7 @@ private:
             if (web.mode && web.misfire && rng.uni() < 0.07 * (1 - 0.6 * pedal)) { ++web.missed; return; }
             double full = c.mf * 1.75e6;
             c.Q = full * std::min(1.0, thr) * (1 + spec.burnVar * (1 + 0.8 * coldNow) * rng.gauss()) * c.trim;
+            c.Q *= 1 - 0.35 * shiftEase;
             if (softCut > 0) c.Q *= 1 - 0.92 * softCut;
             if (rpm() > spec.redline * 0.97) c.Q *= clampd((spec.redline * 1.03 - rpm()) / (spec.redline * 0.06), 0, 1);
             c.burnStart = -9 - 7 * n; c.burnDur = 62;
@@ -997,6 +1022,7 @@ private:
         if (tune.afr > 0) eff *= clampd(1 - std::fabs(tune.afr - 13.1) * 0.025, 0.72, 1.05);
         if (tune.fuel > 0) eff *= tune.fuel == 1 ? 1.025 : tune.fuel == 2 ? 1.045 : 1.07;
         eff *= 1 - 0.08 * coldNow;                            // a cold charge burns weakly and unevenly
+        eff *= 1 - 0.35 * shiftEase;                          // automatic gear change: spark pulled back
         if (softCut > 0) eff *= 1 - 0.92 * softCut;           // soft limiter: weaker and later, never a bang
         bool fire = spark && !fuelLimiting && !(rng.uni() < (dil - 0.62) * 0.9) && !(rng.uni() < tcCut * 0.5);
         if (web.mode && web.misfire && fire && !spec.flap && rng.uni() < 0.09 * (1 - 0.6 * pedal)) { fire = false; ++web.missed; }
@@ -1016,7 +1042,7 @@ private:
         c.Q = c.mf * fuelMix * clampd(eff, 0.1, 1.25) * c.trim * idleSpark;
         double adv = 9 + 17 * n + 6 * (1 - clampd(pPlenum / PATM, 0, 1)) - 6 * dil;
         if (spec.boostBar > 0) adv -= 5 * boost / (spec.boostBar * 1e5);
-        adv += tune.timing;
+        adv += tune.timing - 10 * shiftEase;
         if (softCut > 0) adv -= 42 * softCut;                 // retarded towards (and past) TDC
         if (lagOn) adv -= 18 * spec.antilag;
         c.burnStart = -adv + late;
@@ -1373,24 +1399,27 @@ private:
         const double wg = wheel * drivetrain(gear), d = omega - wg;
         converterSlip = spec.converter ? clampd((omega - wg) / std::max(omega, 1.0), 0, 1) : 0;
         double engage = bite * (1 - smooth01(clutchPedal * 1.15));
+        if (spec.converter && pedal < 0.03 && brake > 0.1 && vel < 2) engage *= 0.4;     // eases off while held at a stop
         convMult = 1;
         if (spec.converter && !locked) {
-            // Fluid coupling: pump absorbs K*w^2, the stator multiplies turbine torque until the
-            // coupling point (~0.85 speed ratio, torque ratio 2.0 at stall falling to 1.0).
-            // A lock-up clutch then ties pump and turbine together, as on a real automatic.
+            // Fluid coupling: the pump absorbs K*w^2 and lets go as the turbine catches up, the stator
+            // multiplies turbine torque until the coupling point (torque ratio 2.0 at stall, 1.0 at 0.85).
+            // The lock-up clutch ties the two together from second gear on, once the slip is small.
             const double sr = clampd(wg / std::max(omega, 0.001), 0, 1.25);
-            if (sr > (spec.physical ? spec.converterLock : 0.86) && bite > 0.9 && clutchPedal < 0.1 && vel > 3) locked = true;
+            if (sr > (spec.physical ? spec.converterLock : 0.86) && gear > 1 && (gear > 2 || pedal < 0.8) && !shifting && bite > 0.9
+                && clutchPedal < 0.1 && wg > idleW * 1.6) locked = true;
             else {
                 const double stallW = spec.physical && spec.converterStall > 0 ? spec.converterStall * 2 * PI / 60 : std::max(idleW * 2.4, redW * 0.27);
                 const double K = peakTorque / (stallW * stallW);
-                const double Tp = K * omega * omega;
+                const double Tp = K * omega * omega * std::pow(clampd((1 - sr) / 0.2, 0, 1), 0.7);
                 convMult = sr < 0.85 ? 2.0 - 1.0 * (sr / 0.85) : 1.0;
-                double T = sr <= 1.0 ? Tp * engage : -Tp * 0.6 * (sr - 1.0) * engage;
-                T = clampd(T, -2.4 * peakTorque, 2.4 * peakTorque);
+                double T = sr <= 1.0 ? Tp * engage : -K * omega * omega * 0.6 * (sr - 1.0) * engage;
+                T = clampd(T, -2.4 * peakTorque, (powerShift && swapped ? std::max(shiftCap, 0.3 * peakTorque) : 2.4 * peakTorque));
                 twist = 0; shaftT = T * convMult;
                 return T;                                       // engine sees pump torque; wheels see T*convMult
             }
         }
+        if (locked && spec.converter && !shifting && (gear < 2 || wg < idleW * 1.35)) { locked = false; twist = 0; return shaftT = 0; }
         if (locked && !shifting && (wg < idleW * 0.90 || (pedal < 0.03 && wg < idleW * 1.12))) locked = false;
         if (!locked) {                                                    // pulling away: hold the revs up and let it slip
             const double lift = std::pow(pedal, 1.3);
@@ -1398,7 +1427,7 @@ private:
             engage *= launchHold ? 0 : smooth01((omega - 0.82 * bitePoint) / (0.55 * bitePoint));
             if (std::fabs(d) < 0.012 * redW && wg > idleW * 1.15 && bite > 0.9 && clutchPedal < 0.1) locked = true;
         }
-        const double cap = peakTorque * 2.3 * engage * std::sqrt(engage);
+        const double cap = powerShift && swapped ? shiftCap : peakTorque * 2.3 * engage * std::sqrt(engage);
         if (cap < 1e-6) { twist = shaftT = 0; return 0; }
         const double wn = 2 * PI * (3.6 + 0.9 * gear), K = spec.inertia * wn * wn, C = 2 * 0.24 * spec.inertia * wn;
         twist += d * DT;
@@ -1461,7 +1490,7 @@ private:
         if (prev < spec.evc && a >= spec.evc && prev > 90) tick += n * n * (0.5 + 0.5 * rng.uni());
     }
     void stepMechanical(double knock, double& mech) {
-        if (locked && !shifting) {   // driveline lash: torque snapping across zero (tip-in/out) winds through the backlash
+        if ((locked || (spec.converter && gear > 0)) && !shifting) {   // driveline lash: torque snapping across zero (tip-in/out) winds through the backlash
             if ((prevShaftT < 0 && shaftT >= 0) || (prevShaftT > 0 && shaftT <= 0)) lashT = 0.22;
             if (lashT > 0) {
                 lashT -= DT;
@@ -1587,11 +1616,17 @@ static void makeCurve(EngineSpec& s) {
                      {s.torqueRpm, s.torqueNm}, {fourth, limit ? s.torqueNm + (atPower - s.torqueNm) * 0.75 : atPower},
                      {s.redline, limit ? atPower : s.torqueNm * 0.74}};
 }
+// A turbine in the exhaust soaks up the sharp edge of every pulse. Used when the donor exhaust had none.
+static void addTurbine(EngineSpec& s) {
+    if (s.exhaust.empty()) return;
+    s.exhaust[0].lossHz = std::min(s.exhaust[0].lossHz, 4200.0); s.exhaust[0].gain *= 0.93; s.steep *= 0.85;
+}
 static EngineSpec tunedSpec(EngineSpec s, const TunedCar& t) {
     const auto baseFinals = s.finalRatios; const double baseFinal = s.finalDrive, baseTransfer = s.transfer; const bool baseIncluded = s.transferIncluded;
     s.name = t.name; s.mass = t.mass; s.grip = t.grip; s.drive = static_cast<Drive>(t.drive); s.physical = true;
     s.powerHp = t.hp; s.powerRpm = std::min(s.redline * 0.94, s.powerRpm + (s.diesel ? 150 : 400)); s.torqueNm = t.tq; s.torqueRpm = std::min(s.powerRpm * 0.82, s.torqueRpm + (s.diesel ? 150 : 350)); s.torqueScale = 1;
     s.finalDrive = t.final; s.finalRatios = std::fabs(t.final - baseFinal) < 0.001 ? baseFinals : std::vector<double>{}; s.transfer = std::fabs(t.final - baseFinal) < 0.001 ? baseTransfer : 1; s.transferIncluded = std::fabs(t.final - baseFinal) < 0.001 ? baseIncluded : false; s.tire = t.tire; s.ratios = parseRatios(t.ratios); s.gears = static_cast<int>(s.ratios.size()); s.gearboxCode = t.gearbox; s.gearbox = static_cast<Gearbox>(t.gearboxType); s.converter = t.gearboxType == CarAuto; s.converterStall = t.gearboxType == CarAuto ? (s.diesel ? 1800 : 2400) : 0; s.shiftTime = t.shift; s.spool = t.spool > 0 ? t.spool : 0.8; s.shiftUp = 0.96; s.shiftDown = 0.65;
+    const bool hadTurbo = s.blown == Blown::Turbo;
     s.blown = t.base == -32 || std::strstr(t.name, "ProCharged") ? Blown::Centrifugal : (std::strstr(t.name, "Whipple") || std::strstr(t.name, "SC J") || std::strstr(t.name, "E85 Pulley") || std::strstr(t.name, "Demon") ? Blown::Roots : Blown::Turbo);
     s.boostBar = t.boost; s.bov = s.blown == Blown::Turbo ? Valve::BlowOff : Valve::None; s.whistle = s.blown == Blown::Turbo ? 1.2 : 1.35;
     s.launchCtl = t.two > 0; s.launchTarget = t.two; s.antilag = t.als; s.crackle = t.als > 0 ? std::max(s.crackle, 0.8) : s.crackle; s.limitStyle = t.limit == 1 ? Limit::Fuel : Limit::Spark; s.limiterHz = 18; s.limiterDuty = 0.65; s.limiterDrop = 0.023;
@@ -1618,6 +1653,7 @@ static EngineSpec tunedSpec(EngineSpec s, const TunedCar& t) {
     if (t.fuel == 1) s.modern = true;
     for (auto& p : s.exhaust) { p.len *= t.pipe; p.dia *= t.diameter; }
     for (auto& c : s.cyl) c.headerLen *= t.pipe;
+    if (s.blown == Blown::Turbo && !hadTurbo) addTurbine(s);
     makeCurve(s); return s;
 }
 static int stockTemplate(const StockCar& c) {
@@ -1636,6 +1672,22 @@ static int stockTemplate(const StockCar& c) {
     }
     return 0;
 }
+// Which bank each firing belongs to, read from the car's own firing order. This is what
+// separates a cross-plane burble from a flat-plane scream.
+static std::vector<int> firingBanks(const StockCar& c) {
+    std::vector<int> out;
+    const std::vector<double> order = [&] { std::string t = c.firing; for (char& ch : t) if (ch == '-') ch = ','; return parseRatios(t.c_str()); }();
+    const int n = static_cast<int>(order.size());
+    const bool single = c.shape == I4 || c.shape == I5 || c.shape == I6 || c.shape == Boxer4;
+    // GM, Chrysler and the Navistar diesels number odd cylinders down one side; Ford and the Europeans count along each bank.
+    const bool oddEven = c.shape == GmV8 || c.shape == HemiV8 || std::strncmp(c.firing, "1-2-", 4) == 0 || std::strncmp(c.firing, "1-4-3-8", 7) == 0
+                      || std::strncmp(c.firing, "1-6-5-4", 7) == 0 || std::strncmp(c.firing, "1-10-", 5) == 0;
+    for (int j = 0; j < n; ++j) {
+        const int cyl = static_cast<int>(order[j]);
+        out.push_back(single ? 0 : std::strstr(c.code, "S63") ? j % 2 : oddEven ? (cyl + 1) % 2 : cyl > n / 2);   // S63: cross-bank manifolds even out the pulses
+    }
+    return out;
+}
 static void applyStock(EngineSpec& s, const StockCar& c) {
     s.name = c.name; s.engineCode = c.code; s.firingOrder = c.firing; s.blurb = c.note; s.physical = true; s.modern = c.category != CarDiesel || (std::strstr(c.code, "12V") == nullptr && std::strstr(c.code, "7.3") == nullptr);
     s.litres = c.litres; s.bore = c.bore; s.stroke = c.stroke; s.compression = c.compression; s.idle = c.idle; s.redline = c.red;
@@ -1647,6 +1699,7 @@ static void applyStock(EngineSpec& s, const StockCar& c) {
     s.converterStall = c.gearboxType == CarAuto ? (c.category == CarDiesel ? 1800 : 2200) : 0; s.clutchBite = 0.34; s.shiftUp = 0.96; s.shiftDown = 0.65; s.shiftCooldown = 0.30;
     s.limiterRpm = c.red; s.limiterHz = c.category == CarDiesel ? 8 : 16; s.limiterDuty = 0.65; s.limiterDrop = 0.022; s.limitStyle = c.induction == CarTurbo || c.induction == CarRoots || c.category == CarDiesel ? Limit::Fuel : Limit::Spark;
     s.launchCtl = c.gearboxType != CarManual; s.launchTarget = c.gearboxType == CarAuto ? 2400 : 3500; s.launchAt = 0.42;
+    const bool hadTurbo = s.blown == Blown::Turbo;
     s.blown = static_cast<Blown>(c.induction); s.boostBar = c.boost; s.spool = c.spool > 0 ? c.spool : 0.8; s.whistle = c.induction == CarTurbo ? 1.1 : c.induction == CarRoots ? 1.3 : 1.0;
     s.bov = c.induction == CarTurbo ? (c.shape == Boxer4 ? Valve::Flutter : (std::strstr(c.code, "VQ") ? Valve::None : Valve::Recirc)) : Valve::None;
     s.induction = c.induction == CarTurbo ? (std::strstr(c.note, "twin") || std::strstr(c.note, "Twin") ? "twin turbo; intercooler" : "single turbo; intercooler") : c.induction == CarRoots ? "supercharged; Roots / twin-screw" : c.induction == CarCentrifugal ? "centrifugal supercharger" : "naturally aspirated";
@@ -1659,19 +1712,12 @@ static void applyStock(EngineSpec& s, const StockCar& c) {
     const int n = c.shape == I4 ? 4 : c.shape == I6 || c.shape == V6 || c.shape == Boxer6 ? 6 : c.shape == V8 || c.shape == GmV8 || c.shape == FordV8 || c.shape == BmwV8 || c.shape == AmgV8 || c.shape == HemiV8 || c.shape == FlatV8 ? 8 : c.shape == V10 || c.shape == OddV10 ? 10 : c.shape == V12 ? 12 : c.shape == I5 ? 5 : c.shape == Boxer4 ? 4 : 0;
     if (n) {
         std::vector<double> degrees = even(n); if (c.shape == OddV10) degrees = {0,54,144,198,288,342,432,486,576,630};
-        std::vector<int> banks; std::vector<double> headers;
-        for (int j = 0; j < n; ++j) {
-            const int cylinder = j + 1; int bank = 0;
-            if (c.shape == V6 || c.shape == V8 || c.shape == GmV8 || c.shape == FordV8 || c.shape == BmwV8 || c.shape == AmgV8 || c.shape == HemiV8 || c.shape == FlatV8 || c.shape == V10 || c.shape == OddV10 || c.shape == V12 || c.shape == Boxer6) bank = j % 2;
-            if (c.shape == GmV8 && std::strstr(c.firing, "1-8-7")) { const int gm[] = {0,1,0,1,1,0,1,0}; bank = gm[j]; }
-            if (c.shape == HemiV8) { const int hemi[] = {0,1,1,0,1,0,0,1}; bank = hemi[j]; }
-            if (c.shape == FordV8) { const int ford[] = {0,0,1,0,1,1,0,1}; bank = ford[j]; }
-            if (c.shape == BmwV8 && std::strstr(c.firing, "1-5-4-8")) { const int bmw[] = {0,1,0,1,1,0,1,0}; bank = bmw[j]; }
-            if (c.shape == V8 && std::strstr(c.firing, "1-5-4-8")) { const int banked[] = {0,1,0,1,1,0,1,0}; if (std::strstr(c.code, "Predator") || std::strstr(c.code, "M840T") || std::strstr(c.code, "M838T")) bank = j % 2; else bank = banked[j]; }
-            if (std::strstr(c.firing, "1-8-3-6-4-5-2-7")) { const int mclaren[] = {0,1,0,1,1,0,1,0}; bank = mclaren[j]; }
-            if (c.shape == Boxer4) bank = 0;
-            banks.push_back(bank); headers.push_back(c.shape == Boxer4 ? (j < 2 ? 0.50 + j * 0.08 : 1.35 + (j - 2) * 0.13) : 0.42 + (cylinder % 4) * 0.065 + (c.shape == I5 ? (j % 2) * 0.08 : 0));
-        }
+        std::vector<int> banks = firingBanks(c); std::vector<double> headers;
+        const bool equal = c.shape == FlatV8 || c.shape == V10 || c.shape == OddV10 || c.shape == V12 || std::strstr(c.code, "M838T") || std::strstr(c.code, "M840T")
+                        || std::strstr(c.code, "S65") || (c.shape == Boxer4 && std::strstr(c.note, "twin-scroll"));       // tuned-length manifolds
+        for (int j = 0; j < n; ++j)
+            headers.push_back(equal ? 0.60 + (j * 3 % 5) * 0.004 : c.shape == Boxer4 ? (j < 2 ? 0.50 + j * 0.08 : 1.35 + (j - 2) * 0.13)
+                              : 0.42 + ((j + 1) % 4) * 0.065 + (c.shape == I5 ? (j % 2) * 0.08 : 0));
         s.cyl = layout(degrees, banks, headers); s.kind = Kind::FourStroke;
     } else {
         const int rotors = c.shape == Rotary2 ? 2 : c.shape == Rotary3 ? 3 : 4; const double phase = rotors == 2 ? 180 : rotors == 3 ? 120 : 90;
@@ -1688,6 +1734,7 @@ static void applyStock(EngineSpec& s, const StockCar& c) {
     if (c.gearboxType == CarDct && std::strstr(c.code, "L539")) { s.finalRatios = {4.89,3.94,3.94,4.89,4.89,3.94,3.94}; s.transfer = 1.06; s.transferIncluded = true; }
     if (c.gearboxType == CarDct && std::strstr(c.code, "BUJ")) s.finalRatios = {4.458,3.588,3.588,4.458,4.458,3.588,3.588};
     if (std::strstr(c.code, "CJX")) s.finalRatios = {4.77,4.77,4.77,4.77,3.44,3.44};
+    if (s.blown == Blown::Turbo && !hadTurbo) addTurbine(s);
     if (std::strstr(c.code, "26B")) s.firingOrder = "1-3-2-4";
     makeCurve(s);
 }
@@ -3433,454 +3480,4 @@ public:
     }
 private:
     double tp = 0, top = 0; int phase = 0;
-};
-
-// =============================================================================
-//  8. TRAFFIC: the cars on the road around you (terminal and web)
-// =============================================================================
-//  One straight highway, in metres and seconds. You drive in the middle of three
-//  lanes and the engine simulation sets your speed. Every other car has a
-//  character (commuter, truck, sport or police) and follows the car in front with
-//  the Intelligent Driver Model (IDM). A car changes lane when held up, but only
-//  when the gaps on both sides are safe. Trucks keep right; sport cars pass on the
-//  left. Now and then a sport or commuter car rolls up beside you for a race, and
-//  if you stay over the limit a police car comes up behind you. Nothing here
-//  touches the engine. The cars' engines are tone models (one per car type, from
-//  its cylinders and rev range), not the full simulation: sixteen full engines
-//  would cost more CPU than the one you drive.
-
-constexpr double TR_CAR_LEN  = 4.5;           // metres, bumper to bumper
-constexpr int    TR_LANES    = 3;             // lane 0 is the left (passing) lane
-constexpr int    TR_ME_LANE  = 1;             // you drive in the middle lane
-constexpr int    TR_TARGET   = 16;            // cars kept around you
-constexpr double TR_RANGE    = 230.0;         // cars further away than this leave
-constexpr double TR_HEAR     = 170.0;         // cars further away than this are silent
-constexpr int    TR_VOICES   = 6;             // nearest cars that get an engine note
-constexpr double TR_LIMIT    = 100.0 / 3.6;   // speed limit, m/s
-constexpr double TR_RACE_LEN = 400.0;         // metres to the finish of a race
-
-enum CarKind : int { CAR_COMMUTER, CAR_TRUCK, CAR_SPORT, CAR_POLICE };
-
-struct TrafficCar {
-    int    id    = 0;       // never reused; keeps each car's sound phase
-    int    kind  = CAR_COMMUTER;
-    int    lane  = 1;       // lane it is in (changes at once)
-    double lat   = 1;       // where it is drawn across the road (eases to its lane)
-    double x     = 0;       // metres along the road, centre of the car
-    double v     = 0;       // m/s
-    double v0    = 27;      // wanted cruise speed, m/s
-    double vRace = 0;       // wanted speed while racing, m/s (0 = not racing)
-    double acc   = 0;       // last acceleration, m/s^2
-    double accel = 1.4;     // how hard it pulls away, m/s^2
-    double tGap  = 1.2;     // how close it likes to follow, s
-    int    cyl   = 4;       // 4, 6 or 8 cylinders (sound only)
-    double idle = 800, redline = 6500, top = 140;   // rpm, rpm, km/h at redline
-    double bright = 2200;   // exhaust brightness, Hz
-    bool   racer  = false;  // in a race with you
-    bool   lights = false;  // police lights and siren on
-    bool braking() const { return acc < -3.0; }
-};
-
-// What the sound needs to know about one nearby car.
-struct TrafficVoice {
-    int    id     = 0;
-    double dist   = 0;      // metres ahead (+) or behind (-) you
-    double pan    = 0;      // -1 left .. +1 right
-    double rpm    = 900;
-    int    cyl    = 4;
-    double bright = 2200;   // exhaust brightness, Hz
-    double rate   = 1;      // Doppler pitch multiplier
-    double gain   = 0;      // loudness at your ears, 0..1
-    double kmh    = 0;      // tyre hiss
-    bool   racer  = false;
-    bool   siren  = false;
-};
-
-// Races and police, for the screen and the sound.
-struct TrafficStatus {
-    int    race = 0;        // 0 none, 1 staging, 2 racing, 3 result showing
-    int    raceWon = 0;     // with race 3: 1 you won, 2 you lost, 3 called off
-    double raceMe = 0, raceThem = 0;   // metres each car has gone since the start
-    double raceGo = 0;      // seconds to GO while staging
-    int    police = 0;      // 0 none, 1 chasing, 2 pulled over, 3 leaving
-    double stopped = 0;     // seconds you have stood still since the pull-over
-    int    fines = 0;
-};
-
-class Traffic {
-public:
-    double meX  = 0;        // your position, metres along the road
-    double meV  = 0;        // your speed, m/s
-    double trip = 0;        // metres driven since the last reset
-    int    crashes = 0;
-    double flash = 0;       // seconds left to show CRASH
-    bool   touching = false;
-    std::vector<TrafficCar> cars;
-    TrafficStatus st;
-
-    void reset(unsigned seed) {
-        rng.s = seed ? seed : 0x9E3779B9u;
-        cars.clear();
-        meX = meV = trip = flash = spawnT = 0;
-        crashes = 0; touching = false; nextId = 1;
-        st = TrafficStatus();
-        raceCD = range(25, 60); policeCD = range(60, 120);
-        speedT = resultT = raceStill = policeT = 0;
-        lastRace = -1; raceId = -1; policeId = -1;
-        for (int k = 0; k < 800 && static_cast<int>(cars.size()) < TR_TARGET; ++k) {
-            const double x = rng.bi() * 160.0;
-            if (std::fabs(x) < 25) continue;
-            const int kind = pickKind();
-            const int lane = pickLane(kind);
-            if (laneClear(lane, x, -1)) spawn(x, lane, kind);
-        }
-    }
-
-    // Advances the road by dt seconds with your speed at kmh. Returns true when
-    // you have just hit the car in front.
-    bool step(double dt, double kmh) {
-        dt = clampd(dt, 0, 0.1);
-        meV = std::max(0.0, kmh / 3.6);
-        meX += meV * dt;
-        trip += meV * dt;
-        speedT = meV > TR_LIMIT + 0.3 ? speedT + dt : std::max(0.0, speedT - dt);
-        events(dt);
-
-        // 1. each car's acceleration, from the car in front (you included)
-        for (size_t i = 0; i < cars.size(); ++i) {
-            TrafficCar& c = cars[i];
-            const Ahead a = ahead(c.lane, c.x, static_cast<int>(i), true);
-            const double dv = a.found ? c.v - a.v : 0.0;
-            const double want = c.vRace > 0 ? c.vRace : c.v0;
-            c.acc = clampd(idm(c.v, want, a.found ? a.gap : 1e9, dv, c.accel, c.tGap), -9.0, 2.5);
-        }
-        // 2. everyone moves
-        for (TrafficCar& c : cars) {
-            c.v = std::max(0.0, c.v + c.acc * dt);
-            c.x += c.v * dt;
-        }
-        // 3. no car drives through the one in front
-        for (size_t i = 0; i < cars.size(); ++i) {
-            const Ahead a = ahead(cars[i].lane, cars[i].x, static_cast<int>(i), true);
-            if (a.found && a.gap < 0) { cars[i].x = a.x - TR_CAR_LEN; cars[i].v = std::min(cars[i].v, a.v); }
-        }
-        // 4. you against the car in front: a wall, and a crash when you first touch it
-        const Ahead m = ahead(TR_ME_LANE, meX, -1, false);
-        const bool hit = m.found && m.gap < 0;
-        if (hit) meX = m.x - TR_CAR_LEN;
-        const bool crashedNow = hit && !touching;
-        if (crashedNow) { ++crashes; flash = 2.5; }
-        touching = hit;
-        flash = std::max(0.0, flash - dt);
-
-        // 5. drawn lanes ease over; held-up cars look for a safe gap to change lane
-        for (TrafficCar& c : cars) c.lat += clampd(c.lane - c.lat, -1.5 * dt, 1.5 * dt);
-        for (size_t i = 0; i < cars.size(); ++i) {
-            TrafficCar& c = cars[i];
-            if (c.racer || std::fabs(c.lat - c.lane) > 0.01) continue;   // racers hold their lane
-            int to = c.lane;
-            if (c.kind == CAR_POLICE) {
-                if (st.police != 3) continue;                           // police leaving: get out of your way
-                to = c.lane + (rng.uni() < 0.5 ? -1 : 1);
-            } else {
-                if (rng.uni() > 0.25 * dt) continue;                    // about once every 4 s
-                const Ahead a = ahead(c.lane, c.x, static_cast<int>(i), true);
-                if (!a.found || a.gap > 35 || a.v > c.v0 - 2) continue; // only when held up
-                if (c.kind == CAR_TRUCK) to = c.lane + 1;               // trucks only pull right
-                else if (c.kind == CAR_SPORT) to = c.lane - 1;          // sport cars pass on the left
-                else to = c.lane + (rng.uni() < 0.5 ? -1 : 1);
-            }
-            if (to < 0 || to >= TR_LANES || !gapOk(to, c.x, c.v, static_cast<int>(i))) continue;
-            c.lane = to;
-        }
-
-        // 6. cars that fall far behind leave, and new ones join at the edges
-        cars.erase(std::remove_if(cars.begin(), cars.end(),
-                                  [&](const TrafficCar& c) { return std::fabs(c.x - meX) > TR_RANGE; }),
-                   cars.end());
-        spawnT -= dt;
-        if (spawnT <= 0 && static_cast<int>(cars.size()) < TR_TARGET) {
-            spawnT = range(0.4, 1.2);
-            const double x = meX + (rng.uni() < 0.55 ? 1 : -1) * range(170, 200);
-            const int kind = pickKind();
-            for (int tries = 0; tries < TR_LANES; ++tries) {         // try another lane if this one is busy
-                const int lane = pickLane(kind);
-                if (laneClear(lane, x, -1)) { spawn(x, lane, kind); break; }
-            }
-        }
-        return crashedNow;
-    }
-
-    // The cars close enough to hear, nearest first.
-    void voices(std::vector<TrafficVoice>& out) const {
-        out.clear();
-        for (const TrafficCar& c : cars) {
-            const double d = c.x - meX;
-            if (std::fabs(d) > TR_HEAR) continue;
-            TrafficVoice vc;
-            vc.id = c.id; vc.dist = d; vc.cyl = c.cyl; vc.bright = c.bright;
-            vc.pan = clampd((c.lat - TR_ME_LANE) * 0.8, -0.8, 0.8);
-            vc.kmh = c.v * 3.6;
-            vc.rpm = c.idle + (c.redline - c.idle) * clampd(vc.kmh / c.top, 0, 1);
-            const double away = (c.v - meV) * (d >= 0 ? 1 : -1);      // > 0: moving away from you
-            vc.rate = clampd(343.0 / (343.0 + away), 0.85, 1.18);
-            vc.gain = clampd(8.0 / std::sqrt(d * d + 16.0), 0, 1) * (d < 0 ? 0.7 : 1.0);   // behind is quieter
-            if (c.kind == CAR_TRUCK) vc.gain *= 1.2;
-            if (c.racer) vc.gain *= 1.2;
-            vc.racer = c.racer;
-            vc.siren = c.lights;
-            out.push_back(vc);
-        }
-        std::sort(out.begin(), out.end(), [](const TrafficVoice& a, const TrafficVoice& b) {
-            return std::fabs(a.dist) < std::fabs(b.dist);
-        });
-        if (static_cast<int>(out.size()) > TR_VOICES) out.resize(TR_VOICES);
-    }
-
-    // Car in this lane nearest ahead of x. Car `self` is skipped; you count if includeMe.
-    struct Ahead { bool found = false; double gap = 1e9, x = 0, v = 0; };
-    Ahead ahead(int lane, double x, int self, bool includeMe) const {
-        Ahead r;
-        auto take = [&](double cx, double cv) {
-            if (cx <= x) return;
-            const double gap = cx - x - TR_CAR_LEN;
-            if (!r.found || gap < r.gap) { r.found = true; r.gap = gap; r.x = cx; r.v = cv; }
-        };
-        if (includeMe && lane == TR_ME_LANE) take(meX, meV);
-        for (size_t i = 0; i < cars.size(); ++i)
-            if (static_cast<int>(i) != self && cars[i].lane == lane) take(cars[i].x, cars[i].v);
-        return r;
-    }
-
-private:
-    Rng rng;
-    int    nextId = 1;
-    double spawnT = 0;
-    double raceCD = 0, policeCD = 0, speedT = 0, resultT = 0, raceStill = 0, policeT = 0;
-    double raceMe0 = 0, raceThem0 = 0;
-    int    raceCrashes = 0;
-    int    lastRace = -1, raceId = -1, policeId = -1;
-
-    double range(double a, double b) { return a + (b - a) * rng.uni(); }
-    int pickLane(int kind) {
-        const int lane = std::min(TR_LANES - 1, static_cast<int>(rng.uni() * TR_LANES));
-        return (kind == CAR_TRUCK && lane == 0) ? 1 : lane;     // trucks never start in the passing lane
-    }
-    int pickKind() {
-        const double r = rng.uni();
-        return r < 0.7 ? CAR_COMMUTER : (r < 0.8 ? CAR_TRUCK : CAR_SPORT);
-    }
-
-    TrafficCar* find(int id) {
-        for (TrafficCar& c : cars) if (c.id == id) return &c;
-        return nullptr;
-    }
-
-    // No car, and you, within 20 m of x in that lane (self is ignored).
-    bool laneClear(int lane, double x, int self) const {
-        if (lane == TR_ME_LANE && std::fabs(meX - x) < 20) return false;
-        for (size_t i = 0; i < cars.size(); ++i)
-            if (static_cast<int>(i) != self && cars[i].lane == lane && std::fabs(cars[i].x - x) < 20) return false;
-        return true;
-    }
-
-    // A safe gap for a car at x, speed v, to move into this lane: room ahead, and
-    // more room behind when the car behind is closing.
-    bool gapOk(int lane, double x, double v, int self) const {
-        auto fits = [&](double cx, double cv) {
-            const double d = cx - x;
-            if (d > 0) return d - TR_CAR_LEN >= 12.0;
-            return -d - TR_CAR_LEN >= 10.0 + std::max(0.0, cv - v) * 1.5;
-        };
-        if (lane == TR_ME_LANE && !fits(meX, meV)) return false;
-        for (size_t i = 0; i < cars.size(); ++i)
-            if (static_cast<int>(i) != self && cars[i].lane == lane && !fits(cars[i].x, cars[i].v)) return false;
-        return true;
-    }
-
-    // Each kind has its own speed, pull-away, following distance and engine.
-    void tune(TrafficCar& c) {
-        switch (c.kind) {
-        case CAR_TRUCK:
-            c.v0 = range(19, 23); c.accel = 0.6; c.tGap = 1.8;
-            c.cyl = 6; c.idle = 600; c.redline = 2600; c.bright = 1100; break;
-        case CAR_SPORT:
-            c.v0 = range(30, 38); c.accel = 2.2; c.tGap = range(0.9, 1.1);
-            c.cyl = 8; c.idle = 900; c.redline = 7500; c.bright = 3800; break;
-        case CAR_POLICE:
-            c.v0 = 30; c.accel = 2.4; c.tGap = 0.9;
-            c.cyl = 8; c.idle = 800; c.redline = 6500; c.bright = 3000; break;
-        default:
-            c.v0 = range(22, 31); c.accel = 1.4; c.tGap = range(1.0, 1.6);
-            c.cyl = rng.uni() < 0.6 ? 4 : 6; c.idle = 800; c.redline = 6500; c.bright = 2200; break;
-        }
-        c.top = c.v0 * 3.6 * 1.2;
-    }
-
-    void spawn(double x, int lane, int kind) {
-        TrafficCar c;
-        c.id = nextId++; c.kind = kind; c.lane = lane; c.lat = lane; c.x = x;
-        tune(c);
-        c.v = c.v0;
-        cars.push_back(c);
-    }
-
-    // Races and the police: start, run and end.
-    void events(double dt) {
-        // races: a random sport or commuter car, close beside you, on a random roll
-        if (st.race == 0) {
-            raceCD -= dt;
-            if (raceCD <= 0 && st.police == 0 && meV > 20 && rng.uni() < 0.2 * dt) startRace();
-        } else if (st.race == 1) {
-            st.raceGo -= dt;
-            if (st.raceGo <= 0) st.race = 2;
-        } else if (st.race == 2) {
-            TrafficCar* r = find(raceId);
-            if (!r || crashes > raceCrashes) { endRace(3); }
-            else {
-                st.raceMe = meX - raceMe0;
-                st.raceThem = r->x - raceThem0;
-                raceStill = meV < 1.5 ? raceStill + dt : 0;
-                const bool meDone = st.raceMe >= TR_RACE_LEN, themDone = st.raceThem >= TR_RACE_LEN;
-                if (raceStill > 8.0) endRace(3);
-                else if (meDone || themDone) endRace(meDone && themDone ? (st.raceMe >= st.raceThem ? 1 : 2) : (meDone ? 1 : 2));
-            }
-        } else {
-            resultT -= dt;
-            if (resultT <= 0) { st.race = 0; raceCD = range(45, 120); }
-        }
-
-        // police: after a while over the limit, one comes up behind you
-        if (policeId < 0) {
-            policeCD -= dt;
-            if (policeCD <= 0 && speedT > 3.0 && st.race != 1 && rng.uni() < 0.5 * dt) spawnPolice();
-            return;
-        }
-        TrafficCar* p = find(policeId);
-        if (!p) { policeId = -1; st.police = 0; policeCD = range(90, 180); return; }
-        const double behind = meX - p->x;                 // > 0: police behind you
-        if (st.police == 1) {                            // chasing: close in
-            p->v0 = meV + 8.0;
-            if (behind < 35) {
-                st.police = 2; p->lights = true; policeT = 0; st.stopped = 0;
-            }
-        }
-        if (st.police == 2) {                            // pulled over: stay on your bumper
-            p->v0 = std::max(meV, 0.5);
-            policeT += dt;
-            st.stopped = meV < 1.5 ? st.stopped + dt : 0;
-            if (st.stopped >= 3.0) leavePolice();        // stopped: a warning
-            else if (policeT > 25.0) { ++st.fines; leavePolice(); }   // never stopped: a ticket
-        }
-        if (st.police == 3) { p->v0 = 40.0; p->lights = false; }
-    }
-
-    void startRace() {
-        const int n = static_cast<int>(cars.size());
-        if (n == 0) return;
-        const int first = static_cast<int>(rng.uni() * n);
-        for (int k = 0; k < n; ++k) {
-            TrafficCar& c = cars[static_cast<size_t>((first + k) % n)];
-            if (c.id == lastRace || c.kind == CAR_TRUCK || c.kind == CAR_POLICE) continue;
-            if (std::abs(c.lane - TR_ME_LANE) != 1 || std::fabs(c.x - meX) > 60) continue;
-            c.vRace = clampd(meV * range(0.97, 1.06) + 2.0, 18.0, 52.0);
-            c.racer = true;
-            raceId = c.id; lastRace = c.id;
-            raceMe0 = meX; raceThem0 = c.x; raceStill = 0; raceCrashes = crashes;
-            st.race = 1; st.raceGo = 3.0; st.raceMe = st.raceThem = 0;
-            return;
-        }
-    }
-
-    void endRace(int result) {
-        if (TrafficCar* r = find(raceId)) { r->vRace = 0; r->racer = false; }
-        st.race = 3; st.raceWon = result; resultT = 4.0; raceId = -1;
-    }
-
-    void spawnPolice() {
-        const double x = meX - range(150, 180);
-        if (!laneClear(TR_ME_LANE, x, -1)) return;
-        spawn(x, TR_ME_LANE, CAR_POLICE);
-        policeId = cars.back().id;
-        st.police = 1;
-    }
-
-    void leavePolice() {
-        if (TrafficCar* p = find(policeId)) { p->lights = false; p->v0 = 40.0; }
-        st.police = 3;
-    }
-
-    // Intelligent Driver Model: acceleration behind a leader at this gap, closing at dv.
-    static double idm(double v, double v0, double gap, double dv, double a, double T) {
-        const double b = 2.0, s0 = 2.0;                              // comfort braking, min gap
-        const double vv0 = std::max(v0, 1.0);
-        const double sStar = s0 + std::max(0.0, v * T + v * dv / (2 * std::sqrt(a * b)));
-        const double g = std::max(gap, 0.5);
-        return a * (1 - std::pow(std::max(v, 0.0) / vv0, 4) - std::pow(sStar / g, 2));
-    }
-};
-
-// Engine notes for the nearby cars, sirens, a crash thud, and tyre hiss. Mixed on
-// top of your own sound. Audio thread only: it keeps phase and filter state.
-class TrafficSound {
-public:
-    // Adds the voices to out (interleaved stereo, RATE Hz).
-    void render(const std::vector<TrafficVoice>& vs, float* out, int frames) {
-        static const double AMP[4] = {1.0, 0.45, 0.22, 0.10};   // harmonics of the firing rate
-        for (const TrafficVoice& vc : vs) {
-            Osc& o = osc[static_cast<size_t>(vc.id) % osc.size()];
-            const double f0 = vc.rpm / 60.0 * (vc.cyl / 2.0) * vc.rate;   // firing rate, four-stroke
-            const double angle = (vc.pan + 1) * PI / 4;
-            const double gl = std::cos(angle), gr = std::sin(angle);
-            o.tone.set(std::max(700.0, vc.dist < 0 ? vc.bright * 0.35 : vc.bright), RATE);
-            o.hiss.set(1500.0, RATE);
-            const double hissAmp = 0.03 * clampd(vc.kmh / 120.0, 0, 1);
-            for (int n = 0; n < frames; ++n) {
-                double s = 0;
-                for (int h = 0; h < 4; ++h) {
-                    o.ph[h] += 2 * PI * f0 * (h + 1) / RATE;
-                    if (o.ph[h] >= 2 * PI) o.ph[h] -= 2 * PI;
-                    s += AMP[h] * std::sin(o.ph[h]);
-                }
-                s += hissAmp * o.hiss.lp(rng.bi());
-                s = o.tone.lp(s) * vc.gain * 0.16;
-                if (vc.siren) {                                    // wail: 680..1200 Hz, about 1.1 Hz
-                    o.sw += 2 * PI * 1.1 / RATE;
-                    if (o.sw >= 2 * PI) o.sw -= 2 * PI;
-                    const double f = 680 + 520 * (0.5 + 0.5 * std::sin(o.sw));
-                    o.sph += 2 * PI * f / RATE;
-                    if (o.sph >= 2 * PI) o.sph -= 2 * PI;
-                    s += 0.2 * std::sin(o.sph) * vc.gain;
-                }
-                out[2 * n]     = softClip(out[2 * n] + s * gl);
-                out[2 * n + 1] = softClip(out[2 * n + 1] + s * gr);
-            }
-        }
-        if (crashT > 0) {                                           // low thud with a burst of noise
-            for (int n = 0; n < frames && crashT > 0; ++n) {
-                const double env = crashT / 0.6;
-                crashPh += 2 * PI * 55.0 / RATE;
-                const double s = (0.5 * std::sin(crashPh) + 0.25 * crashNoise.lp(rng.bi())) * env * env * 0.5;
-                out[2 * n]     = softClip(out[2 * n] + s);
-                out[2 * n + 1] = softClip(out[2 * n + 1] + s);
-                crashT -= 1.0 / RATE;
-            }
-        }
-    }
-
-    void crash() { crashT = 0.6; crashNoise.set(800.0, RATE); }
-
-private:
-    struct Osc { double ph[4] = {0, 0, 0, 0}; double sw = 0, sph = 0; OnePole tone, hiss; };
-    std::array<Osc, 32> osc;
-    Rng rng;
-    double crashT = 0, crashPh = 0;
-    OnePole crashNoise;
-
-    static float softClip(double v) {
-        const double a = std::fabs(v);
-        if (a <= 0.9) return static_cast<float>(v);
-        const double y = 0.9 + 0.1 * std::tanh((a - 0.9) / 0.1);
-        return static_cast<float>(v < 0 ? -y : y);
-    }
 };

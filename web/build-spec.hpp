@@ -186,7 +186,7 @@ inline EngineSpec spec(int i, const std::vector<EngineSpec>& engines) {
         else if (code == "S85") s.firingOrder = "1-6-5-10-2-7-3-8-4-9";
         else if (code == "HEMI 6.2" || code == "HEMI Demon" || code == "440 Magnum") s.firingOrder = "1-8-4-3-6-5-7-2";
         else if (code == "Coyote") s.firingOrder = "1-5-4-8-6-3-7-2";
-        else if (code == "Predator") s.firingOrder = "1-5-4-8-3-7-2-6";
+        else if (code == "Predator") s.firingOrder = "1-5-4-8-6-3-7-2";
         else if (code == "Trinity" || code == "Terminator" || code == "6.7 Scorpion") s.firingOrder = "1-3-7-2-6-5-4-8";
         else if (code == "M178") s.firingOrder = "1-5-4-2-6-3-7-8";
         else if (code == "Barra") s.firingOrder = "1-5-3-6-2-4";
