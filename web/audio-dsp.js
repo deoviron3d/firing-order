@@ -31,8 +31,8 @@ export class LiftTracker {
 }
 
 class Filter {
-  constructor() { this.z = 0; }
-  low(x, hz, rate = 48000) { const a = 1 - Math.exp(-2 * Math.PI * hz / rate); this.z += a * (x - this.z); return this.z; }
+  constructor() { this.z = 0; this.hz = 0; this.rate = 0; this.a = 0; }
+  low(x, hz, rate = 48000) { if (hz !== this.hz || rate !== this.rate) { this.hz = hz; this.rate = rate; this.a = 1 - Math.exp(-2 * Math.PI * hz / rate); } this.z += this.a * (x - this.z); return this.z; }
   high(x, hz, rate = 48000) { return x - this.low(x, hz, rate); }
 }
 
@@ -44,6 +44,7 @@ export class FoMixer {
     this.blowerFilter = new Filter(); this.airLow = new Filter(); this.airHigh = new Filter(); this.bovFilter = new Filter();
     this.delay = new Float32Array(32); this.delayPos = 0; this.phase = 0; this.tickPhase = 0; this.tick = 0; this.pop = 0;
     this.seed = 0x6d2b79f5; this.crackle2x = new Crackle2x();
+    this.tickDecay = Math.exp(-1 / (rate * 0.006)); this.popDecay = Math.exp(-1 / (rate * 0.018));
   }
   noise() { let x = this.seed; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed = x >>> 0; return (this.seed / 0x100000000) * 2 - 1; }
   config(mic, gains, crackle) {
@@ -71,7 +72,7 @@ export class FoMixer {
       const tickRate = Math.max(8, rpm / 60 * Math.max(2, (t.cylinders || 4) / 2));
       this.tickPhase += tickRate / this.rate;
       if (this.tickPhase >= 1) { this.tickPhase -= 1; this.tick = 1; }
-      this.tick *= Math.exp(-1 / (this.rate * 0.006));
+      this.tick *= this.tickDecay;
       const tickNoise = this.mechFilter.high(noise, 650, this.rate);
       tick = mech * mic.tick + (this.budget >= 2 ? tickNoise * this.tick * idleWeight * (1 - throttle * 0.75) * 0.026 : 0);
       const rawBlower = this.blowerFilter.low(blower, 6500, this.rate) * mic.blower;
@@ -93,7 +94,7 @@ export class FoMixer {
         const density = (2 + 13 * tune) * this.liftValue * n;
         if (this.noise() > 1 - density / this.rate * 2) this.pop = 0.6 + 0.4 * Math.abs(this.noise());
       }
-      this.pop *= Math.exp(-1 / (this.rate * 0.018));
+      this.pop *= this.popDecay;
       if (this.crackle && this.pop > 0.0001) {
         const crackle = this.crackle2x.process(this.pop * this.noise() * 0.055 * tune * (this.mic === 'cabin' ? 0.4 : 1));
         l += crackle; r += crackle * 0.8;

@@ -100,7 +100,7 @@
   .race-track.rival { color: #ffb000; }
   .race-track > span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
   .track { height: 7px; border-radius: 6px; overflow: hidden; background: #0b0c0e; }
-  .track i { display: block; height: 100%; width: 0; background: #58c77a; transition: width 100ms linear; }
+  .track i { display: block; height: 100%; transform: scaleX(0); transform-origin: left; background: #58c77a; transition: transform 100ms linear; }
   .rival .track i { background: #ffb000; }
   #racePanel[data-mode="roll40"] #beams, #racePanel[data-mode="roll60"] #beams, #racePanel[data-mode="roll130"] #beams, #racePanel[data-mode="sprint200"] #beams { display: none; }
   #raceBtns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 6px; }
