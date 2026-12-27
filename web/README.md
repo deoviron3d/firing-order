@@ -59,8 +59,13 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
 ## Street controls
 
 - **TWO-STEP** is a mobile toggle: arm it, hold BRAKE + GAS in first gear,
-  then release BRAKE. **STREET** exposes launch RPM, transbrake (autos), gear
-  boost, off-throttle/rolling ALS, brake boost, tires, surface and nitrous.
+  then release BRAKE. **ANTI-LAG** beside it bangs down to the launch RPM and
+  holds boost for 2.5 s after you lift (petrol turbo cars). **EXHAUST KIT** swaps the car's own
+  exhaust for the setup named beside it (cat-back, chambered, N1 can, X-pipe,
+  straight pipe or open headers) and puts the original back when switched off; it
+  always starts off. The pipes are re-laid in the simulation and sized to the
+  engine; turbo cars keep the turbine. **STREET** exposes launch RPM, transbrake (autos), gear
+  boost, rolling ALS, brake boost, tires, surface and nitrous.
 - The dashboard shift light flashes red near the shift point; reduced-motion
   preferences keep it steadily lit instead.
 - **RACE** adds pre-stage/stage beams, a red-light foul, 1/8, 1/4 and 1/2 mile
@@ -94,6 +99,17 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
   recent load history. Builds have individual pipe geometry, throttle curves
   and rev hang; flywheel inertia is reported in **STREET**.
 
+## Garage
+
+- `☆ FAVE` marks the current car; `★` in the picker shows favourites only.
+- `RANDOM CAR` picks from the list on screen, including the search, category or favourites.
+- `SHARE CAR` makes a link that opens the page on that car.
+- `REV SHOW` holds the clutch and blips to the limiter. Any pedal takes over.
+- The last car, volume, traction, crackle, valve and audio settings come back on the next visit.
+- Races show the best time for that car, mode and distance.
+
+Everything is kept in this browser's local storage (`garage.js`).
+
 ## Tune page
 
 **TUNE** exposes live engine geometry/compression/cams, idle/lope, flywheel, throttle and rev hang; boost/turbo size/pulley/intercooler, ALS, two-step, launch boost and nitrous; AFR/timing/fuel/limiter/crackle/exhaust/intake; ratios/final, shift/clutch/stall/launch/auto points; chassis tires/grip/mass/distribution/drag/suspension/squat/wheelspin; and microphone/reverb/rival. Presets are Stock, Street, Track, Drag, Drift, Sleeper and Max Effort. Reset restores the selected car’s baseline; Save/Load uses local storage per car/build, and Share/Import transfers a portable `FO1-` code. The ASCII dyno displays torque, horsepower, peaks, current output and estimated 0–60/quarter; it is an estimate, not a measured race result. The native ABI also exposes `fo_tune_set(k,v)`, `fo_tune_get(k)` and `fo_ai_tune_set(k,v)`.
@@ -105,11 +121,13 @@ node --experimental-wasi-unstable-preview1 web/smoke-test.mjs
 node --experimental-wasi-unstable-preview1 web/audio-test.mjs
 node --experimental-wasi-unstable-preview1 web/street-test.mjs
 node --experimental-wasi-unstable-preview1 web/audit-test.mjs
+node web/garage-test.mjs
 node --experimental-wasi-unstable-preview1 web/perf-test.mjs
 # optional real Chromium tests (serve web/ first):
 PUPPETEER_MODULE=/path/to/puppeteer-core CHROME_PATH=/path/to/chromium node web/browser-test.mjs
 PUPPETEER_MODULE=/path/to/puppeteer-core CHROME_PATH=/path/to/chromium node web/street-browser-test.mjs
 PUPPETEER_MODULE=/path/to/puppeteer-core CHROME_PATH=/path/to/chromium node web/mobile-browser-test.mjs
+PUPPETEER_MODULE=/path/to/puppeteer-core CHROME_PATH=/path/to/chromium node web/garage-browser-test.mjs
 ```
 
 The Node audio test checks all 245 engine selections, the 70 legacy build base

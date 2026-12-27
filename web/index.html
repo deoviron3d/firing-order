@@ -154,7 +154,7 @@
   #pickerTools { display: flex; gap: 6px; }
   #pickerSearch { flex: 1; min-width: 0; min-height: 44px; border: 1px solid #3c4252; border-radius: 8px; padding: 7px 10px; background: #1c1e24; color: #fff; font: inherit; font-size: 13px; }
   #pickerSearch::placeholder { color: #8b93a5; }
-  #pickerRandom { flex: 0 0 auto; min-height: 44px; }
+  #pickerRandom, #pickerFaves { flex: 0 0 auto; min-width: 44px; min-height: 44px; }
   #pickerFilters { display: flex; flex-wrap: wrap; gap: 4px; }
   #pickerFilters .tog { flex: 1 1 auto; min-width: 52px; min-height: 44px; padding: 4px 6px; font-size: 10px; }
   #pickerGrid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
@@ -218,7 +218,7 @@
     .launch-row, .boost-row { grid-template-columns: minmax(148px, 1.4fr) repeat(2, minmax(0, 1fr)); }
     .launch-row .label, .boost-row .label { grid-column: 1 / -1; }
     .launch-row .stepper { grid-column: 1; } #transbrakeBtn { grid-column: 2; } #gearBoostBtn { grid-column: 3; }
-    #alsBtn { grid-column: 1; grid-row: 2; } #rollAlsBtn { grid-column: 2; grid-row: 2; } #brakeBoostBtn { grid-column: 3; grid-row: 2; }
+    #rollAlsBtn { grid-column: 1; grid-row: 2; } #brakeBoostBtn { grid-column: 2 / 4; grid-row: 2; }
     .boost-row .stepper { grid-column: 1; grid-row: 3; } #windowBtn { grid-column: 2 / 4; grid-row: 3; }
     .grip-row { grid-template-columns: 42px repeat(2, minmax(0, 1fr)); }
     .grip-row .label { grid-column: 1; grid-row: 1; } #tireBtn { grid-column: 2; grid-row: 1; } #surfaceBtn { grid-column: 3; grid-row: 1; } #cornerBtn { grid-column: 1 / 3; grid-row: 2; } #chuteBtn { grid-column: 3; grid-row: 2; }
@@ -368,7 +368,7 @@
       <button id="buildToggle" class="tog" aria-pressed="false">STREET BUILDS</button>
       <button id="pickerClose" class="navbtn" aria-label="Close">&#10005;</button>
     </div>
-    <div id="pickerTools"><input id="pickerSearch" type="search" placeholder="Search cars or engines" aria-label="Search cars or engines" autocomplete="off"><button id="pickerRandom" class="tog" hidden>RANDOM RIVAL</button></div>
+    <div id="pickerTools"><input id="pickerSearch" type="search" placeholder="Search cars or engines" aria-label="Search cars or engines" autocomplete="off"><button id="pickerFaves" class="tog" aria-pressed="false" aria-label="Favourites only">★</button><button id="pickerRandom" class="tog">RANDOM CAR</button></div>
     <div id="pickerFilters" aria-label="Build categories" hidden><button class="tog on" data-category="-1" aria-pressed="true">ALL</button><button class="tog" data-category="0" aria-pressed="false">JDM</button><button class="tog" data-category="1" aria-pressed="false">US</button><button class="tog" data-category="2" aria-pressed="false">EURO</button><button class="tog" data-category="3" aria-pressed="false">SLEEPER</button><button class="tog" data-category="4" aria-pressed="false">DIESEL</button><button class="tog" data-category="5" aria-pressed="false">AUS</button></div>
     <div id="pickerGrid"></div>
     <div id="pickerFoot">
@@ -390,13 +390,19 @@
     <button id="tracBtn" class="tog on" aria-pressed="true">TRACTION</button>
     <button id="crackleBtn" class="tog on" aria-pressed="true">CRACKLE</button>
     <button id="valveBtn" class="tog on" aria-label="Exhaust valve: open">VALVE OPEN</button>
+    <button id="exhaustBtn" class="tog" aria-pressed="false">EXHAUST KIT</button>
+    <button id="exhaustSetup" class="tog" aria-label="Exhaust kit: straight pipe">STRAIGHT PIPE</button>
     <button id="raceBtn" class="tog" aria-expanded="false" aria-controls="racePanel">RACE</button>
     <button id="twoStepBtn" class="tog" aria-pressed="false">TWO-STEP 3500</button>
+    <button id="alsBtn" class="tog" aria-pressed="false">ANTI-LAG</button>
     <button id="streetBtn" class="tog" aria-expanded="false" aria-controls="streetPanel">STREET</button>
     <button id="tuneBtn" class="tog" aria-expanded="false" aria-controls="tunePanel">TUNE</button>
     <button id="ignBtn" class="tog" aria-pressed="false">IGNITION</button>
     <button id="muteBtn" class="tog" aria-pressed="false">MUTE</button>
     <button id="audioBtn" class="tog" aria-expanded="false" aria-controls="audioPanel">AUDIO</button>
+    <button id="faveBtn" class="tog" aria-pressed="false" aria-label="Favourite this car">☆ FAVE</button>
+    <button id="revShowBtn" class="tog" aria-pressed="false">REV SHOW</button>
+    <button id="shareBtn" class="tog">SHARE CAR</button>
     <button id="recordBtn" class="tog" aria-pressed="false">RECORD WAV</button>
     <button id="drivebyBtn" class="tog">DRIVE-BY WAV</button>
     <label id="volwrap">VOL <input id="vol" type="range" min="0" max="100" value="60" aria-label="Volume"></label>
@@ -420,7 +426,7 @@
   <section id="streetPanel" hidden aria-label="Street controls">
     <div class="panel-head"><span>STREET</span><button class="panel-close" data-close-panel="street" aria-label="Close street controls">×</button></div>
     <div class="street-row launch-row"><span class="label">LAUNCH</span><div class="stepper"><button id="launchDown" class="tog" aria-label="Lower launch RPM">−</button><span id="launchValue">3500 RPM</span><button id="launchUp" class="tog" aria-label="Raise launch RPM">+</button></div><button id="transbrakeBtn" class="tog" aria-pressed="false">TRANSBRAKE</button><button id="gearBoostBtn" class="tog" aria-pressed="false">GEAR BOOST</button></div>
-    <div class="street-row boost-row"><span class="label">BOOST</span><button id="alsBtn" class="tog" aria-pressed="false">OFF-THROTTLE ALS</button><button id="rollAlsBtn" class="tog" aria-pressed="false">ROLLING ALS</button><div class="stepper"><button id="rollRpmDown" class="tog" aria-label="Lower rolling RPM">−</button><span id="rollRpmValue">3500 RPM</span><button id="rollRpmUp" class="tog" aria-label="Raise rolling RPM">+</button></div><button id="brakeBoostBtn" class="tog" aria-pressed="false">BRAKE BOOST</button><button id="windowBtn" class="tog" aria-pressed="false">WINDOW DOWN</button></div>
+    <div class="street-row boost-row"><span class="label">BOOST</span><button id="rollAlsBtn" class="tog" aria-pressed="false">ROLLING ALS</button><div class="stepper"><button id="rollRpmDown" class="tog" aria-label="Lower rolling RPM">−</button><span id="rollRpmValue">3500 RPM</span><button id="rollRpmUp" class="tog" aria-label="Raise rolling RPM">+</button></div><button id="brakeBoostBtn" class="tog" aria-pressed="false">BRAKE BOOST</button><button id="windowBtn" class="tog" aria-pressed="false">WINDOW DOWN</button></div>
     <div class="street-row grip-row"><span class="label">GRIP</span><button id="tireBtn" class="tog">TIRES: STREET</button><button id="surfaceBtn" class="tog">SURFACE: ASPHALT</button><button id="cornerBtn" class="tog" aria-pressed="false">HOLD CORNER</button><button id="chuteBtn" class="tog" aria-pressed="false">PARACHUTE</button></div>
     <div class="street-row nitrous-row"><span class="label">NITROUS</span><button id="nosArmBtn" class="tog" aria-pressed="false">ARM</button><button id="nosSprayBtn" class="tog" aria-pressed="false">HOLD SPRAY</button><button id="nosPurgeBtn" class="tog" aria-pressed="false">HOLD PURGE</button><button id="nosRefillBtn" class="tog">REFILL</button></div>
     <div class="street-row sound-row"><span class="label">SOUND</span><button id="misfireBtn" class="tog" aria-pressed="false">MISFIRE</button><span id="feelReadout" class="feel-readout">THROTTLE / REV HANG / FLYWHEEL</span></div>
@@ -454,6 +460,8 @@
 
   <p class="hint">
     Hold GAS + BRAKE for launch control; TWO-STEP arms an adjustable limiter. Release BRAKE at green.
+    ANTI-LAG bangs and keeps the boost up when you lift off the gas (petrol turbo cars).
+    EXHAUST KIT swaps the car's own exhaust for the one named beside it; tap the name to change it.
     Every control works held down and with several fingers at once — hold +/− to run through the gears.
     Tap the engine name for 245 engines and 231 street builds, or ‹ › to flick through them.
     RACE adds dig, roll, speed timers, burnout and rival callouts; STREET controls boost, tires and nitrous. Headphones recommended.
