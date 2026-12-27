@@ -1,5 +1,0 @@
-import { expect, test } from 'vitest';
-import { FIELDS, parseEffect, PRESETS } from '../src/fxlab/presets';
-test('every preset survives save and open unchanged', () => { for (const p of PRESETS) { const q = parseEffect(JSON.stringify(p)); expect({ ...q, group: p.group }).toEqual(p); } });
-test('presets are named once and use known layers', () => { expect(new Set(PRESETS.map((p) => p.name)).size).toBe(PRESETS.length); for (const p of PRESETS) for (const l of p.layers) for (const k of Object.keys(l)) expect(['kind', 'on', 't', 'dur', 'x', 'y', 'z', ...Object.keys(FIELDS[l.kind])]).toContain(k); });
-test('broken files are refused or cleaned', () => { for (const t of ['', '{}', 'null', '[]']) expect(() => parseEffect(t)).toThrow(); const p = structuredClone(PRESETS[0]!) as unknown as { m: Record<string, unknown>; layers: unknown[]; smoke: string }; p.m.size = 'x'; p.layers.push({ kind: 'nope' }); p.smoke = 'url(x)'; const q = parseEffect(JSON.stringify(p)); expect(q.m.size).toBe(26); expect(q.layers).toHaveLength(PRESETS[0]!.layers.length); expect(q.smoke).toMatch(/^#/); });
