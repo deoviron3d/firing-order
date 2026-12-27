@@ -28,6 +28,7 @@ Here, the npm packages below are allowed despite the root "no third-party librar
 
 1. `npm run check` (types), `npm test`, `npm run build`: all clean.
 2. `npm run proof`: plays the built game in Chromium at desktop and iPhone sizes, fails on any
-   console error, writes `proof/phaseN-*.png`.
-3. Look at the screenshots. A black, broken or unreadable image is a failure.
-4. Say plainly what was not tested. Never claim iPhone frame rate or sound quality; a person checks those.
+   console error, writes `proof/phaseN-*.jpg`.
+3. `npm run soak`: real touch, mouse and key input, quality drops, and ten simulated minutes of battle.
+4. Look at the screenshots. A black, broken or unreadable image is a failure.
+5. Say plainly what was not tested. Never claim iPhone frame rate or sound quality; a person checks those.

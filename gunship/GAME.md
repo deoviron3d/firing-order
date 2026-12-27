@@ -45,7 +45,7 @@ Orbit: radius 420 m, altitude 380 m, 90 s per lap. Values are tuned for the smal
 | 40 mm | 120 rpm | 12 / 6 s | 600 m/s | 6 m | Light armor, squads |
 | 105 mm | single | 1 / 7 s | 380 m/s | 16 m | Armor, buildings |
 
-- Shells are simulated: gravity, travel time, aircraft velocity. No hitscan.
+- Shells are simulated: gravity and travel time. No hitscan. Fire control lays off the aircraft's own speed; drop and target lead are the gunner's job.
 - Reticle shows the raw aim point; a second pip shows predicted impact and time to impact.
 - Damage falls from full at the centre to zero at the splash edge. Cover and buildings block it.
 - Each gun has its own recoil, spread, heat, tracers and camera shake. Guns reload while others fire.
@@ -100,20 +100,21 @@ A generated map must have HQs that can reach every point; reject and reseed if n
 - Gritty, desaturated, dusty. Side colors stay readable at the furthest zoom without the HUD.
 - Infantry are voxel figures with layered procedural motion: gait from real speed, foot planting,
   lean, aim offset, recoil, flinch, prone, vault, varied falls. Instanced, never individual skinned meshes.
-- HDR, ACES grade, bloom, grain, vignette, cascaded shadows, height fog with light shafts.
+- One shadow map: both views look down a narrow lens, so cascades would add passes without adding detail.
+- HDR, ACES grade, bloom, grain, vignette, sun shadows fitted to the view, height fog with light shafts.
 - Muzzle flashes and blasts light the scene from a pooled set of real lights; the rest is emissive spill.
 - **Mobile "RTGI" is faked:** a coarse probe grid baked at load, relit locally by blasts and fire. Never claimed as ray tracing.
 - HUD: thin monochrome gun-camera symbology; plain readable command panel. No gore.
 
 ## Quality scaling
 
-Auto-picks from a short startup benchmark, then moves on the measured frame time:
-down after 1 s above 18 ms, up after 10 s below 13 ms. Players can lock it.
+Phones start at Medium, desktops at High. The game then follows measured frame time: after 1 s
+above 18 ms it lowers resolution, then the tier; after 10 s of steady frames with CPU to spare it steps back up. Players can lock it.
 
 | | Low | Medium | High |
 |---|---|---|---|
 | Pixel ratio | 1.0 | 1.5 | 2.0 |
-| Shadows | 1 x 1024 | 2 x 1024 | 3 x 2048 |
+| Shadow map | 1024, every other frame | 2048 | 4096, terrain casts too |
 | Fog | height only | 16 steps, half res | 32 steps, half res |
 | Particles | 600 | 2000 | 6000 |
 | Dynamic lights | 2 | 4 | 8 |
@@ -152,7 +153,7 @@ Each ends with a clean build, passing tests, a screenshot in `proof/`, and a pla
 | 2 | Squads, vehicles, orders, AI, cover, suppression, morale, fog, minimap, points, supply, FOB | AI vs AI finishes a match unattended; same seed gives same result |
 | 3 | Craters, trenches, collapse, smoke, fireballs, fire | Crater changes path and cover; smoke blocks sight; pools never overflow |
 | 4 | AA, flares, fuel, artillery, rules of engagement, missions, procedural maps | Every mission can be won and lost; 100 seeds all valid |
-| 5 | Lighting, fog, probes, grade, full audio, auto quality | Budgets met; tier changes under load; no errors in a 10-minute soak |
+| 5 | Lighting, fog, probes, grade, full audio, auto quality | Budgets met; tier changes under load; no errors in a 10-minute simulated soak |
 
 Frame rate on a real iPhone can only be confirmed by a person holding one. Automated runs report
 draw calls, triangles and sim time, and never claim 60 fps from a software renderer.
