@@ -22,7 +22,7 @@ async function layout(page, width, height) {
   assert.deepEqual(data.body, [width, height], `body overflow at ${width}×${height}`);
   assert.ok(!intersects(data.workspace, data.drive), 'workspace and driving controls overlap');
   assert.ok(visible(data.drive, width, height), 'driving controls outside viewport');
-  for (const t of data.targets) { assert.ok(t.width >= 44 && t.height >= 44, `${t.id}: ${t.width}×${t.height} target`); assert.ok(visible(t, width, height) || t.id in { autoBtn: 1, tracBtn: 1, crackleBtn: 1, valveBtn: 1, raceBtn: 1, twoStepBtn: 1, streetBtn: 1, tuneBtn: 1, ignBtn: 1, muteBtn: 1, audioBtn: 1, recordBtn: 1, drivebyBtn: 1 }, `${t.id} outside viewport`); }
+  for (const t of data.targets) { assert.ok(t.width >= 44 && t.height >= 44, `${t.id}: ${t.width}×${t.height} target`); assert.ok(visible(t, width, height) || t.id in { autoBtn: 1, tracBtn: 1, crackleBtn: 1, valveBtn: 1, raceBtn: 1, twoStepBtn: 1, alsBtn: 1, exhaustBtn: 1, exhaustSetup: 1, streetBtn: 1, tuneBtn: 1, ignBtn: 1, muteBtn: 1, audioBtn: 1, recordBtn: 1, drivebyBtn: 1, faveBtn: 1, revShowBtn: 1, shareBtn: 1 }, `${t.id} outside viewport`); }
 }
 async function load(page) { await page.goto(url, { waitUntil: 'networkidle2' }); await page.waitForFunction(() => !document.querySelector('#startBtn').disabled); }
 async function start(page) { await page.click('#startBtn'); await page.waitForFunction(() => document.querySelector('#startBtn').hidden); }
@@ -54,7 +54,7 @@ try {
   await page.setViewport({ width: 734, height: 343, deviceScaleFactor: 3, isMobile: true, hasTouch: true, isLandscape: true }); await wait(100); await layout(page, 734, 343); assert.ok((await rect(page, '#pedals')).height >= 150); assert.ok((await rect(page, '#drive')).x > (await rect(page, '#workspace')).right);
   await page.setViewport({ width: 852, height: 393, deviceScaleFactor: 3, isMobile: true, hasTouch: true, isLandscape: true }); await wait(100); await layout(page, 852, 393);
   await page.setViewport({ width: 320, height: 568, deviceScaleFactor: 3, isMobile: true, hasTouch: true }); await wait(100); await layout(page, 320, 568); await page.click('#raceBtn'); assert.ok((await rect(page, '#raceGo')).bottom <= (await rect(page, '#workspace')).bottom, 'small-screen race start clipped'); assert.ok((await rect(page, '#raceRival')).bottom <= (await rect(page, '#workspace')).bottom, 'small-screen rival picker clipped'); await closePanel(page, 'race');
-  await page.close();
+  await wait(500); await page.evaluate(() => localStorage.clear()); await page.close();
 
   const fallback = await browser.newPage(); fallback.on('pageerror', (e) => errors.push(e.message)); await fallback.emulate(iphone);
   await fallback.evaluateOnNewDocument(() => {

@@ -16,7 +16,8 @@
 //                                            7 final, 8 tire m, 9 transfer; 10/11/12 limiter rpm/Hz/duty;
 //                                            13 launch, 14 stall; 15/16/17 shift up/down/cooldown; 18/19 rattle/drone;
 //                                            20 gears, 21 gearbox, 22 modern, 23 litres, 24 compression, 25 idle, 26 redline;
-//                                            27 torque scale, 28/29 scaled hp/Nm, 30 transfer already in final
+//                                            27 torque scale, 28/29 scaled hp/Nm, 30 transfer already in final;
+//                                            40 exhaust mean diameter m
 //    const char* fo_spec_text(int k)         0 code, 1 firing, 2 induction, 3 exhaust, 4 gearbox, 5 blurb, 6 name
 //    float       fo_ratio(int g) / fo_final_ratio(int g)  1-based gear ratio / effective final (split by gear)
 //    int         fo_curve_count(); float fo_curve(int i, int field)  field 0 RPM, 1 stock Nm, 2 scaled Nm
@@ -88,7 +89,7 @@ float pedalGas = 0, pedalBrake = 0, pedalClutch = 0;
 bool autoGear = true, tractionOn = true, crackleOn = true;
 int valveMode = 1;
 int selected = -1, selectedBuild = -1, layerBudget = 3;
-std::array<float, 22> streetControls{};
+std::array<float, 23> streetControls{};
 double clampLive(double v, double lo, double hi);
 
 void buildTransmission(EngineSpec& s, int i) {
@@ -434,6 +435,7 @@ float fo_spec_info(int k) {
         case 17: return s.shiftCooldown; case 18: return s.rattle; case 19: return s.drone; case 20: return s.gears; case 21: return static_cast<int>(s.gearbox);
         case 22: return s.modern; case 23: return s.litres; case 24: return s.compression; case 25: return s.idle; case 26: return s.redline;
         case 27: return s.torqueScale; case 28: return s.powerHp * s.torqueScale; case 29: return s.torqueNm * s.torqueScale; case 30: return s.transferIncluded; case 31: return s.mass; case 32: return s.grip; case 33: return s.cdA;
+        case 40: { double d = 0; for (const auto& p : s.exhaust) d += p.dia; return s.exhaust.empty() ? 0.06 : d / s.exhaust.size(); }
         default: return 0;
     }
 }

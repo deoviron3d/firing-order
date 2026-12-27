@@ -5,11 +5,11 @@ export function drivebyFrame(t, seconds = 10) {
   return { z, dist, pitch: 343 / (343 - toward), cutoff: Math.max(1600, Math.min(18000, 18000 / (1 + dist / 45) * (z < 0 ? 0.82 : 1))), absorption: -Math.min(18, dist * 0.065 * (z < 0 ? 1.1 : 1)), pan: 6 / dist, gain: 1 / (1 + 0.9 * Math.max(0, dist - 6) / 6) };
 }
 
-export async function renderDriveby(index, bytes, progress = () => {}) {
+export async function renderDriveby(index, bytes, progress = () => {}, exhaust = 0) {
   const stub = () => 0, imports = new Proxy({}, { get: () => stub });
   const { instance } = await WebAssembly.instantiate(bytes, { wasi_snapshot_preview1: imports, env: imports });
   if (instance.exports._initialize) instance.exports._initialize();
-  const x = instance.exports; if (index < 0 && x.fo_build_select) x.fo_build_select(-index - 1); else x.fo_select(index); x.fo_set_auto(1); x.fo_set_traction(1); x.fo_set_crackle(1); x.fo_set_valve(1); x.fo_set_volume(0.85); x.fo_set_mic(0);
+  const x = instance.exports; if (index < 0 && x.fo_build_select) x.fo_build_select(-index - 1); else x.fo_select(index); x.fo_set_auto(1); x.fo_set_traction(1); x.fo_set_crackle(1); x.fo_set_valve(1); x.fo_set_volume(0.85); x.fo_set_mic(0); if (x.fo_street_set) { x.fo_street_set(22, exhaust); }
   if (x.fo_gears() > 1 && !x.fo_propeller()) x.fo_shift(1);
   const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext; if (!Offline) throw new Error('Offline audio unavailable');
   const rate = 48000, seconds = 10, frames = rate * seconds, sourceFrames = frames + rate, ctx = new Offline(2, frames, rate), mono = ctx.createBuffer(1, sourceFrames, rate), data = mono.getChannelData(0);

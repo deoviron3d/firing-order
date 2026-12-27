@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { WASI } from 'node:wasi';
 import { FoEngineRenderer, FoMixer, FoMaster, LiftTracker, rivalDoppler, makeImpulse, wavBlob } from './audio-dsp.js';
+import { Harmonics2x, StreetAudio } from './street-audio.js';
 import { FoGraph, RIVAL_DEFAULT, RIVAL_LEVELS, RIVAL_BASE_GAIN, rivalGain, mixRivalStereo } from './audio-graph.js';
 
 const root = new URL('./', import.meta.url);
@@ -44,6 +45,19 @@ for (let i = 0; i < a2.length; i++) { a2[i] = 0.2 * Math.sin(i * 2 * Math.PI * 1
 loud.process(a2, b2, o2, r2); assert.ok(rms(o2) > quiet * 1.8, 'master must retain inter-engine loudness differences');
 for (let i = 0; i < a.length; i++) { a[i] = i % 97 === 0 ? 3.5 : 0.8 * Math.sin(i * 2 * Math.PI * 100 / 48000); b[i] = -a[i]; }
 master.process(a, b, ol, or); let max = 0; for (let i = 0; i < ol.length; i++) max = Math.max(max, Math.abs(ol[i]), Math.abs(or[i])); assert.ok(max < 0.99);
+
+const level = (a, hz) => { let c = 0, d = 0; a.forEach((v, i) => { const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / a.length), q = 2 * Math.PI * hz * i / 48000; c += v * w * Math.cos(q); d += v * w * Math.sin(q); }); return 4 * Math.hypot(c, d) / a.length; };
+const shaped = (hz, drive) => { const h = new Harmonics2x(), o = []; for (let i = 0; i < 9600; i++) { const v = h.process(0.5 * Math.sin(i * 2 * Math.PI * hz / 48000), drive); if (i >= 4800) o.push(v); } return o; };
+assert.ok(level(shaped(200, 1), 400) > 0.03, 'load must add harmonics'); assert.ok(level(shaped(200, 0), 400) < 1e-4, 'no load, no harmonics'); assert.ok(level(shaped(17000, 1), 14000) < 0.004, 'harmonics above 24 kHz must not fold back');
+const width = (mic, hz) => { const m = new FoMixer(); m.config(mic, { intake: 0, tick: 0, turbo: 0, supercharger: 0 }, false); m.telemetry({ rpm: 800, redline: 6500, idle: 800, throttle: 0, running: 1 }); let e = 0; for (let i = 0; i < 9600; i++) { const v = 0.2 * Math.sin(i * 2 * Math.PI * hz / 48000); m.process(v, -v, 0, 0, 0, out, 0); if (i > 4800) e += (out[0][0] - out[1][0]) ** 2; } return e; };
+assert.ok(width('exhaust', 1000) > width('cabin', 1000) * 1.5 && width('cabin', 1000) > width('roadside', 1000)); assert.ok(width('exhaust', 40) < width('roadside', 40) * 1.4, 'bass must stay centred');
+const eq = (hz, amp) => { const m = new FoMaster(), i0 = Float32Array.from({ length: 24000 }, (_, i) => amp * Math.sin(i * 2 * Math.PI * hz / 48000)), o = new Float32Array(24000), o1 = new Float32Array(24000); m.process(i0, i0, o, o1); return rms(o.subarray(12000)) / rms(i0.subarray(12000)); };
+assert.ok(eq(8000, 0.4) < eq(8000, 0.05) * 0.85, 'glare must be held back only when loud'); assert.ok(eq(60, 0.6) < eq(60, 0.1) * 0.95, 'boom must be held back only when loud');
+const burst = new FoMixer(); let steady = 0, bang = 0; for (let i = 0; i < 48000; i++) steady = Math.max(steady, Math.abs(burst.tameIntake(0.5 * Math.sin(i * 0.05)))); for (let i = 0; i < 4800; i++) bang = Math.max(bang, Math.abs(burst.tameIntake(15 * Math.sin(i * 0.05)))); assert.ok(steady > 0.45, 'running intake must pass'); assert.ok(bang < 2.2 && Math.abs(burst.tameIntake(15, 0)) < 0.5, 'throttle-shut intake bang must be held');
+const bright = (throttle, header = 0.6, hz = 4500) => { const m = new FoMixer(48000), o = [new Float32Array(1), new Float32Array(1)]; m.pipes.tune(header, 0.06); m.telemetry({ rpm: 5000, redline: 6500, idle: 800, throttle, running: 1, cylinders: 8, budget: 3 }); m.gains.intake = m.gains.tick = 0; let e = 0; for (let i = 0; i < 24000; i++) { const x = 0.05 * Math.sin(2 * Math.PI * hz * i / 48000); m.process(x, x, 0, 0, 0, o, 0); if (i >= 12000) e += o[0][0] ** 2; } return Math.sqrt(e / 12000); };
+assert.ok(bright(1) > bright(0) * 1.5, 'presence must open with load'); assert.ok(bright(1, 0.4, 1125) > bright(1, 1.2, 1125) * 1.15 && bright(1, 1.2, 375) > bright(1, 0.4, 375) * 1.15, 'a short header must ring high and a long one low');
+const guide = (pedal) => { const s = new StreetAudio(), o = [new Float32Array(1), new Float32Array(1)]; s.setWave(Float32Array.from({ length: 2048 }, (_, i) => (i < 40 ? 1 : 0))); s.setCylinders([{ angle: 0, header: 0.7, bank: 0 }]); let q = 0; for (let i = 0; i < 48000; i++) { o[0][0] = o[1][0] = 0; s.process(o, 0, { webMode: 1, rpm: 3000, idle: 750, redline: 6500, pedal }, 'exhaust', false); q = Math.max(q, Math.abs(o[0][0])); } return q; };
+assert.ok(guide(1) > 0 && guide(1) < 0.3, 'waveguide must stay stable');
 
 const fake = { sampleRate: 48000, createBuffer: (channels, frames, rate) => { const data = Array.from({ length: channels }, () => new Float32Array(frames)); return { length: frames, sampleRate: rate, getChannelData: (c) => data[c] }; } };
 const impulse = makeImpulse(fake, 'garage'); assert.equal(impulse.length, 55200); assert.ok(impulse.getChannelData(0).some((v) => v !== 0)); assert.notDeepEqual(impulse.getChannelData(0), impulse.getChannelData(1));
