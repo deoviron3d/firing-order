@@ -3,7 +3,7 @@ import { CELL, CN, GN, MAP, VIS } from '../sim/data';
 import { fbm, noise2 } from '../sim/rng';
 import { Surf } from '../sim/terrain';
 import { type World } from '../sim/world';
-import { patch, U } from './shared';
+import { AU, patch, U } from './shared';
 
 const TILE = 64, T = CN / TILE, A = 1024, GD = 256, PB = 64;
 const FRAG = `
@@ -25,9 +25,13 @@ export class Ground {
   private data = new Uint8Array(GD * GD * 4); private dataTex: THREE.DataTexture;
   private heat = new Float32Array(GD * GD); private hot = false; private dirtyData = true;
   private visTex: THREE.DataTexture; private vis = new Uint8Array(VIS * VIS); private visF = new Float32Array(VIS * VIS);
-  readonly probe = new Float32Array(PB * PB * 4); private probeBase = new Float32Array(PB * PB * 4); readonly probeTex: THREE.DataTexture;
+  // Half floats: phones cannot filter full-float textures.
+  private probe = new Uint16Array(PB * PB * 4); private probeTex: THREE.DataTexture; private hm = new Uint16Array(CN * CN); private hmTex: THREE.DataTexture;
+  private pAlb = new Float32Array(PB * PB * 3); private emit = new Float32Array(PB * PB * 3); private prop = new Float32Array(PB * PB * 3); private pSky = new Float32Array(PB * PB); private pSun = new Float32Array(PB * PB);
+  /** Unlit diorama edge, dimmed with the daylight. */
+  readonly edge = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
   readonly canvas: HTMLCanvasElement;
-  constructor(private w: World, scene: THREE.Scene, sun: THREE.Color, relief: boolean) {
+  constructor(private w: World, scene: THREE.Scene, relief: boolean, private slow: boolean) {
     const alb = this.albedo(); this.canvas = this.miniature(alb.image.data as Uint8Array);
     const mat = patch(new THREE.MeshLambertMaterial(), FRAG, false), pre = mat.onBeforeCompile;
     mat.onBeforeCompile = (s, r) => {
@@ -46,9 +50,10 @@ export class Ground {
     scene.add(this.group);
     this.dataTex = new THREE.DataTexture(this.data, GD, GD); this.dataTex.magFilter = this.dataTex.minFilter = THREE.LinearFilter;
     this.visTex = new THREE.DataTexture(this.vis, VIS, VIS, THREE.RedFormat); this.visTex.magFilter = this.visTex.minFilter = THREE.LinearFilter;
-    this.probeTex = new THREE.DataTexture(this.probe, PB, PB, THREE.RGBAFormat, THREE.FloatType); this.probeTex.magFilter = this.probeTex.minFilter = THREE.LinearFilter;
+    this.probeTex = new THREE.DataTexture(this.probe, PB, PB, THREE.RGBAFormat, THREE.HalfFloatType); this.probeTex.magFilter = this.probeTex.minFilter = THREE.LinearFilter;
     U.uGround.value = this.dataTex; U.uVis.value = this.visTex; U.uProbe.value = this.probeTex;
-    this.bake(sun, alb.image.data as Uint8Array); w.t.dirty.length = 0;
+    this.hmTex = new THREE.DataTexture(this.hm, CN, CN, THREE.RedFormat, THREE.HalfFloatType); this.hmTex.magFilter = this.hmTex.minFilter = THREE.LinearFilter; this.hmTex.needsUpdate = true; AU.uHm.value = this.hmTex;
+    this.bake(alb.image.data as Uint8Array); for (let i = 0; i < 6; i++) this.probes(1, 1); w.t.dirty.length = 0;
   }
   private fill(i: number, j: number, a0: number, b0: number, a1: number, b1: number): void {
     const m = this.tiles[j * T + i]!, p = m.geometry.getAttribute('position') as THREE.BufferAttribute, nn = m.geometry.getAttribute('normal') as THREE.BufferAttribute, P = p.array as Float32Array, N = nn.array as Float32Array, h = this.w.t.h, n = TILE + 1;
@@ -69,7 +74,7 @@ export class Ground {
       if (i < CN) { const o = (s * (CN + 1) + i) * 5; for (let k = 0; k < 4; k++) idx.push(o + k, o + k + 1, o + k + 5, o + k + 1, o + k + 6, o + k + 5); }
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
-    this.group.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+    this.group.add(new THREE.Mesh(g, this.edge));
     const f = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshBasicMaterial({ color: 0x070809 })); f.rotation.x = -Math.PI / 2; f.position.set(256, -18, 256); this.group.add(f);
   }
   private albedo(): THREE.DataTexture {
@@ -101,25 +106,45 @@ export class Ground {
     }
     g.putImageData(im, 0, 0); return c;
   }
-  /** Bake sky visibility and one bounce of ground colour into a coarse probe grid. */
-  private bake(sun: THREE.Color, alb: Uint8Array): void {
-    const t = this.w.t, S = MAP / PB, B = this.probeBase;
+  /** Probe albedo comes from the ground, or from the wall colour where a building stands. */
+  private bake(alb: Uint8Array): void {
+    const t = this.w.t, S = MAP / PB;
     for (let j = 0; j < PB; j++) for (let i = 0; i < PB; i++) {
-      const x = (i + 0.5) * S, z = (j + 0.5) * S, y = t.height(x, z) + 1; let open = 0;
-      for (let a = 0; a < 12; a++) { let m = 0; for (const d of [4, 9, 16, 28]) { const px = x + Math.cos(a * 0.5236) * d, pz = z + Math.sin(a * 0.5236) * d; if (!t.inside(px, pz)) continue; m = Math.max(m, (t.top(px, pz) - y) / d); } open += 1 / (1 + m * m); }
-      const o = (j * PB + i) * 4, k = (Math.min(A - 1, (z / MAP * A) | 0) * A + Math.min(A - 1, (x / MAP * A) | 0)) * 4, v = open / 12;
-      for (let c = 0; c < 3; c++) B[o + c] = ((alb[k + c]! / 255) ** 2.2) * [sun.r, sun.g, sun.b][c]! * 0.11 * v;
-      B[o + 3] = 0.35 + 0.65 * v;
+      const x = (i + 0.5) * S, z = (j + 0.5) * S, k = (Math.min(A - 1, (z / MAP * A) | 0) * A + Math.min(A - 1, (x / MAP * A) | 0)) * 4, o = (j * PB + i) * 3, b = t.buildingAt(x, z);
+      for (let c = 0; c < 3; c++) this.pAlb[o + c] = b ? [0.36, 0.29, 0.2][c]! : (alb[k + c]! / 255) ** 2.2;
     }
-    this.probe.set(B); this.probeTex.needsUpdate = true;
+    for (let i = 0; i < PB * PB; i++) this.look(i); for (let j = 0; j < CN; j++) this.roof(j);
   }
-  resetProbes(): void { this.probe.set(this.probeBase); }
+  /** How much sky and sun one probe sees. */
+  private look(n: number): void {
+    const t = this.w.t, S = MAP / PB, x = ((n % PB) + 0.5) * S, z = (((n / PB) | 0) + 0.5) * S, y = t.height(x, z) + 1, L = AU.uSunD.value; let open = 0, sun = 1;
+    for (let a = 0; a < 12; a++) { let m = 0; for (let d = 4; d < 30; d *= 1.9) { const px = x + Math.cos(a * 0.5236) * d, pz = z + Math.sin(a * 0.5236) * d; if (!t.inside(px, pz)) continue; m = Math.max(m, (t.top(px, pz) - y) / d); } open += 1 / (1 + m * m); }
+    for (let d = 3; d < 60; d *= 1.6) { const px = x + L.x * d, pz = z + L.z * d; if (t.inside(px, pz) && t.top(px, pz) > y + L.y * d) { sun = 0.25; break; } }
+    this.pSky[n] = open / 12; this.pSun[n] = sun;
+  }
+  private roof(j: number): void { const t = this.w.t; for (let i = 0; i < CN; i++) this.hm[j * CN + i] = THREE.DataUtils.toHalfFloat(t.top((i + 0.5) * CELL, (j + 0.5) * CELL)); }
+  resetProbes(): void { this.emit.fill(0); }
   /** Emissive spill: splat light into the probe grid. */
   spill(x: number, z: number, r: number, cr: number, cg: number, cb: number): void {
-    const S = MAP / PB, P = this.probe;
+    const S = MAP / PB, P = this.emit;
     for (let j = Math.max(0, Math.floor((z - r) / S)); j <= Math.min(PB - 1, (z + r) / S); j++) for (let i = Math.max(0, Math.floor((x - r) / S)); i <= Math.min(PB - 1, (x + r) / S); i++) {
-      const d = Math.hypot((i + 0.5) * S - x, (j + 0.5) * S - z) / r; if (d >= 1) continue; const k = (1 - d) * (1 - d), o = (j * PB + i) * 4; P[o] = P[o]! + cr * k; P[o + 1] = P[o + 1]! + cg * k; P[o + 2] = P[o + 2]! + cb * k;
+      const d = Math.hypot((i + 0.5) * S - x, (j + 0.5) * S - z) / r; if (d >= 1) continue; const k = (1 - d) * (1 - d), o = (j * PB + i) * 3; P[o] = P[o]! + cr * k; P[o + 1] = P[o + 1]! + cg * k; P[o + 2] = P[o + 2]! + cb * k;
     }
+  }
+  private pn = 0; private pr = 0;
+  /** Live probes: sun and fire light land on a surface, pick up its colour and pass to the next probes. */
+  private probes(k: number, bounce: number): void {
+    const F = THREE.DataUtils.toHalfFloat, A3 = this.pAlb, E = this.emit, B = this.prop, P = this.probe, L = AU.uSunC.value, sun = [L.r * 0.11, L.g * 0.11, L.b * 0.11];
+    for (let i = 0; i < 48; i++) this.look(this.pn = (this.pn + 7) % (PB * PB));
+    for (let j = 0; j < PB; j++) for (let i = 0; i < PB; i++) {
+      const n = j * PB + i, o = n * 3, l = (i ? n - 1 : n) * 3, r = (i < PB - 1 ? n + 1 : n) * 3, u = (j ? n - PB : n) * 3, d = (j < PB - 1 ? n + PB : n) * 3, v = this.pSky[n]!, sv = this.pSun[n]! * v;
+      for (let c = 0; c < 3; c++) {
+        const al = A3[o + c]!, tgt = (B[l + c]! + B[r + c]! + B[u + c]! + B[d + c]!) * 0.11 + (al * sun[c]! * sv + E[o + c]! * al) * 0.45; B[o + c] = B[o + c]! + (tgt - B[o + c]!) * k;
+        P[n * 4 + c] = F(Math.min(60, (al * sun[c]! * sv * 0.6 + B[o + c]! * 0.8) * bounce + E[o + c]!));
+      }
+      P[n * 4 + 3] = F(0.35 + 0.65 * v);
+    }
+    this.probeTex.needsUpdate = true;
   }
   private splat(x: number, z: number, r: number, f: (o: number, k: number) => void): void {
     const S = MAP / GD, R = r + S;
@@ -130,9 +155,10 @@ export class Ground {
   rubble(x: number, z: number, r: number): void { this.splat(x, z, r, (o, k) => { this.data[o * 4 + 2] = Math.min(255, this.data[o * 4 + 2]! + k * 400); }); }
   warm(x: number, z: number, r: number, v: number): void { this.hot = true; this.splat(x, z, r, (o, k) => { this.heat[o] = Math.max(this.heat[o]!, v * k); }); }
 
-  private vt = 0; private ht = 0;
-  update(dt: number, fow: boolean): void {
-    const t = this.w.t;
+  private vt = 0; private ht = 0; private fr = 0;
+  update(dt: number, fow: boolean, bounce: number): void {
+    const t = this.w.t; this.fr++; if (!this.slow || this.fr & 1) this.probes(1 - Math.exp(-Math.max(dt, 0.008) * (this.slow ? 24 : 12)), bounce);
+    for (let i = 0; i < 4; i++) this.roof(this.pr = (this.pr + 1) % CN); if (this.fr % 16 === 0) this.hmTex.needsUpdate = true;
     for (const d of t.dirty) for (let j = Math.floor(d[1] / TILE); j <= Math.min(T - 1, Math.floor((d[3] + 1) / TILE)); j++) for (let i = Math.floor(d[0] / TILE); i <= Math.min(T - 1, Math.floor((d[2] + 1) / TILE)); i++)
       this.fill(i, j, Math.max(0, d[0] - 1 - i * TILE), Math.max(0, d[1] - 1 - j * TILE), Math.min(TILE, d[2] + 1 - i * TILE), Math.min(TILE, d[3] + 1 - j * TILE));
     t.dirty.length = 0;

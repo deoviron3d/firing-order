@@ -10,10 +10,18 @@ npm run build    # static site in dist/
 npm test         # sim rules, missions, AI against AI, 100 map seeds
 npm run proof    # screenshots in proof/ (needs Playwright with Chromium)
 npm run soak     # real input, quality scaling and a ten-minute battle
+npm run atmos    # atmosphere editor by mouse and touch, and a full day of light
 ```
 
 Add `?perf` to the address, or press P, for frame rate. `?q=0`, `1` or `2` locks quality.
 Controls are in the pause menu. The design is in [GAME.md](GAME.md).
+
+## Atmosphere editor
+
+Open it from the title screen, or add `?atmo` to the address. It plays a live battle under
+nine presets and a slider for every part of the sky, fog, wind, rain, fire light and film look.
+Drag to look, right-drag or two fingers to move, wheel or pinch to zoom.
+**Save file** and **Open file** keep a look as plain JSON. **Use in battles** puts it in every mission.
 
 ## Blast Lab
 

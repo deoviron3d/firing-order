@@ -26,6 +26,6 @@ export class Input {
     c.addEventListener('wheel', (e) => { e.preventDefault(); a.wheel(e.deltaY); }, { passive: false });
     addEventListener('keydown', (e) => { if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return; if (e.code === 'Tab' || e.code === 'Space') e.preventDefault(); if (!e.repeat) { this.keys.add(e.code); a.key(e.code, true, e); } });
     addEventListener('keyup', (e) => { this.keys.delete(e.code); a.key(e.code, false, e); }); addEventListener('blur', () => { this.keys.clear(); this.p.clear(); a.press(false); });
-    for (const k of ['gesturestart', 'touchmove'] as const) document.addEventListener(k, (e) => { if (!(e.target instanceof Element && e.target.closest('.full'))) e.preventDefault(); }, { passive: false });
+    for (const k of ['gesturestart', 'touchmove'] as const) document.addEventListener(k, (e) => { if (!(e.target instanceof Element && e.target.closest('.full,.atmo'))) e.preventDefault(); }, { passive: false });
   }
 }

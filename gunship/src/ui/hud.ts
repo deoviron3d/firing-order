@@ -8,7 +8,7 @@ export interface HudState { view: 'cmd' | 'gun'; mode: number; sel: Set<number>;
 export interface HudActs { order(k: OrderKind): void; tool(t: Tool): void; view(): void; mode(): void; gun(i: number): void; flare(): void; trigger(on: boolean): void; menu(): void; auto(): void; buy(k: UnitKind): void; all(): void; map(x: number, z: number, orbit: boolean): void }
 
 const el = <K extends keyof HTMLElementTagNameMap>(t: K, id = '', html = ''): HTMLElementTagNameMap[K] => { const e = document.createElement(t); if (id) e.id = id; e.innerHTML = html; if (t !== 'button' && id) e.classList.add('abs'); if (t === 'button') (e as HTMLButtonElement).type = 'button'; return e; };
-const MODES = ['COLOR', 'NIGHT', 'WHOT', 'BHOT'];
+const MODES = ['COLOR', 'NIGHT', 'WHOT', 'BHOT', 'FUSION'];
 const set = (e: HTMLElement, s: string): void => { if (e.dataset.v !== s) { e.dataset.v = s; e.innerHTML = s; } };
 const P = { x: 0, y: 0 };
 

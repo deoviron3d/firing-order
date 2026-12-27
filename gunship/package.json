@@ -10,6 +10,7 @@
     "check": "tsc --noEmit",
     "test": "vitest run",
     "soak": "vite build && node scripts/soak.mjs",
+    "atmos": "vite build && node scripts/atmos.mjs",
     "proof": "vite build && node scripts/proof.mjs"
   },
   "dependencies": {

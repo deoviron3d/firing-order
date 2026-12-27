@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { type ShellKind } from '../sim/data';
 import { type Ev, type World } from '../sim/world';
 import { type Ground } from './ground';
-import { Batch, type Quality, U, voxels } from './shared';
+import { Air } from './air';
+import { type Atmos } from './atmos';
+import { AU, Batch, type Quality, U, voxels } from './shared';
 
 const MAX = 6000, R = Math.random;
 const VS = `
@@ -44,14 +46,14 @@ export class Fx {
   private lights: { l: THREE.PointLight; t: number; life: number; i: number; r: number; g: number; b: number; x: number; y: number; z: number }[] = [];
   private deb: Batch; private D = new Float32Array(1600 * 14); private dn = 0; private dh = 0;
   private tr: Batch; private small = new Float32Array(300 * 9); private sn = 0; private sh = 0;
-  wind: [number, number]; shake = 0;
-  constructor(world: THREE.Scene, private w: World, private g: Ground, private q: Quality, sun: THREE.Vector3, sunC: THREE.Color, amb: THREE.Color) {
-    this.wind = w.wind;
+  readonly air: Air; shake = 0; private ord: number[] = []; private val: number[] = [];
+  private get wind(): readonly [number, number] { const v = AU.uWx.value; this.wv[0] = v.z; this.wv[1] = v.w; return this.wv; } private wv: [number, number] = [0, 0];
+  constructor(world: THREE.Scene, private w: World, private g: Ground, private q: Quality, private atm: Atmos) {
     const ge = this.geo = new THREE.InstancedBufferGeometry(); ge.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); ge.setIndex([0, 1, 2, 0, 2, 3]);
     this.at = [this.iA, this.iB, this.iC].map((a, i) => { const b = new THREE.InstancedBufferAttribute(a, 4); b.setUsage(THREE.DynamicDrawUsage); ge.setAttribute(['iA', 'iB', 'iC'][i]!, b); return b; });
     this.mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation,
-      uniforms: { uNoise: U.uNoise, uThermal: U.uThermal, uDepth: { value: null }, uRes: { value: new THREE.Vector2() }, uNF: { value: new THREE.Vector2() }, uSun: { value: sun }, uSunC: { value: sunC }, uAmb: { value: amb }, uLp: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uLc: { value: [new THREE.Vector3(), new THREE.Vector3()] } } });
-    this.mesh = new THREE.Mesh(ge, this.mat); this.mesh.frustumCulled = false; this.scene.add(this.mesh);
+      uniforms: { uNoise: U.uNoise, uThermal: U.uThermal, uDepth: { value: null }, uRes: { value: new THREE.Vector2() }, uNF: { value: new THREE.Vector2() }, uSun: AU.uSunD, uSunC: AU.uSunC, uAmb: AU.uAmb, uLp: AU.uLp, uLc: AU.uLc } });
+    this.mesh = new THREE.Mesh(ge, this.mat); this.mesh.frustumCulled = false; this.scene.add(this.mesh); this.air = new Air(q, this.scene, this.mat.uniforms);
     for (let i = 0; i < q.lights; i++) { const l = new THREE.PointLight(0xffffff, 0, 90, 2); world.add(l); this.lights.push({ l, t: 9, life: 1, i: 0, r: 1, g: 1, b: 1, x: 0, y: -99, z: 0 }); }
     this.deb = new Batch(voxels([[0, 0, 0, 1, 1, 1, 0xffffff, 0.35]]), q.debris, world);
     const tm = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }); this.tr = new Batch(voxels([[0, 0, 0, 1, 1, 1, 0xffffff]]), 520, world, false, tm);
@@ -63,7 +65,8 @@ export class Fx {
     this.p.set([x, y, z, vx, vy, vz, size, grow, R() * 6.28, (R() - 0.5) * 0.7, 0, life, temp, cool, r, g, b, alpha, drag, buoy], i * 20);
   }
   glow(x: number, y: number, z: number, size: number, r: number, g: number, b: number, k: number): void { if (this.gn >= 400) return; this.glows.set([x, y, z, size, r, g, b, k], this.gn++ * 8); }
-  light(x: number, y: number, z: number, power: number, life: number, r = 1, g = 0.62, b = 0.3): void {
+  light(x: number, y: number, z: number, power: number, life: number, r = 1, g = 0.62, b = 0.3, fire = false): void {
+    power *= fire ? this.atm.fire : this.atm.flash;
     let s = this.lights[0]; if (!s) return; let bv = 1e18;
     for (const l of this.lights) { const v = l.t >= l.life ? -1 : l.i * (1 - l.t / l.life); if (v < bv) { bv = v; s = l; } }
     if (bv > power) return; s.x = x; s.y = y; s.z = z; s.i = power; s.t = 0; s.life = life; s.r = r; s.g = g; s.b = b;
@@ -83,6 +86,7 @@ export class Fx {
     const ball = (n: number, s: number, up: number, life: number, t: number): void => { for (let i = 0; i < n * k; i++) { const a = R() * 6.28, e = R(), v = s * 2.6 * (0.3 + R()); this.puff(x + (R() - 0.5) * s, y + s * 0.4 + R() * s * 0.6, z + (R() - 0.5) * s, Math.cos(a) * v * (1 - e * 0.6), up * (0.4 + e), Math.sin(a) * v * (1 - e * 0.6), s * (0.55 + R() * 0.55), s * 0.55, life * (0.55 + R() * 0.8), t * (0.75 + R() * 0.45), 2.6, 0.05, 0.045, 0.042, 0.92, 1.9, 1.5); } };
     const spark = (n: number, v: number): void => { this.debris(x, y + 0.3, z, n, v, v * 1.1, 0.1, 6, 2.6, 0.7, 2); };
     const col = (n: number, s: number, up: number): void => { for (let i = 0; i < n * k; i++) { const f = i / n; this.puff(x + (R() - 0.5) * s, y + 0.5, z + (R() - 0.5) * s, (R() - 0.5) * 3, up * (0.35 + f), (R() - 0.5) * 3, s * (0.5 + R() * 0.4), s * 0.32, 3.2 + R() * 2, 0, 1, dirt[0], dirt[1], dirt[2], 0.75, 1.5, 0.1); } };
+    if (kind !== '25') { const b = kind === '105' || kind === 'arty'; this.air.add(x, z, b ? 17 : 9, b ? 0.24 : 0.08); }
     switch (kind) {
       case '25': dust(3, 3, 3, 0.8, 0.9); this.glow(x, y + 0.4, z, 2.4, 1, 0.6, 0.25, 7); this.puff(x, y + 0.4, z, 0, 2, 0, 0.7, 1.4, 0.3, 0.9, 6, 0.08, 0.07, 0.06, 0.8, 2, 1); if (R() < 0.35) { this.debris(x, y, z, 3, 5, 6, 0.12, 0.16, 0.13, 0.1); this.light(x, y + 1, z, 260, 0.08); } G.scorch(x, z, 1.4, 0.12); G.warm(x, z, 1.6, 0.4); break;
       case '40': case 'tank': case 'rocket': ball(9, 1.5, 5, 0.75, 1.15); dust(9, 7, 4, 1.7, 1.9); col(5, 1.3, 9); spark(6, 9); this.debris(x, y, z, 12, 8, 10, 0.24, 0.17, 0.14, 0.11); this.light(x, y + 2, z, 2600, 0.22); this.glow(x, y + 1, z, 8, 1, 0.62, 0.3, 9); G.scorch(x, z, 3.4, 0.5); G.warm(x, z, 4, 0.9); break;
@@ -90,7 +94,7 @@ export class Fx {
       case '105': case 'arty': {
         const b = kind === '105' ? 1 : 0.75; ball(30 * b, 3.6 * b, 10, 1.7, 1.45); ball(10 * b, 2.2, 17, 1.1, 1.6); col(16, 3.2 * b, 24); dust(30, 21, 4, 4.2 * b, 4.4); spark(26, 19); this.debris(x, y, z, 46 * b, 13, 19, 0.45, 0.16, 0.13, 0.1);
         // Lingering column.
-        for (let i = 0; i < 16 * k * b; i++) this.puff(x + (R() - 0.5) * 4, y + 2 + R() * 7, z + (R() - 0.5) * 4, (R() - 0.5) * 2, 2.5 + R() * 3.5, (R() - 0.5) * 2, 3 + R() * 2, 0.8, 7 + R() * 7, 0.25, 1.5, 0.085, 0.078, 0.07, 0.72, 0.6, 0.25);
+        for (let i = 0; i < 16 * k * b; i++) this.puff(x + (R() - 0.5) * 4, y + 2 + R() * 7, z + (R() - 0.5) * 4, (R() - 0.5) * 2, 2.5 + R() * 3.5, (R() - 0.5) * 2, 3 + R() * 2, 0.8, 7 + R() * 7, 0.25, 1.5, 0.13, 0.118, 0.104, 0.6, 0.6, 0.25);
         this.light(x, y + 5, z, 17000 * b, 0.55); this.light(x, y + 9, z, 5000 * b, 1.3, 1, 0.42, 0.14); this.glow(x, y + 3, z, 34 * b, 1, 0.66, 0.36, 12); G.scorch(x, z, 9.5 * b, 0.62); G.warm(x, z, 10 * b, 1); this.shake = Math.max(this.shake, 0.8 * b); break;
       }
       case 'aa': for (let i = 0; i < 8; i++) this.puff(x, y, z, (R() - 0.5) * 14, (R() - 0.5) * 14, (R() - 0.5) * 14, 2.4, 2, 2.4, 1.1, 3, 0.05, 0.05, 0.05, 0.9, 2.5, 0); this.glow(x, y, z, 26, 1, 0.6, 0.3, 9); break;
@@ -104,7 +108,7 @@ export class Fx {
       case 'chunk': {
         const w = e.s === 'wall' ? 0.4 : 1; this.debris(e.x, e.y, e.z, 13 * w + 2, 5, 6, 0.75 * (0.5 + w / 2), 0.33, 0.29, 0.235, 0.2);
         for (let i = 0; i < 6 * w; i++) this.puff(e.x + (R() - 0.5) * 4, e.y + (R() - 0.5) * 2, e.z + (R() - 0.5) * 4, (R() - 0.5) * 5, R() * 1.5, (R() - 0.5) * 5, 1.9, 1, 3.4 + R() * 2.5, 0, 1, 0.34, 0.3, 0.25, 0.6, 1.4, 0.05); break; }
-      case 'collapse': { const s = e.a; for (let i = 0; i < 34; i++) { const a = R() * 6.28, v = 4 + R() * 9; this.puff(e.x + Math.cos(a) * s * 0.4, e.y + R() * 5, e.z + Math.sin(a) * s * 0.4, Math.cos(a) * v, R() * 2.6, Math.sin(a) * v, 3 + R() * 2.4, 1.2, 6 + R() * 7, 0, 1, 0.3, 0.265, 0.22, 0.7, 1.1, 0.06); } this.g.rubble(e.x, e.z, s * 0.75); this.g.scorch(e.x, e.z, s * 0.6, 0.35); this.shake = Math.max(this.shake, 0.4); break; }
+      case 'collapse': { const s = e.a; this.air.add(e.x, e.z, 14 + s, 0.3); for (let i = 0; i < 34; i++) { const a = R() * 6.28, v = 4 + R() * 9; this.puff(e.x + Math.cos(a) * s * 0.4, e.y + R() * 5, e.z + Math.sin(a) * s * 0.4, Math.cos(a) * v, R() * 2.6, Math.sin(a) * v, 3 + R() * 2.4, 1.2, 6 + R() * 7, 0, 1, 0.3, 0.265, 0.22, 0.7, 1.1, 0.06); } this.g.rubble(e.x, e.z, s * 0.75); this.g.scorch(e.x, e.z, s * 0.6, 0.35); this.shake = Math.max(this.shake, 0.4); break; }
       case 'wreck': this.blast('40', e.x, e.y + 1, e.z); for (let i = 0; i < 12; i++) this.puff(e.x + (R() - 0.5) * 2, e.y + 1.5, e.z + (R() - 0.5) * 2, (R() - 0.5) * 6, 5 + R() * 7, (R() - 0.5) * 6, 1.7, 1.8, 1.3 + R(), 1.35, 1.7, 0.03, 0.03, 0.03, 0.95, 1.4, 1.4); this.debris(e.x, e.y + 1, e.z, 16, 9, 13, 0.4, 0.06, 0.055, 0.05, 1.3); this.light(e.x, e.y + 4, e.z, 6000, 0.6); this.g.scorch(e.x, e.z, 5, 0.8); break;
       case 'tree': this.debris(e.x, e.y + 2, e.z, 9, 6, 6, 0.4, 0.09, 0.1, 0.05, 0.2); break;
       case 'flare': break;
@@ -120,13 +124,15 @@ export class Fx {
     for (const f of w.fires) {
       const v = Math.min(1, (f.life - f.t) / 8) * Math.min(1, f.t + 0.3), y = w.t.height(f.x, f.z) + 0.4;
       for (let i = 0; i < (lo ? 1 : 2); i++) this.puff(f.x + (R() - 0.5) * f.r * 1.3, y + R() * 0.8, f.z + (R() - 0.5) * f.r * 1.3, this.wind[0] * 0.4, 2 + R() * 2.6, this.wind[1] * 0.4, (0.5 + R() * 0.7) * f.r * 0.55 * v, 0.35, 0.5 + R() * 0.6, (0.8 + R() * 0.45) * v, 1.5, 0.04, 0.035, 0.03, 0.85, 0.8, 1.6);
-      if (R() < (lo ? 0.3 : 0.4)) this.puff(f.x + (R() - 0.5) * f.r, y + 1.8, f.z + (R() - 0.5) * f.r, this.wind[0] * 0.6, 3 + R() * 1.6, this.wind[1] * 0.6, f.r * 0.65, 0.95, 8 + R() * 6, 0.16, 1.4, 0.05, 0.046, 0.042, 0.66 * v, 0.28, 0.2);
+      if (R() < (lo ? 0.3 : 0.4)) this.puff(f.x + (R() - 0.5) * f.r, y + 1.8, f.z + (R() - 0.5) * f.r, this.wind[0] * 0.6, 3 + R() * 1.6, this.wind[1] * 0.6, f.r * 0.65, 0.95, 8 + R() * 6, 0.16, 1.4, 0.08, 0.073, 0.066, 0.56 * v, 0.28, 0.2);
       if (R() < 0.12) this.debris(f.x, y + 1, f.z, 1, 1.4, 5, 0.07, 6, 2.2, 0.4, 2);
-      this.g.warm(f.x, f.z, f.r * 1.4, 0.9 * v); if (Math.abs(f.x - eyeX) + Math.abs(f.z - eyeZ) < 220) this.light(f.x + (R() - 0.5) * 0.5, y + 2.2, f.z, (130 + R() * 90) * v * f.r, 0.16, 1, 0.48, 0.17);
+      this.g.warm(f.x, f.z, f.r * 1.4, 0.9 * v); this.air.add(f.x, f.z, 5 + f.r * 1.5, 0.005 * f.r * v); this.air.ember(); if (Math.abs(f.x - eyeX) + Math.abs(f.z - eyeZ) < 220) this.light(f.x + (R() - 0.5) * 0.5, y + 2.2, f.z, (130 + R() * 90) * v * f.r, 0.16, 1, 0.48, 0.17, true);
     }
     for (const s of w.squads) if (!s.dead && s.def.vehicle && s.m[0]!.spd > 1.5 && w.knows(0, s)) { const m = s.m[0]!; this.puff(m.x - Math.sin(m.h) * 2.6 + (R() - 0.5) * 2, m.y + 0.3, m.z - Math.cos(m.h) * 2.6 + (R() - 0.5) * 2, (R() - 0.5), 0.5 + R(), (R() - 0.5), 0.8, 0.9, 2 + R() * 1.4, 0, 1, 0.3, 0.255, 0.19, 0.27, 1, 0.1); }
     for (const m of w.missiles) if (m.on) for (let i = 0; i < 2; i++) this.puff(m.x - m.vx * 0.017 * i, m.y - m.vy * 0.017 * i, m.z - m.vz * 0.017 * i, (R() - 0.5), (R() - 0.5), (R() - 0.5), 0.9, 0.9, 3.4, i ? 0 : 1, 9, 0.5, 0.48, 0.45, 0.6, 1, 0);
     for (const b of w.barrages) if (b.side === 0 && R() < 0.8) this.puff(b.x + (R() - 0.5), w.t.height(b.x, b.z) + 0.4, b.z + (R() - 0.5), 0, 2.4, 0, 0.8, 0.9, 3, 0, 1, 0.55, 0.12, 0.05, 0.65, 0.5, 0.5);
+    // Gusts lift dust off dry ground.
+    if (this.atm.dust > 0.4 && this.atm.rain < 0.02 && R() < this.atm.dust * 0.12 * Math.min(1, this.atm.wind / 5)) { const a = R() * 6.28, d = R() * 70, x = eyeX + Math.cos(a) * d, z = eyeZ + Math.sin(a) * d; if (w.t.inside(x, z)) this.puff(x, w.t.height(x, z) + 0.8, z, this.wind[0], 0.4, this.wind[1], 3 + R() * 3, 1.6, 4 + R() * 3, 0, 1, 0.3, 0.25, 0.18, 0.13 * Math.min(2, this.atm.dust), 0.6, 0.05); }
     const g = w.gs; if (w.time - g.flareT < 1.6) for (let i = 0; i < 5; i++) { const a = R() * 6.28; this.flares.push([g.x, g.y - 3, g.z, Math.cos(a) * 32 + g.vx * 0.5, -8 - R() * 14, Math.sin(a) * 32 + g.vz * 0.5, 0]); if (this.flares.length > 60) this.flares.shift(); }
   }
   private flares: number[][] = [];
@@ -160,7 +166,7 @@ export class Fx {
     for (const m of w.missiles) if (m.on) { const x = m.px + (m.x - m.px) * al, y = m.py + (m.y - m.py) * al, z = m.pz + (m.z - m.pz) * al; beam(x, y, z, m.vx, m.vy, m.vz, 3, 0.35, 2, 2, 2); this.glow(x, y, z, 6, 1, 0.7, 0.4, 5); }
     for (let i = this.flares.length - 1; i >= 0; i--) { const f = this.flares[i]!; f[6]! += dt; if (f[6]! > 4) { this.flares.splice(i, 1); continue; } f[4]! -= 5 * dt; f[0]! += f[3]! * dt; f[1]! += f[4]! * dt; f[2]! += f[5]! * dt; this.glow(f[0]!, f[1]!, f[2]!, 9, 1, 0.8, 0.6, 9); if (R() < 0.4) this.puff(f[0]!, f[1]!, f[2]!, 0, 0, 0, 1.4, 1.4, 2.5, 0.4, 3, 0.6, 0.58, 0.55, 0.4, 0.5, 0); }
     T.end();
-    if (strobe) for (const s of w.squads) if (!s.dead && s.side === 0 && (w.time + s.id * 0.13) % 1.1 < 0.1) this.glow(s.x, s.y + (s.def.vehicle ? 3.4 : 2.8), s.z, 2, 0.7, 0.9, 1, 8);
+    if (strobe) for (const s of w.squads) if (!s.dead && s.side === 0 && (w.time + s.id * 0.13) % 1.1 < 0.1) this.glow(s.x, s.y + (s.def.vehicle ? 3.4 : 2.8), s.z, AU.uSkyP.value.x < 0.3 ? 1.1 : 2, 0.7, 0.9, 1, AU.uSkyP.value.x < 0.3 ? 0.5 : 8);
     // Debris: bounce, settle, then rest until the ring buffer reuses the slot.
     const D = this.D, B = this.deb; B.begin();
     for (let i = 0; i < this.dn; i++) {
@@ -174,16 +180,20 @@ export class Fx {
       B.tint(B.basis(c * k, q * k * 0.6, -q * k * 0.8, -q * k * 0.7, c * k * 0.8, q * k * 0.3, q * k * 0.7, -q * k * 0.3, c * k, D[o]!, D[o + 1]!, D[o + 2]!), D[o + 10]! * f, D[o + 11]! * f, D[o + 12]! * f, D[o + 13]! * Math.exp(-age * 0.25));
     }
     B.end();
-    // Lights: the brightest two also light smoke. All spill into the probe grid.
-    this.g.resetProbes(); let l0 = -1, l1 = -1, v0 = 0, v1 = 0;
+    // Lights, brightest first: they light smoke, fog and wet ground, cast shadows and spill into the probe grid.
+    this.g.resetProbes(); const O = this.ord, V = this.val; O.length = 0;
     for (let i = 0; i < this.lights.length; i++) {
-      const s = this.lights[i]!; s.t += dt; const k = Math.max(0, 1 - s.t / s.life), v = s.i * k * k; s.l.intensity = v; if (v <= 0) { s.l.position.y = -500; continue; }
-      s.l.position.set(s.x, s.y, s.z); s.l.color.setRGB(s.r, s.g, s.b); if (v > v0) { v1 = v0; l1 = l0; v0 = v; l0 = i; } else if (v > v1) { v1 = v; l1 = i; }
+      const s = this.lights[i]!; s.t += dt; const k = Math.max(0, 1 - s.t / s.life), v = s.i * k * k; V[i] = v; let p = O.length; O.push(i); while (p > 0 && V[O[p - 1]!]! < v) { O[p] = O[p - 1]!; p--; } O[p] = i; if (v <= 0) continue;
       const sp = Math.min(1.6, v / 5500); this.g.spill(s.x, s.z, 12 + Math.min(46, Math.sqrt(v) * 0.42), sp * s.r, sp * s.g, sp * s.b);
     }
-    this.g.probeTex.needsUpdate = true;
-    const lp = this.mat.uniforms.uLp!.value as THREE.Vector4[], lc = this.mat.uniforms.uLc!.value as THREE.Vector3[];
-    [l0, l1].forEach((i, k) => { const s = i >= 0 ? this.lights[i]! : null; if (s) { const v = k ? v1 : v0; lp[k]!.set(s.x, s.y, s.z, 1); lc[k]!.set(s.r * v, s.g * v, s.b * v); } else lc[k]!.set(0, 0, 0); });
+    const lp = AU.uLp.value, lc = AU.uLc.value, kp = AU.uKey.value, kc = AU.uKeyC.value, t = w.t;
+    for (let j = 0; j < Math.max(4, O.length); j++) {
+      const s = j < O.length ? this.lights[O[j]!]! : null, v = s ? V[O[j]!]! : 0, l = this.lights[j]?.l;
+      if (l) { l.intensity = v; if (s && v > 0) { l.position.set(s.x, s.y, s.z); l.color.setRGB(s.r, s.g, s.b); } else l.position.y = -500; }
+      if (j < 4) { if (s && v > 0) { lp[j]!.set(s.x, s.y, s.z, 1); lc[j]!.set(s.r * v, s.g * v, s.b * v); } else lc[j]!.set(0, 0, 0); }
+      // Shadows are traced from above the roof the light sits on.
+      if (j < 2) { if (s && v > 0) { kp[j]!.set(s.x, Math.max(s.y, t.top(s.x, s.z) + 1.5), s.z, this.atm.shadows); kc[j]!.copy(lc[j]!); } else { kp[j]!.w = 0; kc[j]!.set(0, 0, 0); } }
+    }
     this.upload(cam, dt);
   }
   private upload(cam: THREE.PerspectiveCamera, dt: number): void {

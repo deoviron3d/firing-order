@@ -46,3 +46,12 @@ select,input{font:inherit;font-size:16px;color:var(--ink);background:#151a1a;bor
 @media (max-width:700px){#map{width:104px;height:104px}#obj{left:calc(var(--l) + 112px);max-width:36vw}#log{top:calc(var(--t) + 112px);width:60vw}#orders{flex-wrap:wrap;left:var(--l);transform:none;width:calc(100vw - var(--l) - var(--r) - 98px)}#info{bottom:calc(var(--b) + 104px);left:var(--l);transform:none}#shop{grid-template-columns:repeat(2,1fr);right:var(--r);bottom:calc(var(--b) + 160px)}#guns{right:calc(var(--r) + 102px)}#guns button{width:68px}}
 @media (max-height:430px){#map{width:112px;height:112px}#obj{left:calc(var(--l) + 122px)}#log{top:calc(var(--t) + 118px);font-size:11px}#gbtn{flex-direction:row;width:auto}#shop{grid-template-columns:repeat(4,minmax(96px,1fr));bottom:calc(var(--b) + 4px)}h1{font-size:24px}.full{justify-content:flex-start}.ms{display:grid;grid-template-columns:1fr 1fr}.full .col{max-width:680px}}
 @media (hover:none){#shop .key,.key{display:none}}
+
+.pad{position:absolute;inset:0;pointer-events:auto;touch-action:none;cursor:grab}
+.atmo{position:absolute;top:var(--t);right:var(--r);bottom:var(--b);width:292px;display:flex;flex-direction:column;pointer-events:auto;background:#0b0f0fe6;border:1px solid var(--line);border-radius:3px}
+.atmo.shut{bottom:auto}.atmo.shut .body{display:none}.atmo .top{display:flex;gap:6px;align-items:center;padding:8px 8px 8px 12px;border-bottom:1px solid var(--line)}.atmo .top b{flex:1}
+.atmo .body{overflow-y:auto;overscroll-behavior:contain;padding:10px 12px;touch-action:pan-y}.atmo .ps{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;margin-bottom:10px}
+.atmo button{min-height:36px;padding:4px 7px;font-size:12px;line-height:1.15}.atmo button[aria-pressed=true]{border-color:#c9d6c4;color:#fff}
+.atmo summary{cursor:pointer;padding:9px 0;border-top:1px solid var(--line);font-weight:600}.atmo label{display:grid;grid-template-columns:1fr auto;gap:0 8px;padding:3px 0;color:var(--dim)}.atmo output{color:var(--ink);font-variant-numeric:tabular-nums}
+.atmo input[type=range]{grid-column:1/-1;width:100%;height:26px;padding:0;margin:0;border:0;background:none;accent-color:#c9d6c4}.atmo p{min-height:1.3em;margin:4px 0;color:var(--dim)}
+@media (max-width:700px){.atmo{left:var(--l);width:auto;top:auto;height:44vh}.atmo.shut{height:auto;bottom:var(--b)}.atmo button{min-height:44px}.atmo input[type=range]{height:34px}}

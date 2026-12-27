@@ -106,6 +106,20 @@ A generated map must have HQs that can reach every point; reject and reseed if n
 - **Mobile "RTGI" is faked:** a coarse probe grid baked at load, relit locally by blasts and fire. Never claimed as ray tracing.
 - HUD: thin monochrome gun-camera symbology; plain readable command panel. No gore.
 
+## Atmosphere
+
+One set of plain numbers (`src/render/atmos.ts`) drives the whole look. Missions pick one from their
+time and weather; the editor changes any of it live. It never touches the simulation.
+
+- **Sky:** 24-hour clock moves sun and moon. Scattered sky, stars, drifting clouds that shade the ground and cut the fog.
+- **Fog:** marched through a volume with height, patches, dust, sun shafts, cloud gaps and light from blasts and fires.
+- **Smoke:** a map-wide grid holds battle smoke, spreads it and carries it on the wind.
+- **Fire light:** the brightest lights cast shadows traced through a roof-height map, reflect in puddles and light smoke, fog and rain.
+- **Probes:** 64 x 64 live grid. Sun and fire light pick up ground and wall colour and pass to neighbours.
+- **Weather:** rain, splashes, wet ground, dust, ash and embers in one draw call.
+- **Camera:** auto exposure measured on the GPU, bloom, split tone, grain, vignette. Sensors: night, white hot, black hot, fusion.
+- **Low tier:** quarter-size fog with 8 steps, 3 bloom levels, one shadowed blast light, 500 weather particles.
+
 ## Quality scaling
 
 Phones start at Medium, desktops at High. The game then follows measured frame time: after 1 s
@@ -115,10 +129,12 @@ above 18 ms it lowers resolution, then the tier; after 10 s of steady frames wit
 |---|---|---|---|
 | Pixel ratio | 1.0 | 1.5 | 2.0 |
 | Shadow map | 1024, every other frame | 2048 | 4096, terrain casts too |
-| Fog | height only | 16 steps, half res | 32 steps, half res |
+| Fog | 8 steps, quarter res | 16 steps, half res | 32 steps, half res |
 | Particles | 600 | 2000 | 6000 |
 | Dynamic lights | 2 | 4 | 8 |
-| Post | grade, grain | + bloom | + bloom, AO |
+| Rain, dust | 500 | 1800 | 4500 |
+| Blast shadows | 1 light | 1 light | 2 lights |
+| Post | grade, grain, small bloom | full bloom | + AO |
 
 Phone budget: under 150 draw calls, 400k triangles, 6 ms sim tick, 2 MB gzipped, and no allocation in hot loops.
 
@@ -154,6 +170,7 @@ Each ends with a clean build, passing tests, a screenshot in `proof/`, and a pla
 | 3 | Craters, trenches, collapse, smoke, fireballs, fire | Crater changes path and cover; smoke blocks sight; pools never overflow |
 | 4 | AA, flares, fuel, artillery, rules of engagement, missions, procedural maps | Every mission can be won and lost; 100 seeds all valid |
 | 5 | Lighting, fog, probes, grade, full audio, auto quality | Budgets met; tier changes under load; no errors in a 10-minute simulated soak |
+| 6 | Atmosphere: clock, sky, volume fog, live lights and probes, weather, grade, fusion sensor, editor | Looks save and reopen exactly; a full day has no jumps or black frames; phone budgets hold |
 
 Frame rate on a real iPhone can only be confirmed by a person holding one. Automated runs report
 draw calls, triangles and sim time, and never claim 60 fps from a software renderer.
