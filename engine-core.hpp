@@ -306,6 +306,7 @@ public:
         int mode = 0, two = 0, als = 0, rollAls = 0, brakeBoost = 0, transbrake = 0, gearBoost = 0;
         int nosArm = 0, nosSpray = 0, nosPurge = 0, surface = 0, tire = 0, chute = 0, window = 0, burnout = 0, corner = 0, misfire = 0, budget = 3;
         int missed = 0, lash = 0;
+        int kit = 0;                                          // aftermarket exhaust: 0 = the car's own
         double bangLeft = 0; bool bang = false;               // ANTI-LAG button: seconds of banging left after a lift
     } web;
 
@@ -441,6 +442,7 @@ public:
             case 16: web.curve = clampd(v, -0.65, 0.65); break; case 17: web.revHang = clampd(v, 0, 1); break;
             case 18: if (v > 0) web.pressure = 1; break; case 19: web.burnout = v > 0; break; case 20: web.corner = v > 0; break;
             case 21: web.misfire = v > 0; break;
+            case 22: web.kit = exhaustFits() ? static_cast<int>(clampd(v, 0, 6)) : 0; break;
         }
     }
     double webGet(int k) const {
@@ -458,6 +460,7 @@ public:
             case 39: return cutRate; case 40: return converterSlip; case 41: return spec.rattle; case 42: return spec.drone;
             case 43: return spec.physical ? spec.clutchBite : 0.34; case 44: return spec.physical ? spec.converterStall : 0;
             case 45: return spec.converter && locked; case 46: return shifting ? shiftT / std::max(0.001, spec.shiftTime) : 0;
+            case 49: return kitNow; case 50: return exhaustFits();   // 47 and 48 belong to web/main.cpp
         }
         return 0;
     }
@@ -486,6 +489,8 @@ public:
 
         stepIntake(runnerFlow, in);
         stepExhaust(exL, exR);
+        if (web.kit != kitNow || kitFade < 1) swapExhaust(exL, exR);
+        if (kitNow) { exL = kitPeak(exL); exR = kitPeak(exR); }
         if (spec.flap) exL = exR = flapSound();
         if (!valveOpenNow() && !spec.propeller && !spec.flap) {   // exhaust valve shut: an extra muffler chamber at the tips
             exL = valveLpL.lp(exL) * 0.62;
@@ -638,16 +643,9 @@ private:
             }
             c.header = h;
         }
+        layPipes(spec.exhaust, spec.steep);
         for (int b = 0; b < nb; ++b) {
             Bank& bk = banks[b];
-            for (auto& p : spec.exhaust) {
-                bk.pipes.emplace_back();
-                // small left/right length differences keep the two tips from sounding cloned
-                bk.pipes.back().init(p.len * (1 + 0.035 * b / std::max(1, nb)), PI * p.dia * p.dia / 4,
-                                     cEx * 0.95, rhoEx, p.lossHz, p.gain, spec.steep);
-            }
-            const double rTip = spec.exhaust.back().dia / 2;
-            bk.tip.set(clampd(0.18 * cEx / rTip, 800, 9000));
             bk.nL1.set(9000); bk.nL2.set(260); bk.nR1.set(9000); bk.nR2.set(260); bk.aL.set(spec.airHz); bk.aR.set(spec.airHz); bk.air.set(spec.airHz);   // turbulence hiss spans the jet-noise band, not just the midrange
             const double pan = nb == 1 ? 0 : (2.0 * b / (nb - 1) - 1) * 0.55;
             bk.panL = std::cos((pan + 1) * PI / 4); bk.panR = std::sin((pan + 1) * PI / 4);
@@ -1197,6 +1195,56 @@ private:
     }
 
     // ---- exhaust system ----------------------------------------------------------------
+    void layPipes(const std::vector<PipeSpec>& run, double steep) {
+        const double cEx = 575, rhoEx = 0.40;
+        const int nb = static_cast<int>(banks.size());
+        for (int b = 0; b < nb; ++b) {
+            Bank& bk = banks[b];
+            bk.pipes.assign(run.size(), Pipe());
+            for (size_t k = 0; k < run.size(); ++k)   // small left/right length differences keep the two tips from sounding cloned
+                bk.pipes[k].init(run[k].len * (1 + 0.035 * b / std::max(1, nb)), PI * run[k].dia * run[k].dia / 4,
+                                 cEx * 0.95, rhoEx, run[k].lossHz, run[k].gain, steep);
+            bk.tip.set(clampd(0.18 * cEx / (run.back().dia / 2), 800, 9000));
+        }
+    }
+
+    // Aftermarket exhausts for the web page: real plumbing after the headers, sized to the engine.
+    int kitNow = 0; double kitFade = 1, kitGain = 1;
+    bool exhaustFits() const { return spec.kind != Kind::TwoStroke && !spec.propeller && !spec.flap; }   // a two-stroke's pipe is part of its tune
+    void fitExhaust(int kit) {
+        kitNow = kit; kitMix = 0; kitGain = 1;
+        if (!kit) { layPipes(spec.exhaust, spec.steep); return; }
+        double L = 0; for (const auto& p : spec.exhaust) L += p.len;
+        L = clampd(L, 1.0, 4.5);
+        const double d = clampd(0.043 * std::sqrt(spec.litres * (spec.kind == Kind::Rotary ? 2 : 1) / static_cast<double>(banks.size())), 0.038, 0.127);   // 2.5 in for 2 L, 3 in for 3 L
+        std::vector<PipeSpec> run;
+        if (spec.blown == Blown::Turbo) {             // the turbine stays, and takes the edge off every kit
+            const PipeSpec& p = spec.exhaust[0];
+            run.push_back(spec.exhaust.size() > 1 && p.len < 0.3 && p.gain < 0.93 ? p : PipeSpec{0.18, d * 0.75, 5000, 0.88});
+        }
+        double steep = spec.steep;
+        auto add = [&](std::initializer_list<PipeSpec> v) { run.insert(run.end(), v); };
+        switch (kit) {
+            case 1: add({{0.10 * L, d * 1.6, 4200, 0.93}, {0.50 * L, d, 6500, 0.975}, {0.16 * L, d * 2.0, 2600, 0.95}, {0.24 * L, d * 1.05, 6500, 0.98}}); break;          // cat-back: cat, pipe, sport muffler, tip
+            case 2: add({{0.52 * L, d, 9000, 0.98}, {0.05 * L, d * 2.7, 5500, 0.95}, {0.04 * L, d * 0.95, 9000, 0.98}, {0.07 * L, d * 2.4, 5500, 0.95}, {0.32 * L, d, 9500, 0.98}}); break;   // chambered: two empty boxes
+            case 3: add({{0.70 * L, d * 1.1, 10000, 0.98}, {0.20 * L, d * 1.45, 6500, 0.96}, {0.10 * L, d * 1.6, 11000, 0.985}}); break;                                       // N1: straight-through can, wide tip
+            case 4: add({{0.28 * L, d, 11000, 0.985}, {0.42 * L, d, 10500, 0.98}, {0.12 * L, d * 1.35, 7500, 0.97}, {0.18 * L, d, 11000, 0.985}}); kitCross = static_cast<int>(run.size()) - 4; kitMix = 0.7; steep *= 1.1; break;   // race X-pipe
+            case 5: add({{0.40 * L, d * 1.1, 12000, 0.985}, {0.60 * L, d * 1.1, 12000, 0.985}}); steep *= 1.2; break;                                                        // straight pipe
+            default: add({{std::min(0.55, 0.25 * L), d * 1.25, 16000, 0.99}}); steep *= 1.3; break;                                                                             // open headers, or an open downpipe
+        }
+        static const double gain[7] = {1, 0.95, 1.10, 1.30, 1.25, 1.65, 1.75};   // louder with less muffling, open headers loudest
+        kitGain = gain[kit]; layPipes(run, steep);
+    }
+    int kitCross = -1; double kitMix = 0;
+    // Rounds off the sharpest cracks, or the limiter downstream turns the loudest pipes into the quietest.
+    double kitPeak(double x) const { const double u = x * gEx / 1.6; return x * kitGain / std::sqrt(1 + u * u); }
+    // Swapping pipes under a running engine: a quick fade hides the join.
+    void swapExhaust(double& exL, double& exR) {
+        if (web.kit != kitNow) { kitFade -= DT / 0.012; if (kitFade <= 0) { kitFade = 0; fitExhaust(web.kit); } }
+        else kitFade = std::min(1.0, kitFade + DT / 0.060);
+        const double g = smooth01(kitFade); exL *= g; exR *= g;
+    }
+
     void stepExhaust(double& exL, double& exR) {
         exL = exR = 0;
         exFlow -= exFlow * DT * 6;
@@ -1223,7 +1271,7 @@ private:
                     avg += b.pj;
                 }
                 avg /= static_cast<double>(banks.size());
-                const double mix = static_cast<int>(k) == spec.crossAfter ? spec.crossMix : 0;
+                const double mix = kitNow ? (static_cast<int>(k) == kitCross ? kitMix : 0) : static_cast<int>(k) == spec.crossAfter ? spec.crossMix : 0;
                 for (auto& b : banks) {
                     Pipe &p = b.pipes[k], &q = b.pipes[k + 1];
                     const double pj = b.pj + mix * (avg - b.pj);

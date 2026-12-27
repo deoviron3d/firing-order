@@ -4,8 +4,8 @@ const names = ['Muscle V8', 'A & B 100%'], builds = ['Muscle V8', 'GT-R'], allow
 for (const i of [0, 1, -1, -2]) assert.equal(carIndex('#' + carKey(i, names, builds), names, builds), i);
 for (const bad of ['', null, '#car=Nope', '#car=%E0%A4%A', '#x=1']) assert.equal(carIndex(bad, names, builds), null);
 assert.equal(carKey(9, names, builds), '');
-assert.deepEqual(cleanSettings({ volume: 0, traction: false, valve: 2, mic: 'cabin', space: 'moon', wet: 7, rival: 0, layers: { tick: 0.5, evil: 1 } }, allow), { volume: 0, traction: false, valve: 2, mic: 'cabin', rival: 0, layers: { tick: 0.5 } });
-assert.deepEqual(cleanSettings({ volume: 'x', wet: null, layers: null }, allow), { layers: {} });
+assert.deepEqual(cleanSettings({ volume: 0, traction: false, valve: 2, exhaust: 6, mic: 'cabin', space: 'moon', wet: 7, rival: 0, layers: { tick: 0.5, evil: 1 } }, allow), { volume: 0, traction: false, valve: 2, exhaust: 6, mic: 'cabin', rival: 0, layers: { tick: 0.5 } });
+assert.deepEqual(cleanSettings({ volume: 'x', exhaust: 9, wet: null, layers: null }, allow), { layers: {} });
 const b = {}, k = bestKey('car=A', 'dig', 402.336); assert.notEqual(k, bestKey('car=A', 'dig', 201.168)); assert.equal(bestKey('a', 'sprint', 1), bestKey('a', 'sprint', 2));
 assert.deepEqual(noteBest(b, k, 12.5), { best: 12.5, isNew: true }); assert.deepEqual(noteBest(b, k, 12.9), { best: 12.5, isNew: false }); assert.deepEqual(noteBest(b, k, 11), { best: 11, isNew: true }); assert.equal(noteBest(b, k, NaN).isNew, false); assert.equal(noteBest(b, k, 0).best, 11);
 delete globalThis.localStorage; assert.deepEqual(load('x', { a: 1 }), { a: 1 }); assert.equal(save('x', {}), false);

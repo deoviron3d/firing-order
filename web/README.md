@@ -60,7 +60,11 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
 
 - **TWO-STEP** is a mobile toggle: arm it, hold BRAKE + GAS in first gear,
   then release BRAKE. **ANTI-LAG** beside it bangs down to the launch RPM and
-  holds boost for 2.5 s after you lift (petrol turbo cars). **STREET** exposes launch RPM, transbrake (autos), gear
+  holds boost for 2.5 s after you lift (petrol turbo cars). **EXHAUST KIT** swaps the car's own
+  exhaust for the setup named beside it (cat-back, chambered, N1 can, X-pipe,
+  straight pipe or open headers) and puts the original back when switched off; it
+  always starts off. The pipes are re-laid in the simulation and sized to the
+  engine; turbo cars keep the turbine. **STREET** exposes launch RPM, transbrake (autos), gear
   boost, rolling ALS, brake boost, tires, surface and nitrous.
 - The dashboard shift light flashes red near the shift point; reduced-motion
   preferences keep it steadily lit instead.

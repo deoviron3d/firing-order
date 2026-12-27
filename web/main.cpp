@@ -83,7 +83,7 @@ float pedalGas = 0, pedalBrake = 0, pedalClutch = 0;
 bool autoGear = true, tractionOn = true, crackleOn = true;
 int valveMode = 1;
 int selected = -1, selectedBuild = -1, layerBudget = 3;
-std::array<float, 22> streetControls{};
+std::array<float, 23> streetControls{};
 double clampLive(double v, double lo, double hi);
 
 void buildTransmission(EngineSpec& s, int i) {

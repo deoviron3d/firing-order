@@ -18,6 +18,7 @@ export function cleanSettings(s, { mics, spaces, layers, rivals }) {
   if (range(s.volume, 0, 100)) out.volume = s.volume;
   for (const k of ['traction', 'crackle']) if (typeof s[k] === 'boolean') out[k] = s[k];
   if ([0, 1, 2].includes(s.valve)) out.valve = s.valve;
+  if ([1, 2, 3, 4, 5, 6].includes(s.exhaust)) out.exhaust = s.exhaust;
   if (mics.includes(s.mic)) out.mic = s.mic;
   if (spaces.includes(s.space)) out.space = s.space;
   if (range(s.wet, 0, 1)) out.wet = s.wet;

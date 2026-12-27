@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { WASI } from 'node:wasi';
 import { FoEngineRenderer } from './audio-dsp.js';
-import { StreetRace, KEYS, LADDER, ladderRival, formatSplits, raceRule, raceTarget, isStanding, isTimed } from './street.js';
+import { StreetRace, KEYS, GET, EXHAUSTS, LADDER, ladderRival, formatSplits, raceRule, raceTarget, isStanding, isTimed } from './street.js';
 import { StreetAudio, VoiceBudget, Crackle2x, HEADER, DATA, RING } from './street-audio.js';
 
 const root = new URL('./', import.meta.url), wasi = new WASI({ version: 'preview1', args: [], env: {} });
@@ -16,7 +16,7 @@ assert.equal(categories.size, 6); assert.equal(x.fo_build_category(231), -1); as
 assert.match(str(x.fo_build_name(0)), /Supra/); assert.match(str(x.fo_build_name(33)), /Ace/); assert.match(str(x.fo_build_name(34)), /Accord/); assert.match(str(x.fo_build_name(35)), /Silvia/); assert.match(str(x.fo_build_name(68)), /Falcon/); assert.match(str(x.fo_build_name(69)), /Holden/);
 const ptr = x.malloc(128 * 8), ai = x.malloc(128 * 4), layers = x.malloc(128 * 12), wave = x.malloc(2048 * 4);
 const render = (n = 1) => { for (let i = 0; i < n; i++) x.fo_render_split(ptr, ai, layers, 128); };
-const reset = (i = 32, build = false) => { for (let k = 0; k <= KEYS.misfire; k++) x.fo_street_set(k, 0); x.fo_street_set(KEYS.mode, 1); if (build) x.fo_build_select(i); else x.fo_select(i); x.fo_set_auto(0); x.fo_set_traction(0); x.fo_set_volume(0.7); };
+const reset = (i = 32, build = false) => { for (let k = 0; k <= KEYS.exhaust; k++) x.fo_street_set(k, 0); x.fo_street_set(KEYS.mode, 1); if (build) x.fo_build_select(i); else x.fo_select(i); x.fo_set_auto(0); x.fo_set_traction(0); x.fo_set_volume(0.7); };
 for (let i = 0; i < x.fo_build_count(); i++) {
   reset(i, true); render(120); const out = new Float32Array(x.memory.buffer, ptr, 256);
   assert.ok(x.fo_redline() > 0 && x.fo_cylinders() > 0, `build ${i} spec`); assert.ok(out.every(Number.isFinite) && out.some((v) => v !== 0), `build ${i} sound`);
@@ -50,6 +50,10 @@ assert.equal(x.fo_street_get(1), 0); assert.ok(x.fo_street_get(3) > 0.005, `heat
 
 const lift = (als) => { reset(3, true); render(1100); x.fo_street_set(KEYS.launch, 3500); x.fo_street_set(KEYS.als, als); x.fo_pedals(1, 0, 0); render(560); x.fo_pedals(0, 0, 0); render(560); return { on: x.fo_street_get(20), boost: x.fo_boost(), rpm: x.fo_rpm() }; };
 const plain = lift(0), lag = lift(1); assert.equal(plain.on, 0); assert.equal(lag.on, 1); assert.ok(lag.boost > plain.boost * 3, `anti-lag boost ${lag.boost} vs ${plain.boost}`); assert.ok(lag.rpm < 5000, `anti-lag must not hang at redline: ${lag.rpm}`); render(1500); assert.equal(x.fo_street_get(20), 0); assert.ok(x.fo_rpm() < 1500, `anti-lag must settle: ${x.fo_rpm()}`);
+
+const listen = (kits) => { reset(0); for (const k of kits) { x.fo_street_set(KEYS.exhaust, k); render(40); } x.fo_pedals(1, 0, 0); render(500); return new Float32Array(x.memory.buffer, ptr, 256).slice(); };
+const own = listen([0]), heard = [own]; for (let k = 1; k <= EXHAUSTS.length; k++) { const s = listen([k]); assert.equal(x.fo_street_get(GET.exhaust), k); assert.ok(s.every(Number.isFinite) && x.fo_running()); for (const o of heard) assert.ok(s.some((v, i) => Math.abs(v - o[i]) > 0.001), `exhaust ${k} must sound different`); heard.push(s); }
+assert.deepEqual(listen([0]), own); listen([5, 0]); assert.equal(x.fo_street_get(GET.exhaust), 0); reset(14); x.fo_street_set(KEYS.exhaust, 5); render(40); assert.equal(x.fo_street_get(GET.exhaustFits), 0); assert.equal(x.fo_street_get(GET.exhaust), 0, 'a two-stroke keeps its own pipe');
 
 reset(0, true); x.fo_street_set(KEYS.brakeBoost, 1); x.fo_shift(1); x.fo_pedals(1, 0, 0); render(850); x.fo_pedals(1, 1, 0); render(350); assert.equal(x.fo_street_get(20), 1); assert.ok(x.fo_boost() > 0.1);
 reset(0, true); x.fo_street_set(KEYS.rollAls, 1); x.fo_street_set(KEYS.rollRpm, 3500); x.fo_shift(1); x.fo_pedals(1, 0, 0); render(850); const speed = x.fo_kmh(); x.fo_pedals(1, 1, 0); render(400); assert.equal(x.fo_street_get(13), 1); assert.ok(Math.abs(x.fo_kmh() - speed) < 25);
