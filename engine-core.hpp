@@ -3494,12 +3494,12 @@ private:
 // =============================================================================
 //  8. TRAFFIC: the cars on the road around you (terminal and web)
 // =============================================================================
-//  One straight highway, in metres and seconds. You drive in the middle of three
-//  lanes and the engine simulation sets your speed. Every other car has a
+//  One straight highway, in metres and seconds. You start in the middle of three
+//  lanes and can change lane; the engine simulation sets your speed. Every car has a
 //  character (commuter, truck, sport or police) and follows the car in front with
-//  the Intelligent Driver Model (IDM). A car changes lane when held up, but only
-//  when the gaps on both sides are safe. Trucks keep right; sport cars pass on the
-//  left. Now and then a sport or commuter car rolls up beside you for a race, and
+//  the Intelligent Driver Model (IDM). It changes lane by the MOBIL rule: only if it
+//  gains more than it costs the cars behind, only when the gaps are safe, and after
+//  signalling. Trucks keep right, sport cars pass on the left, slower cars move over. Now and then a sport or commuter car rolls up beside you for a race, and
 //  if you stay over the limit a police car comes up behind you. Nothing here
 //  touches the engine. The cars' engines are tone models (one per car type, from
 //  its cylinders and rev range), not the full simulation: sixteen full engines
@@ -3507,7 +3507,7 @@ private:
 
 constexpr double TR_CAR_LEN  = 4.5;           // metres, bumper to bumper
 constexpr int    TR_LANES    = 3;             // lane 0 is the left (passing) lane
-constexpr int    TR_ME_LANE  = 1;             // you drive in the middle lane
+constexpr int    TR_ME_LANE  = 1;             // you start in the middle lane
 constexpr int    TR_TARGET   = 16;            // cars kept around you
 constexpr double TR_RANGE    = 230.0;         // cars further away than this leave
 constexpr double TR_HEAR     = 170.0;         // cars further away than this are silent
@@ -3534,6 +3534,12 @@ struct TrafficCar {
     double bright = 2200;   // exhaust brightness, Hz
     bool   racer  = false;  // in a race with you
     bool   lights = false;  // police lights and siren on
+    int    signal = 0;      // indicator: -1 left, +1 right
+    double sigT   = 0;      // seconds before the signalled move
+    double think  = 1;      // seconds to the next lane decision
+    double horn   = 0, honkCD = 0;
+    int    from   = -1;     // the lane it just left,
+    double settle = 0;      // and how long it is slow to go back
     bool braking() const { return acc < -3.0; }
 };
 
@@ -3550,6 +3556,8 @@ struct TrafficVoice {
     double kmh    = 0;      // tyre hiss
     bool   racer  = false;
     bool   siren  = false;
+    bool   horn   = false;
+    bool   truck  = false;
 };
 
 // Races and police, for the screen and the sound.
@@ -3571,6 +3579,11 @@ public:
     int    crashes = 0;
     double flash = 0;       // seconds left to show CRASH
     bool   touching = false;
+    int    meLane = TR_ME_LANE;
+    double meLat  = TR_ME_LANE;   // where you are drawn (eases to your lane)
+    double score = 0, comboT = 0;
+    int    combo = 0, nearMisses = 0, overtakes = 0;
+    double pass = 0;       // this step a car went by: strength 0..1, negative on your left
     std::vector<TrafficCar> cars;
     TrafficStatus st;
 
@@ -3579,6 +3592,8 @@ public:
         cars.clear();
         meX = meV = trip = flash = spawnT = 0;
         crashes = 0; touching = false; nextId = 1;
+        meLane = TR_ME_LANE; meLat = TR_ME_LANE;
+        score = comboT = pass = 0; combo = nearMisses = overtakes = 0;
         st = TrafficStatus();
         raceCD = range(25, 60); policeCD = range(60, 120);
         speedT = resultT = raceStill = policeT = 0;
@@ -3592,6 +3607,19 @@ public:
         }
     }
 
+    // Your lane change, -1 left or +1 right. Moving into a car beside you is a side-swipe:
+    // it counts as a crash and you stay put. Pulling out late from behind one scores.
+    bool steer(int dir) {
+        const int to = meLane + (dir < 0 ? -1 : 1);
+        if (dir == 0 || to < 0 || to >= TR_LANES) return false;
+        for (const TrafficCar& c : cars)
+            if (c.lane == to && std::fabs(c.x - meX) < TR_CAR_LEN) { ++crashes; flash = 2.5; combo = 0; return false; }
+        const Ahead a = ahead(meLane, meX, -1, false);
+        if (a.found && a.gap < 9.0 && meV - a.v > 5.0) nearMiss();
+        meLane = to;
+        return true;
+    }
+
     // Advances the road by dt seconds with your speed at kmh. Returns true when
     // you have just hit the car in front.
     bool step(double dt, double kmh) {
@@ -3599,6 +3627,11 @@ public:
         meV = std::max(0.0, kmh / 3.6);
         meX += meV * dt;
         trip += meV * dt;
+        pass = 0;
+        meLat += clampd(meLane - meLat, -3.0 * dt, 3.0 * dt);
+        comboT = std::max(0.0, comboT - dt);
+        if (comboT <= 0) combo = 0;
+        if (meV > 22) score += meV * dt * (meV > TR_LIMIT ? 2 : 1);
         speedT = meV > TR_LIMIT + 0.3 ? speedT + dt : std::max(0.0, speedT - dt);
         events(dt);
 
@@ -3609,11 +3642,19 @@ public:
             const double dv = a.found ? c.v - a.v : 0.0;
             const double want = c.vRace > 0 ? c.vRace : c.v0;
             c.acc = clampd(idm(c.v, want, a.found ? a.gap : 1e9, dv, c.accel, c.tGap), -9.0, 2.5);
+            c.horn = std::max(0.0, c.horn - dt); c.honkCD = std::max(0.0, c.honkCD - dt);
+            if (a.isMe && c.acc < -3.5 && c.honkCD <= 0 && c.kind != CAR_POLICE) { c.horn = 0.7; c.honkCD = 6; }   // you cut them up
         }
         // 2. everyone moves
         for (TrafficCar& c : cars) {
+            const double before = c.x - (meX - meV * dt);
             c.v = std::max(0.0, c.v + c.acc * dt);
             c.x += c.v * dt;
+            const double now = c.x - meX;
+            if (c.lane != meLane && (before > 0) != (now > 0) && std::fabs(before) < 20 && std::fabs(meV - c.v) > 3) {   // alongside
+                pass = clampd(std::fabs(meV - c.v) / 20.0, 0.15, 1) * (c.lane < meLane ? -1 : 1);
+                if (before > 0) { ++overtakes; score += 100 * (1 + combo); }
+            }
         }
         // 3. no car drives through the one in front
         for (size_t i = 0; i < cars.size(); ++i) {
@@ -3621,34 +3662,17 @@ public:
             if (a.found && a.gap < 0) { cars[i].x = a.x - TR_CAR_LEN; cars[i].v = std::min(cars[i].v, a.v); }
         }
         // 4. you against the car in front: a wall, and a crash when you first touch it
-        const Ahead m = ahead(TR_ME_LANE, meX, -1, false);
+        const Ahead m = ahead(meLane, meX, -1, false);
         const bool hit = m.found && m.gap < 0;
         if (hit) meX = m.x - TR_CAR_LEN;
         const bool crashedNow = hit && !touching;
-        if (crashedNow) { ++crashes; flash = 2.5; }
+        if (crashedNow) { ++crashes; flash = 2.5; combo = 0; }
         touching = hit;
         flash = std::max(0.0, flash - dt);
 
-        // 5. drawn lanes ease over; held-up cars look for a safe gap to change lane
+        // 5. drawn lanes ease over; drivers decide, signal, then move
         for (TrafficCar& c : cars) c.lat += clampd(c.lane - c.lat, -1.5 * dt, 1.5 * dt);
-        for (size_t i = 0; i < cars.size(); ++i) {
-            TrafficCar& c = cars[i];
-            if (c.racer || std::fabs(c.lat - c.lane) > 0.01) continue;   // racers hold their lane
-            int to = c.lane;
-            if (c.kind == CAR_POLICE) {
-                if (st.police != 3) continue;                           // police leaving: get out of your way
-                to = c.lane + (rng.uni() < 0.5 ? -1 : 1);
-            } else {
-                if (rng.uni() > 0.25 * dt) continue;                    // about once every 4 s
-                const Ahead a = ahead(c.lane, c.x, static_cast<int>(i), true);
-                if (!a.found || a.gap > 35 || a.v > c.v0 - 2) continue; // only when held up
-                if (c.kind == CAR_TRUCK) to = c.lane + 1;               // trucks only pull right
-                else if (c.kind == CAR_SPORT) to = c.lane - 1;          // sport cars pass on the left
-                else to = c.lane + (rng.uni() < 0.5 ? -1 : 1);
-            }
-            if (to < 0 || to >= TR_LANES || !gapOk(to, c.x, c.v, static_cast<int>(i))) continue;
-            c.lane = to;
-        }
+        for (size_t i = 0; i < cars.size(); ++i) drive(cars[i], static_cast<int>(i), dt);
 
         // 6. cars that fall far behind leave, and new ones join at the edges
         cars.erase(std::remove_if(cars.begin(), cars.end(),
@@ -3675,16 +3699,21 @@ public:
             if (std::fabs(d) > TR_HEAR) continue;
             TrafficVoice vc;
             vc.id = c.id; vc.dist = d; vc.cyl = c.cyl; vc.bright = c.bright;
-            vc.pan = clampd((c.lat - TR_ME_LANE) * 0.8, -0.8, 0.8);
+            vc.pan = clampd((c.lat - meLat) * 0.8, -0.8, 0.8);
             vc.kmh = c.v * 3.6;
-            vc.rpm = c.idle + (c.redline - c.idle) * clampd(vc.kmh / c.top, 0, 1);
+            // five make-believe gears: the revs climb and drop as a car gathers speed
+            const double g = clampd(vc.kmh / c.top, 0, 1) * 5, in = g >= 5 ? 1 : g - std::floor(g);
+            vc.rpm = c.idle + (c.redline - c.idle) * (g < 1 ? 0.75 * in : 0.40 + 0.40 * in);
             const double away = (c.v - meV) * (d >= 0 ? 1 : -1);      // > 0: moving away from you
             vc.rate = clampd(343.0 / (343.0 + away), 0.85, 1.18);
             vc.gain = clampd(8.0 / std::sqrt(d * d + 16.0), 0, 1) * (d < 0 ? 0.7 : 1.0);   // behind is quieter
             if (c.kind == CAR_TRUCK) vc.gain *= 1.2;
+            vc.gain *= 1.0 + 0.2 * clampd(c.acc, 0, 1.5);       // pulling hard is louder
             if (c.racer) vc.gain *= 1.2;
             vc.racer = c.racer;
             vc.siren = c.lights;
+            vc.horn = c.horn > 0;
+            vc.truck = c.kind == CAR_TRUCK;
             out.push_back(vc);
         }
         std::sort(out.begin(), out.end(), [](const TrafficVoice& a, const TrafficVoice& b) {
@@ -3694,7 +3723,7 @@ public:
     }
 
     // Car in this lane nearest ahead of x. Car `self` is skipped; you count if includeMe.
-    struct Ahead { bool found = false; double gap = 1e9, x = 0, v = 0; };
+    struct Ahead { bool found = false; double gap = 1e9, x = 0, v = 0; bool isMe = false; };
     Ahead ahead(int lane, double x, int self, bool includeMe) const {
         Ahead r;
         auto take = [&](double cx, double cv) {
@@ -3702,9 +3731,13 @@ public:
             const double gap = cx - x - TR_CAR_LEN;
             if (!r.found || gap < r.gap) { r.found = true; r.gap = gap; r.x = cx; r.v = cv; }
         };
-        if (includeMe && lane == TR_ME_LANE) take(meX, meV);
         for (size_t i = 0; i < cars.size(); ++i)
             if (static_cast<int>(i) != self && cars[i].lane == lane) take(cars[i].x, cars[i].v);
+        if (includeMe && lane == meLane) {
+            const double before = r.gap;
+            take(meX, meV);
+            r.isMe = r.gap < before;
+        }
         return r;
     }
 
@@ -3718,6 +3751,82 @@ private:
     int    lastRace = -1, raceId = -1, policeId = -1;
 
     double range(double a, double b) { return a + (b - a) * rng.uni(); }
+
+    void nearMiss() { ++nearMisses; combo = std::min(combo + 1, 9); comboT = 6; score += 250 * combo; }
+
+    // The car (or you) nearest behind x in a lane.
+    struct Behind { bool found = false; double x = 0, v = 0, v0 = 30, accel = 2, tGap = 1.2; };
+    Behind behind(int lane, double x, int self) const {
+        Behind r;
+        for (size_t i = 0; i < cars.size(); ++i) {
+            const TrafficCar& c = cars[i];
+            if (static_cast<int>(i) == self || c.lane != lane || c.x > x || (r.found && c.x <= r.x)) continue;
+            r.found = true; r.x = c.x; r.v = c.v; r.v0 = c.vRace > 0 ? c.vRace : c.v0; r.accel = c.accel; r.tGap = c.tGap;
+        }
+        if (lane == meLane && meX <= x && (!r.found || meX > r.x)) { r = Behind(); r.found = true; r.x = meX; r.v = meV; r.v0 = std::max(meV, 30.0); }
+        return r;
+    }
+    static double follow(double v, double v0, double gap, double lv, double a, double T) {
+        return clampd(idm(v, v0, gap, v - lv, a, T), -9.0, 2.5);
+    }
+
+    // MOBIL: what moving to lane `to` is worth to car c, in m/s^2; very negative if unsafe.
+    double worth(const TrafficCar& c, int self, int to) const {
+        const double want = c.vRace > 0 ? c.vRace : c.v0;
+        const Ahead now = ahead(c.lane, c.x, self, true), next = ahead(to, c.x, self, true);
+        const double mine = follow(c.v, want, next.found ? next.gap : 1e9, next.found ? next.v : c.v, c.accel, c.tGap)
+                          - follow(c.v, want, now.found ? now.gap : 1e9, now.found ? now.v : c.v, c.accel, c.tGap);
+        double others = 0;
+        const Behind nf = behind(to, c.x, self);
+        if (nf.found) {
+            const double after = follow(nf.v, nf.v0, c.x - nf.x - TR_CAR_LEN, c.v, nf.accel, nf.tGap);
+            if (after < -4.0) return -1e9;                           // never make anyone brake hard
+            const Ahead was = ahead(to, nf.x, self, false);
+            others += after - follow(nf.v, nf.v0, was.found ? was.x - nf.x - TR_CAR_LEN : 1e9, was.found ? was.v : nf.v, nf.accel, nf.tGap);
+        }
+        const Behind of = behind(c.lane, c.x, self);
+        if (of.found) others += follow(of.v, of.v0, now.found ? now.x - of.x - TR_CAR_LEN : 1e9, now.found ? now.v : of.v, of.accel, of.tGap)
+                              - follow(of.v, of.v0, c.x - of.x - TR_CAR_LEN, c.v, of.accel, of.tGap);
+        const double polite = c.racer ? 0.0 : (c.kind == CAR_SPORT ? 0.15 : 0.4);
+        double bias = 0;
+        if (c.kind == CAR_SPORT && to < c.lane && mine > 0.2) bias = 0.15;           // pass on the left
+        else if (!c.racer && c.v > 8) bias = to > c.lane ? 0.3 : -0.2;               // otherwise keep right
+        if (!c.racer && to > c.lane && of.found && of.v - c.v > 4 && c.x - of.x < 40) bias += 0.8;   // let the faster one by
+        return mine + polite * others + bias;
+    }
+
+    void drive(TrafficCar& c, int self, double dt) {
+        auto allowed = [&](int to) {
+            if (to < 0 || to >= TR_LANES || (c.kind == CAR_TRUCK && to == 0) || !gapOk(to, c.x, c.v, self)) return false;
+            const Ahead n = ahead(to, c.x, self, true);      // and never pull in where you would have to stand on the brakes
+            return !n.found || follow(c.v, c.vRace > 0 ? c.vRace : c.v0, n.gap, n.v, c.accel, c.tGap) > -3.5;
+        };
+        if (c.signal) {                                                  // indicating: move when the time is up
+            c.sigT -= dt;
+            if (c.sigT > 0) return;
+            if (allowed(c.lane + c.signal)) { c.from = c.lane; c.lane += c.signal; c.settle = 8; }
+            c.signal = 0; c.think = c.racer ? 0.6 : range(2.0, 4.0);
+            return;
+        }
+        c.think -= dt; c.settle = std::max(0.0, c.settle - dt);
+        if (c.think > 0 || std::fabs(c.lat - c.lane) > 0.01) return;   // stopped cars pull around too
+        c.think = c.racer ? 0.2 : range(0.5, 1.1);
+        const Ahead lead = ahead(c.lane, c.x, self, true);
+        if (c.v < 8 && lead.gap > 35) return;            // crawling with nothing close in front: stay put
+        int move = 0;
+        if (c.kind == CAR_POLICE) {                                      // follow your lane; leaving, get out of it
+            const int dir = st.police == 3 ? (meLane == 0 ? 1 : -1) * (c.lane == meLane ? 1 : 0) : (meLane > c.lane) - (meLane < c.lane);
+            if (dir && allowed(c.lane + dir)) move = dir;
+        } else {
+            double best = 0.25;                                          // not worth moving for less
+            for (int dir = -1; dir <= 1; dir += 2) {
+                if (!allowed(c.lane + dir) || (c.kind == CAR_TRUCK && dir < 0)) continue;
+                const double w = worth(c, self, c.lane + dir);
+                if (w > best && (c.settle <= 0 || c.lane + dir != c.from || w > 1.5)) { best = w; move = dir; }
+            }
+        }
+        if (move) { c.signal = move; c.sigT = c.racer ? 0.25 : 0.8; }
+    }
     int pickLane(int kind) {
         const int lane = std::min(TR_LANES - 1, static_cast<int>(rng.uni() * TR_LANES));
         return (kind == CAR_TRUCK && lane == 0) ? 1 : lane;     // trucks never start in the passing lane
@@ -3734,7 +3843,7 @@ private:
 
     // No car, and you, within 20 m of x in that lane (self is ignored).
     bool laneClear(int lane, double x, int self) const {
-        if (lane == TR_ME_LANE && std::fabs(meX - x) < 20) return false;
+        if (lane == meLane && std::fabs(meX - x) < 20) return false;
         for (size_t i = 0; i < cars.size(); ++i)
             if (static_cast<int>(i) != self && cars[i].lane == lane && std::fabs(cars[i].x - x) < 20) return false;
         return true;
@@ -3748,7 +3857,7 @@ private:
             if (d > 0) return d - TR_CAR_LEN >= 12.0;
             return -d - TR_CAR_LEN >= 10.0 + std::max(0.0, cv - v) * 1.5;
         };
-        if (lane == TR_ME_LANE && !fits(meX, meV)) return false;
+        if (lane == meLane && !fits(meX, meV)) return false;
         for (size_t i = 0; i < cars.size(); ++i)
             if (static_cast<int>(i) != self && cars[i].lane == lane && !fits(cars[i].x, cars[i].v)) return false;
         return true;
@@ -3838,9 +3947,9 @@ private:
         for (int k = 0; k < n; ++k) {
             TrafficCar& c = cars[static_cast<size_t>((first + k) % n)];
             if (c.id == lastRace || c.kind == CAR_TRUCK || c.kind == CAR_POLICE) continue;
-            if (std::abs(c.lane - TR_ME_LANE) != 1 || std::fabs(c.x - meX) > 60) continue;
+            if (std::abs(c.lane - meLane) != 1 || std::fabs(c.x - meX) > 60) continue;
             c.vRace = clampd(meV * range(0.97, 1.06) + 2.0, 18.0, 52.0);
-            c.racer = true;
+            c.racer = true; c.tGap = 0.8; c.think = 3.0;
             raceId = c.id; lastRace = c.id;
             raceMe0 = meX; raceThem0 = c.x; raceStill = 0; raceCrashes = crashes;
             st.race = 1; st.raceGo = 3.0; st.raceMe = st.raceThem = 0;
@@ -3855,8 +3964,8 @@ private:
 
     void spawnPolice() {
         const double x = meX - range(150, 180);
-        if (!laneClear(TR_ME_LANE, x, -1)) return;
-        spawn(x, TR_ME_LANE, CAR_POLICE);
+        if (!laneClear(meLane, x, -1)) return;
+        spawn(x, meLane, CAR_POLICE);
         policeId = cars.back().id;
         st.police = 1;
     }
@@ -3886,6 +3995,7 @@ public:
         for (const TrafficVoice& vc : vs) {
             Osc& o = osc[static_cast<size_t>(vc.id) % osc.size()];
             const double f0 = vc.rpm / 60.0 * (vc.cyl / 2.0) * vc.rate;   // firing rate, four-stroke
+            if (o.id != vc.id) { o.id = vc.id; o.f = f0; o.g = 0; }        // a new car fades in
             const double angle = (vc.pan + 1) * PI / 4;
             const double gl = std::cos(angle), gr = std::sin(angle);
             o.tone.set(std::max(700.0, vc.dist < 0 ? vc.bright * 0.35 : vc.bright), RATE);
@@ -3893,13 +4003,14 @@ public:
             const double hissAmp = 0.03 * clampd(vc.kmh / 120.0, 0, 1);
             for (int n = 0; n < frames; ++n) {
                 double s = 0;
+                o.f += (f0 - o.f) * 0.0015; o.g += (vc.gain - o.g) * 0.002;   // glide: no zips or clicks
                 for (int h = 0; h < 4; ++h) {
-                    o.ph[h] += 2 * PI * f0 * (h + 1) / RATE;
+                    o.ph[h] += 2 * PI * o.f * (h + 1) / RATE;
                     if (o.ph[h] >= 2 * PI) o.ph[h] -= 2 * PI;
                     s += AMP[h] * std::sin(o.ph[h]);
                 }
                 s += hissAmp * o.hiss.lp(rng.bi());
-                s = o.tone.lp(s) * vc.gain * 0.16;
+                s = o.tone.lp(s) * o.g * 0.16;
                 if (vc.siren) {                                    // wail: 680..1200 Hz, about 1.1 Hz
                     o.sw += 2 * PI * 1.1 / RATE;
                     if (o.sw >= 2 * PI) o.sw -= 2 * PI;
@@ -3908,9 +4019,31 @@ public:
                     if (o.sph >= 2 * PI) o.sph -= 2 * PI;
                     s += 0.2 * std::sin(o.sph) * vc.gain;
                 }
+                if (vc.horn) {                                     // two notes; a truck's sit low
+                    o.h1 += 2 * PI * (vc.truck ? 185.0 : 420.0) * vc.rate / RATE;
+                    o.h2 += 2 * PI * (vc.truck ? 233.0 : 500.0) * vc.rate / RATE;
+                    if (o.h1 >= 2 * PI) o.h1 -= 2 * PI;
+                    if (o.h2 >= 2 * PI) o.h2 -= 2 * PI;
+                    s += (std::tanh(3 * std::sin(o.h1)) + std::tanh(3 * std::sin(o.h2))) * vc.gain * 0.07;
+                }
                 out[2 * n]     = softClip(out[2 * n] + s * gl);
                 out[2 * n + 1] = softClip(out[2 * n + 1] + s * gr);
             }
+        }
+        for (int n = 0; n < frames && passT > 0; ++n) {             // the rush of air as a car goes by
+            const double e = std::sin(PI * (1 - passT / 0.45));
+            double w = passA.lp(rng.bi()); w -= passB.lp(w);
+            const double s = w * e * e * passGain * 0.35;
+            out[2 * n]     = softClip(out[2 * n] + s * passL);
+            out[2 * n + 1] = softClip(out[2 * n + 1] + s * passR);
+            passT -= 1.0 / RATE;
+        }
+        for (int n = 0; n < frames && chimeT > 0; ++n) {            // near miss: a quick rising blip
+            chimePh += 2 * PI * (chimeT > 0.07 ? 880.0 : 1320.0) / RATE;
+            const double s = std::sin(chimePh) * 0.08 * clampd(chimeT * 30, 0, 1);
+            out[2 * n]     = softClip(out[2 * n] + s);
+            out[2 * n + 1] = softClip(out[2 * n + 1] + s);
+            chimeT -= 1.0 / RATE;
         }
         if (crashT > 0) {                                           // low thud with a burst of noise
             for (int n = 0; n < frames && crashT > 0; ++n) {
@@ -3925,13 +4058,20 @@ public:
     }
 
     void crash() { crashT = 0.6; crashNoise.set(800.0, RATE); }
+    void chime() { chimeT = 0.14; }
+    void pass(double p) {      // Traffic::pass
+        passT = 0.45; passGain = std::fabs(p); passL = p < 0 ? 1.0 : 0.35; passR = p < 0 ? 0.35 : 1.0;
+        passA.set(2600.0, RATE); passB.set(350.0, RATE);
+    }
 
 private:
-    struct Osc { double ph[4] = {0, 0, 0, 0}; double sw = 0, sph = 0; OnePole tone, hiss; };
+    struct Osc { double ph[4] = {0, 0, 0, 0}; double sw = 0, sph = 0, h1 = 0, h2 = 0, f = 0, g = 0; int id = -1; OnePole tone, hiss; };
     std::array<Osc, 32> osc;
     Rng rng;
     double crashT = 0, crashPh = 0;
     OnePole crashNoise;
+    double passT = 0, passGain = 0, passL = 0, passR = 0, chimeT = 0, chimePh = 0;
+    OnePole passA, passB;
 
     static float softClip(double v) {
         const double a = std::fabs(v);

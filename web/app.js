@@ -14,6 +14,7 @@ import { FoEngineRenderer, LiftTracker, LAYER_DEFAULTS, telemetry, wavBlob } fro
 import { cachedFetch, offlineReady } from './cache.js';
 import { StreetThreads, simdSupported } from './street-threads.js';
 import { StreetRace, KEYS, GET, MODES, TIRES, EXHAUSTS, SURFACES, LADDER, ladderRival, raceName, formatSplits, raceRule, raceTarget, isStanding, isTimed } from './street.js';
+import { drawRoad, statusLine, scoreLine } from './highway.js';
 import { FiringHaptics } from './haptics.js';
 import { TunePage } from './tune.js';
 import * as garage from './garage.js';
@@ -26,6 +27,7 @@ const els = {
   ignBtn: $('ignBtn'), vol: $('vol'), startBtn: $('startBtn'),
   raceBtn: $('raceBtn'), racePanel: $('racePanel'), raceInfo: $('raceInfo'),
   raceGo: $('raceGo'), raceAgain: $('raceAgain'), raceNew: $('raceNew'), raceExit: $('raceExit'), raceChute: $('raceChute'), raceShutdown: $('raceShutdown'), raceStage: $('raceStage'), raceHonk: $('raceHonk'), raceSplits: $('raceSplits'), raceLive: $('raceLive'), raceRival: $('raceRival'), raceProgress: $('raceProgress'), racePlayerBar: $('racePlayerBar'), raceAiBar: $('raceAiBar'), racePlayerProgress: $('racePlayerProgress'), raceAiProgress: $('raceAiProgress'),
+  roadBtn: $('roadBtn'), roadPanel: $('roadPanel'), road: $('road'), roadStatus: $('roadStatus'), roadScore: $('roadScore'), laneL: $('laneL'), laneR: $('laneR'),
   streetBtn: $('streetBtn'), streetPanel: $('streetPanel'), twoStepBtn: $('twoStepBtn'), launchDown: $('launchDown'), launchUp: $('launchUp'), launchValue: $('launchValue'),
   transbrakeBtn: $('transbrakeBtn'), gearBoostBtn: $('gearBoostBtn'), alsBtn: $('alsBtn'), rollAlsBtn: $('rollAlsBtn'), rollRpmDown: $('rollRpmDown'), rollRpmUp: $('rollRpmUp'), rollRpmValue: $('rollRpmValue'), brakeBoostBtn: $('brakeBoostBtn'), windowBtn: $('windowBtn'),
   tireBtn: $('tireBtn'), surfaceBtn: $('surfaceBtn'), cornerBtn: $('cornerBtn'), chuteBtn: $('chuteBtn'), nosArmBtn: $('nosArmBtn'), nosSprayBtn: $('nosSprayBtn'), nosPurgeBtn: $('nosPurgeBtn'), nosRefillBtn: $('nosRefillBtn'), misfireBtn: $('misfireBtn'), feelReadout: $('feelReadout'), streetReadout: $('streetReadout'),
@@ -65,8 +67,35 @@ function panelScroll(panel) {
   els.workspace.scrollTop = top;
 }
 function panelHome() { if (mobileLayout.matches) els.workspace.scrollTop = 0; }
-function panelHints() { if (!mobileLayout.matches) return; for (const panel of [els.audioPanel, els.streetPanel, els.racePanel, els.tunePanel]) if (!panel.hidden) panel.dataset.scrollable = String(panel.scrollHeight > els.workspace.clientHeight); }
-function setPanel(button, panel, open) { panel.hidden = !open; button.classList.toggle('on', open); button.setAttribute('aria-expanded', String(open)); els.workspace.classList.toggle('has-panel', !els.audioPanel.hidden || !els.streetPanel.hidden || !els.racePanel.hidden || !els.tunePanel.hidden); if (open) { panelScroll(panel); panelHints(); } else panelHome(); }
+function panelHints() { if (!mobileLayout.matches) return; for (const panel of [els.audioPanel, els.streetPanel, els.racePanel, els.tunePanel, els.roadPanel]) if (!panel.hidden) panel.dataset.scrollable = String(panel.scrollHeight > els.workspace.clientHeight); }
+function setPanel(button, panel, open) { panel.hidden = !open; button.classList.toggle('on', open); button.setAttribute('aria-expanded', String(open)); els.workspace.classList.toggle('has-panel', !els.audioPanel.hidden || !els.streetPanel.hidden || !els.racePanel.hidden || !els.tunePanel.hidden || !els.roadPanel.hidden); if (open) { panelScroll(panel); panelHints(); } else panelHome(); }
+// --- highway traffic: the core moves the cars; this draws them ----------------
+let roadOn = false, roadSeen = null;
+function drawHighway() {
+  const s = workletOk ? telem.road : (fallbackRenderer ? fallbackRenderer.road() : null);
+  if (!s || s === roadSeen) return; roadSeen = s;
+  putText(els.road, drawRoad(s)); putText(els.roadStatus, statusLine(s)); putText(els.roadScore, scoreLine(s));
+  els.roadStatus.classList.toggle('alert', s.flash > 0 || s.status[5] === 2);
+}
+function setHighway(on) {
+  if (on === roadOn) return; roadOn = on; roadSeen = null; telem.road = null;
+  els.workspace.scrollTop = 0;
+  if (on) { for (const [btn, panel] of [[els.audioBtn, els.audioPanel], [els.streetBtn, els.streetPanel], [els.tuneBtn, els.tunePanel]]) setPanel(btn, panel, false); }
+  const seed = (Date.now() >>> 0) || 1;
+  if (workletOk) ctl({ t: 'traffic', on: on ? 1 : 0, seed }); else if (ex) ex.fo_traffic_on(on ? 1 : 0, seed);
+  setPanel(els.roadBtn, els.roadPanel, on); panelHome();
+}
+function steer(d) { if (!roadOn) return; if (workletOk) ctl({ t: 'steer', d }); else ex.fo_traffic_steer(d); }
+els.roadBtn.addEventListener('click', async () => {
+  if (roadOn) { setHighway(false); return; } if (!ex) return;
+  if (!actx) await startAudio(); if (!actx) return;
+  if (race) raceExit(); stopShow(); setHighway(true);
+  if ((workletOk ? telem.gear : ex.fo_gear()) === 0 && autoOn) { if (workletOk) ctl({ t: 'shift', d: 1 }); else ex.fo_shift(1); }
+});
+for (const [el, d] of [[els.laneL, -1], [els.laneR, 1]]) {
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); steer(d); });   // on touch down, so it works with GAS held
+  el.addEventListener('click', (e) => { if (e.detail === 0) steer(d); });         // keyboard activation
+}
 function recordStatus(text) { els.recordStatus.textContent = text; els.mobileStatus.textContent = text; panelHints(); }
 function raceLive(text) { els.raceLive.textContent = text; }
 const GB_NAMES = ['MANUAL', 'AUTOMATIC', 'DCT', 'SEQUENTIAL', 'CVT'];
@@ -194,6 +223,7 @@ function updateHud() {
   const t = workletOk ? telem : (fallbackRenderer ? fallbackRenderer.telemetry() : telemetry(ex, race ? race.gap || 0 : 0));
   const shift = g > 0 && g < (ex.fo_gears ? ex.fo_gears() : 0) && rpm >= redline * (ex.fo_spec_info && ex.fo_spec_info(0) ? ex.fo_spec_info(15) - 0.04 : 0.93);
   els.shiftLamp.classList.toggle('on', shift); putAttr(els.shiftLamp, 'aria-hidden', String(!shift)); setData($('dash'), 'shift', shift);
+  if (roadOn) drawHighway();
   if (++hudTick % 4) { if (threads) threads.setTelemetry(t); return; }  // datasets/readouts ~8 Hz, meters every tick
   setData($('dash'), 'limiterTarget', String(Math.round(t.limiterTarget || 0))); setData($('dash'), 'cutCount', String(t.cutCount || 0)); setData($('dash'), 'cutRate', String(t.cutRate || 0)); setData($('dash'), 'converterSlip', (t.converterSlip || 0).toFixed(3)); setData($('dash'), 'shiftProgress', (t.shiftProgress || 0).toFixed(3)); setData($('dash'), 'rattle', (t.rattle || 0).toFixed(3)); setData($('dash'), 'drone', (t.drone || 0).toFixed(3));
   setData($('dash'), 'throttle', (t.throttle || 0).toFixed(3)); setData($('dash'), 'boost', (t.boost || 0).toFixed(3));
@@ -458,7 +488,9 @@ els.twoStepBtn.addEventListener('click', () => streetToggle('two', els.twoStepBt
 els.launchDown.addEventListener('click', () => launchChange(-100)); els.launchUp.addEventListener('click', () => launchChange(100));
 function rollChange(d) { street.rollRpm = Math.max(1500, Math.min(redline * 0.95, street.rollRpm + d)); ctlStreet(KEYS.rollRpm, street.rollRpm); els.rollRpmValue.textContent = `${Math.round(street.rollRpm)} RPM`; }
 els.rollRpmDown.addEventListener('click', () => rollChange(-100)); els.rollRpmUp.addEventListener('click', () => rollChange(100));
+els.streetBtn.addEventListener('click', () => setHighway(false));
 els.streetBtn.addEventListener('click', () => setPanel(els.streetBtn, els.streetPanel, els.streetPanel.hidden));
+els.tuneBtn.addEventListener('click', () => setHighway(false));
 els.tuneBtn.addEventListener('click', () => { setPanel(els.tuneBtn, els.tunePanel, els.tunePanel.hidden); if (!els.tunePanel.hidden && tunePage) tunePage.tick(telem); });
 for (const [k, el] of [['als', els.alsBtn], ['rollAls', els.rollAlsBtn], ['brakeBoost', els.brakeBoostBtn], ['transbrake', els.transbrakeBtn], ['gearBoost', els.gearBoostBtn], ['window', els.windowBtn], ['chute', els.chuteBtn], ['nosArm', els.nosArmBtn], ['misfire', els.misfireBtn]]) el.addEventListener('click', () => streetToggle(k, el));
 function momentary(el, k) {
@@ -545,7 +577,7 @@ els.pickerRandom.addEventListener('click', () => {
 els.prevEng.addEventListener('click', () => stepEngine(-1));
 els.nextEng.addEventListener('click', () => stepEngine(1));
 els.startBtn.addEventListener('click', () => { if (ex && !actx) startAudio().catch((e) => { console.error('Audio start failed:', e.stack || e.message); recordStatus('Audio start failed'); }); });
-document.querySelectorAll('[data-close-panel]').forEach((b) => b.addEventListener('click', () => { if (b.dataset.closePanel === 'race') raceExit(); else if (b.dataset.closePanel === 'street') setPanel(els.streetBtn, els.streetPanel, false); else if (b.dataset.closePanel === 'tune') setPanel(els.tuneBtn, els.tunePanel, false); else setPanel(els.audioBtn, els.audioPanel, false); }));
+document.querySelectorAll('[data-close-panel]').forEach((b) => b.addEventListener('click', () => { if (b.dataset.closePanel === 'road') setHighway(false); else if (b.dataset.closePanel === 'race') raceExit(); else if (b.dataset.closePanel === 'street') setPanel(els.streetBtn, els.streetPanel, false); else if (b.dataset.closePanel === 'tune') setPanel(els.tuneBtn, els.tunePanel, false); else setPanel(els.audioBtn, els.audioPanel, false); }));
 
 // --- garage: favourites, sharing, rev show and what is remembered ------------
 function faveSync() { const on = faves.has(garage.carKey(currentIdx, names, builds)); putText(els.faveBtn, on ? '★ FAVE' : '☆ FAVE'); els.faveBtn.classList.toggle('on', on); els.faveBtn.setAttribute('aria-pressed', String(on)); }
@@ -611,6 +643,7 @@ function raceHud() {
   setData(els.racePanel, 'timer', race ? race.timer || 0 : 0); setData(els.racePanel, 'timerA', race ? race.timerA || 0 : 0); setData(els.racePanel, 'winner', race?.winner || '');
 }
 function raceSetup() {
+  setHighway(false);
   race = new StreetRace({ mode: raceMode, dist: raceDistance, now: performance.now() / 1000, level: ladder }); race.aiIdx = pickRival();
   setPanel(els.raceBtn, els.racePanel, true); els.racePanel.dataset.mode = raceMode; raceHud(); setLamps(-1); els.preBeam.classList.remove('on'); els.stageBeam.classList.remove('on'); els.raceSplits.textContent = ''; raceLive('');
   raceShowBtns(true, false, false, true); raceMatchup();
@@ -731,6 +764,7 @@ function setLayer(k) {
   const levels = [1, 0.5, 0], at = levels.indexOf(layerGains[k]); layerGains[k] = levels[(at + 1) % levels.length];
   layerLabels(); ctlSet('layers', layerGains);
 }
+els.audioBtn.addEventListener('click', () => setHighway(false));
 els.audioBtn.addEventListener('click', () => setPanel(els.audioBtn, els.audioPanel, els.audioPanel.hidden));
 document.querySelectorAll('[data-mic]').forEach((b) => b.addEventListener('click', () => setMic(b.dataset.mic)));
 document.querySelectorAll('[data-space]').forEach((b) => b.addEventListener('click', () => setSpace(b.dataset.space)));

@@ -217,6 +217,7 @@ export class FoEngineRenderer {
     this.size = 8192; this.mask = this.size - 1; this.left = new Float32Array(this.size); this.right = new Float32Array(this.size); this.rival = new Float32Array(this.size);
     this.readPos = 0; this.writePos = 0; this.gap = 0; this.block = block; this.maxBlock = Math.max(256, block); this.adaptive = block === 64;
     this.player = x.malloc(this.maxBlock * 2 * 4); this.ai = x.malloc(this.maxBlock * 4); this.layers = x.malloc(this.maxBlock * 3 * 4); this.wavePtr = x.fo_pulse_wave ? x.malloc(2048 * 4) : 0; this.cylinderPtr = x.fo_cylinder_info ? x.malloc(16 * 3 * 4) : 0;
+    this.traffic = x.fo_traffic_audio ? x.malloc(this.maxBlock * 2 * 4) : 0; this.roadPtr = x.fo_traffic_car ? x.malloc(9 * 4) : 0;
     this.mixed = [new Float32Array(1), new Float32Array(1)]; this.last = {}; this.lastFiring = 0; this.fired = false; this.precompute();
   }
   config(mic, gains, crackle) { this.mixer.config(mic, gains, crackle); }
@@ -238,13 +239,27 @@ export class FoEngineRenderer {
     const p = new Float32Array(x.memory.buffer, this.player, n * 2);
     const a = new Float32Array(x.memory.buffer, this.ai, n), l = new Float32Array(x.memory.buffer, this.layers, n * 3);
     this.last = this.telemetry(); this.mixer.telemetry(this.last, n / 48000); this.street.sync(this.last, n);
+    // Highway traffic moves on the audio clock and is mixed after your car's microphone.
+    let tr = null;
+    if (this.traffic) { x.fo_traffic_step(n / 48000); if (x.fo_traffic_count()) { x.fo_traffic_audio(this.traffic, n); tr = new Float32Array(x.memory.buffer, this.traffic, n * 2); } }
     if (this.last.firing !== this.lastFiring) { this.fired = this.lastFiring >= 0; this.lastFiring = this.last.firing; }
     for (let i = 0; i < n; i++) {
       this.mixer.process(p[i * 2], p[i * 2 + 1], l[i * 3], l[i * 3 + 1], l[i * 3 + 2], this.mixed, 0);
       this.street.process(this.mixed, 0, this.last, this.mixer.mic, this.mixer.crackle);
       const j = this.writePos++ & this.mask;
-      this.left[j] = this.mixed[0][0]; this.right[j] = this.mixed[1][0]; this.rival[j] = a[i];
+      this.left[j] = this.mixed[0][0] + (tr ? tr[i * 2] : 0); this.right[j] = this.mixed[1][0] + (tr ? tr[i * 2 + 1] : 0); this.rival[j] = a[i];
     }
+  }
+  // What the highway screen needs, or null when traffic is off.
+  road() {
+    const x = this.x, p = this.roadPtr, n = p && x.fo_traffic_count ? x.fo_traffic_count() : 0;
+    if (!n) return null;
+    const read = (len) => new Float32Array(x.memory.buffer, p, len);
+    const cars = Array.from({ length: n }, (_, i) => { x.fo_traffic_car(i, p); return Array.from(read(9)); });
+    x.fo_traffic_status(p); const status = Array.from(read(8));
+    x.fo_traffic_stats(p); const [crashes, , , flash] = read(4);
+    x.fo_traffic_score(p); const [score, combo, near, meLat] = read(4);
+    return { cars, status, crashes, flash, score, combo, near, meLat };
   }
   render(l, r, rival, frames) {
     this.fired = false;

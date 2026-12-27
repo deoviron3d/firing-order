@@ -96,15 +96,16 @@ In the program's folder, run `./firing-order` (just `firing-order` in the Window
 
 ## Traffic
 
-Press `Y` to swap the dashboard for a road seen from above. You drive in the middle lane; the other cars are around you, in all three lanes. Everything else still works: the gas, brake and gears, the engine sound, `F` to race. Press `Y` again to go back.
+Press `Y` to swap the dashboard for a road seen from above. You start in the middle of three lanes; `←` and `→` change lane (`N` and `P` still change engine). Everything else still works: the gas, brake and gears, the engine sound, `F` to race. Press `Y` again to go back.
 
+- **Score:** overtake cars, and pull out late from behind one for a near miss; near misses build a multiplier until you crash. Changing lane into a car beside you is a crash.
 - **Cars** have their own character. Commuters are most of the road; trucks keep right and never pass; sport cars pass on the left and sound sharper, even when they are only cruising.
-- **Following:** cars keep their distance from the car in front, brake for you, and change lane when held up, only when the gap is safe on both sides.
+- **Drivers:** cars keep their distance and brake for you. They change lane only when it is worth it and safe, signal first (`<` or `>`), move over for faster cars, pull around stopped ones, and honk if you cut them up. A racer weaves through traffic.
 - **Random races:** now and then a sport or commuter car in the next lane rolls up beside you. Three seconds to GO, then both cars race 400 m. The same car is never picked twice in a row, and the next race comes after a random wait.
 - **Police:** stay over 100 km/h for a few seconds and a police car may come up behind you with its lights and siren. Stop for three seconds within 25 seconds and it gives you a warning; keep going and you get a fine.
-- **Sound:** each car's engine note comes from its own cylinders and rev range and bends as it passes (the Doppler shift). You hear tyre hiss, the police siren, and the thud of a crash.
+- **Sound:** each car's engine note comes from its own cylinders and rev range and bends as it passes (the Doppler shift). You hear tyre hiss, horns, the rush of a car going by, the police siren, and the thud of a crash.
 
-The traffic runs on the same simulation core as the engines (`engine-core.hpp`, section 8), and the web core exports it too, but the web page does not show it. The cars' engines are tone models, not the full simulation: sixteen full engines would take more processing than the one you drive. The engine you drive is still the full simulation.
+The traffic runs on the same simulation core as the engines (`engine-core.hpp`, section 8), and the web core exports it too, and the web page shows it as **HIGHWAY**. The cars' engines are tone models, not the full simulation: sixteen full engines would take more processing than the one you drive. The engine you drive is still the full simulation.
 
 ## Write sound files
 

@@ -53,10 +53,12 @@ class FoProcessor extends AudioWorkletProcessor {
       case 'beep': x.fo_beep(m.hz, m.s); break;
       case 'thump': x.fo_thump(m.v); break;
       case 'whoosh': x.fo_whoosh(); break;
+      case 'traffic': x.fo_traffic_on(m.on, m.seed); break;
+      case 'steer': x.fo_traffic_steer(m.d); break;
     }
     if (m.t === 'select' || m.t === 'raceStart') this.telemetry();
   }
-  telemetry() { if (this.renderer) this.port.postMessage({ t: 'telemetry', ...this.renderer.telemetry(), processed: this.processed, lift: this.renderer.mixer.liftValue, bov: this.renderer.mixer.bovValue }); }
+  telemetry() { if (this.renderer) this.port.postMessage({ t: 'telemetry', ...this.renderer.telemetry(), road: this.renderer.road(), processed: this.processed, lift: this.renderer.mixer.liftValue, bov: this.renderer.mixer.bovValue }); }
   process(_inputs, outputs) {
     const out = outputs[0]; if (!out || !out[0]) return true;
     if (!this.ready) return true;

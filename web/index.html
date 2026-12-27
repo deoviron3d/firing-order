@@ -60,7 +60,13 @@
   .tog:disabled { opacity: .55; }
   .panel-head { display: none; }
   #racePanel { margin-top: 8px; order: 2; }
-  #racePanel[hidden], #streetPanel[hidden] { display: none; }
+  #racePanel[hidden], #streetPanel[hidden], #roadPanel[hidden] { display: none; }
+  #roadPanel { background: #000; border: 1px solid #555; padding: 8px; }
+  #workspace > #roadPanel { order: -1; }
+  .road-row { display: flex; gap: 6px; justify-content: center; align-items: stretch; } .road-row .tog { flex: 1; min-width: 44px; max-width: 90px; font-size: 20px; touch-action: none; }
+  #road { margin: 0; flex: none; min-height: 158px; font: 12px/1.1 ui-monospace, Menlo, Consolas, monospace; color: #d6d6d6; }
+  #roadStatus, #roadScore { margin: 4px 0; font-size: 11px; text-align: center; color: #d6d6d6; font-variant-numeric: tabular-nums; }
+  #roadStatus.alert { color: #ff4040; }
   #raceLights { display: flex; gap: 12px; justify-content: center; margin: 4px 0 6px; }
   #beams { display: flex; gap: 8px; justify-content: center; margin-top: 4px; }
   .beam { font-size: 10px; color: #737b8c; letter-spacing: .08em; }
@@ -202,7 +208,7 @@
     #toggles .tog { min-width: 0; }
     #volwrap { grid-column: 1 / -1; min-height: 44px; padding: 0 4px; }
     #vol { width: 100%; min-width: 0; height: 44px; margin: 0; }
-    #audioPanel, #streetPanel, #racePanel { flex: none; margin: 0; padding: 8px; order: 0; }
+    #audioPanel, #streetPanel, #racePanel, #roadPanel { flex: none; margin: 0; padding: 8px; order: 0; }
     .panel-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; min-height: 36px; margin: -4px -2px 4px 0; background: #1c1e24; color: #ffb000; font-size: 11px; font-weight: 800; letter-spacing: .1em; }
     #workspace [data-scrollable="true"] .panel-head > span::after { content: ' · SWIPE'; color: #9aa0b0; font-size: 9px; font-weight: 500; }
     .panel-close { flex: none; width: 44px; min-height: 44px; margin: -4px 0; border: 0; border-radius: 8px; background: transparent; color: #c9cedb; font-size: 22px; cursor: pointer; }
@@ -394,6 +400,7 @@
     <button id="exhaustSetup" class="tog" aria-label="Exhaust kit: straight pipe">STRAIGHT PIPE</button>
     <button id="raceBtn" class="tog" aria-expanded="false" aria-controls="racePanel">RACE</button>
     <button id="twoStepBtn" class="tog" aria-pressed="false">TWO-STEP 3500</button>
+    <button id="roadBtn" class="tog" aria-expanded="false" aria-controls="roadPanel">HIGHWAY</button>
     <button id="alsBtn" class="tog" aria-pressed="false">ANTI-LAG</button>
     <button id="streetBtn" class="tog" aria-expanded="false" aria-controls="streetPanel">STREET</button>
     <button id="tuneBtn" class="tog" aria-expanded="false" aria-controls="tunePanel">TUNE</button>
@@ -421,6 +428,13 @@
       <button class="tog on" data-layer="intake" data-label="INTAKE">INTAKE 100%</button><button class="tog on" data-layer="tick" data-label="TICK">TICK 100%</button><button class="tog on" data-layer="turbo" data-label="TURBO">TURBO 100%</button><button class="tog on" data-layer="supercharger" data-label="WHINE">WHINE 100%</button><button class="tog on" data-layer="rival" data-label="RIVAL" aria-pressed="true" title="Rival racer volume">RIVAL 150%</button>
     </div>
     <p id="audioStatus" aria-live="polite" data-state="SYNTH ONLY" data-player-synth="1" data-rival-synth="1" data-player-fit="synth" data-rival-fit="synth" data-player-pack="" data-rival-pack="" data-rival-state="OFF" title="Engine and component sounds are synthesized live">SYNTH ONLY</p><p id="perfStatus">PERFORMANCE: START SOUND</p><p id="recordStatus" aria-live="polite"></p>
+  </section>
+
+  <section id="roadPanel" hidden aria-label="Highway traffic">
+    <div class="panel-head"><span>HIGHWAY</span><button class="panel-close" data-close-panel="road" aria-label="Close highway">×</button></div>
+    <p id="roadStatus" aria-live="polite">Hold GAS to drive</p>
+    <div class="road-row"><button id="laneL" class="tog" aria-label="Change lane left">◀</button><pre id="road" aria-hidden="true"></pre><button id="laneR" class="tog" aria-label="Change lane right">▶</button></div>
+    <p id="roadScore"></p>
   </section>
 
   <section id="streetPanel" hidden aria-label="Street controls">
@@ -461,6 +475,7 @@
   <p class="hint">
     Hold GAS + BRAKE for launch control; TWO-STEP arms an adjustable limiter. Release BRAKE at green.
     ANTI-LAG bangs and keeps the boost up when you lift off the gas (petrol turbo cars).
+    HIGHWAY puts you in traffic: change lane, overtake to score, and watch for races and police.
     EXHAUST KIT swaps the car's own exhaust for the one named beside it; tap the name to change it.
     Every control works held down and with several fingers at once — hold +/− to run through the gears.
     Tap the engine name for 245 engines and 231 street builds, or ‹ › to flick through them.

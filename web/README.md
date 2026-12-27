@@ -58,6 +58,8 @@ worklet without threads. Older browsers retain the ScriptProcessor fallback.
 
 ## Street controls
 
+- **HIGHWAY** drives in the same traffic as the terminal: a text road, a ◀ and ▶
+  lane button, score, races and police. Closing it stops the traffic.
 - **TWO-STEP** is a mobile toggle: arm it, hold BRAKE + GAS in first gear,
   then release BRAKE. **ANTI-LAG** beside it bangs down to the launch RPM and
   holds boost for 2.5 s after you lift (petrol turbo cars). **EXHAUST KIT** swaps the car's own
@@ -120,6 +122,7 @@ Everything is kept in this browser's local storage (`garage.js`).
 node --experimental-wasi-unstable-preview1 web/smoke-test.mjs
 node --experimental-wasi-unstable-preview1 web/audio-test.mjs
 node --experimental-wasi-unstable-preview1 web/street-test.mjs
+node --experimental-wasi-unstable-preview1 web/highway-test.mjs
 node --experimental-wasi-unstable-preview1 web/audit-test.mjs
 node web/garage-test.mjs
 node --experimental-wasi-unstable-preview1 web/perf-test.mjs

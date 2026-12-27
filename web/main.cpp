@@ -46,8 +46,11 @@
 //    void        fo_traffic_on(int on, unsigned seed)  traffic around you on/off (new road each time)
 //    int         fo_traffic_step(float dt)   move the cars on dt seconds at your speed; 1 on the frame you hit one
 //    int         fo_traffic_count()          cars on the road now
-//    void        fo_traffic_car(int i, float* out)   9 floats: lane, lat, metres from you, km/h, accel, cylinders, braking, kind, flags (1 racing you, 2 police lights)
+//    void        fo_traffic_car(int i, float* out)   9 floats: lane, lat, metres from you, km/h, accel, cylinders, braking, kind, flags (1 racing you, 2 police lights, 4/8 signalling left/right, 16 horn)
 //    void        fo_traffic_stats(float* out)        4 floats: crashes, metres driven, your km/h, seconds left on CRASH
+//    void        fo_traffic_steer(int dir)     your lane change: -1 left, +1 right
+//    void        fo_traffic_audio(float* out, int frames)  the traffic sound alone, stereo
+//    void        fo_traffic_score(float* out)  4 floats: score, combo, near misses, your drawn lane
 //    void        fo_traffic_status(float* out)       8 floats: race (0 none, 1 staging, 2 racing, 3 result), race result (1 won, 2 lost, 3 off), metres you and rival, seconds to GO, police (0 none, 1 chasing, 2 pulled over, 3 leaving), seconds stopped, fines
 //    float       fo_throttle() / fo_boost()  live load and boost (bar)
 //    int         fo_blown() / fo_cylinders() / fo_diesel() / fo_kind() / fo_propeller()
@@ -710,11 +713,33 @@ int fo_traffic_step(float dt) {
     const double kmh = eng ? eng->telemetry().kmh : 0.0;
     const bool crashed = traffic.step(dt, kmh);
     if (crashed) trafficSound.crash();
+    if (traffic.pass != 0) trafficSound.pass(traffic.pass);
     traffic.voices(trafficVoices);
     return crashed ? 1 : 0;
 }
 
-int fo_traffic_count() { return static_cast<int>(traffic.cars.size()); }
+int fo_traffic_count() { return trafficOn ? static_cast<int>(traffic.cars.size()) : 0; }
+
+void fo_traffic_steer(int dir) {
+    if (!trafficOn) return;
+    const int crashes = traffic.crashes, near = traffic.nearMisses;
+    traffic.steer(dir);
+    if (traffic.crashes != crashes) trafficSound.crash();
+    if (traffic.nearMisses != near) trafficSound.chime();
+}
+
+// The traffic sound on its own (interleaved stereo), for hosts that mix it themselves.
+void fo_traffic_audio(float* out, int frames) {
+    std::memset(out, 0, sizeof(float) * 2 * frames);
+    if (trafficOn) trafficSound.render(trafficVoices, out, frames);
+}
+
+void fo_traffic_score(float* out) {
+    out[0] = static_cast<float>(traffic.score);
+    out[1] = static_cast<float>(traffic.combo);
+    out[2] = static_cast<float>(traffic.nearMisses);
+    out[3] = static_cast<float>(traffic.meLat);
+}
 
 void fo_traffic_car(int i, float* out) {
     if (i < 0 || i >= static_cast<int>(traffic.cars.size())) { std::memset(out, 0, sizeof(float) * 9); return; }
@@ -727,7 +752,7 @@ void fo_traffic_car(int i, float* out) {
     out[5] = static_cast<float>(c.cyl);
     out[6] = c.braking() ? 1.0f : 0.0f;
     out[7] = static_cast<float>(c.kind);
-    out[8] = (c.racer ? 1.0f : 0.0f) + (c.lights ? 2.0f : 0.0f);
+    out[8] = (c.racer ? 1.0f : 0.0f) + (c.lights ? 2.0f : 0.0f) + (c.signal < 0 ? 4.0f : 0.0f) + (c.signal > 0 ? 8.0f : 0.0f) + (c.horn > 0 ? 16.0f : 0.0f);
 }
 
 void fo_traffic_status(float* out) {

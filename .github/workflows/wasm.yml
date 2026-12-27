@@ -36,6 +36,8 @@ jobs:
         run: node --experimental-wasi-unstable-preview1 web/audio-test.mjs
       - name: Test street modes and threaded DSP
         run: node --experimental-wasi-unstable-preview1 web/street-test.mjs
+      - name: Highway traffic test
+        run: node --experimental-wasi-unstable-preview1 web/highway-test.mjs
       - name: Test car-audio realism and performance features
         run: node --experimental-wasi-unstable-preview1 web/audit-test.mjs
       - name: Garage test
